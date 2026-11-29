@@ -620,11 +620,21 @@ class ImportController extends Controller
         // import_items row. RLS proves ownership — the update matches zero rows
         // for a forged/foreign batch id, which we log and ignore (the import
         // itself proceeds standalone).
+        //
+        // `upload_failed` is linkable too: the uploader PATCHes it when its
+        // fetch REJECTS, and a rejected fetch ("Failed to fetch" — a dropped
+        // connection) says nothing about whether the server received the body.
+        // That PATCH can land while this very request is still running, and
+        // matching only `pending_upload` here then left a job that was
+        // dispatched and completed filed as failed forever — onJobTerminal
+        // skips terminal rows, so it also never reached the batch's shelf
+        // (e2e import-batch-queue, 2026-11-29: notebeta_5326). The server
+        // having the upload in hand is the authoritative fact; it wins.
         if ($batchId = $request->input('import_batch_id')) {
             $linked = \App\Models\ImportItem::where('batch_id', $batchId)
                 ->where('book', $bookId)
-                ->where('status', 'pending_upload')
-                ->update(['status' => 'queued', 'updated_at' => now()]);
+                ->whereIn('status', ['pending_upload', 'upload_failed'])
+                ->update(['status' => 'queued', 'error' => null, 'updated_at' => now()]);
             if ($linked === 0) {
                 Log::warning('import_batch_id did not match a pending item', [
                     'book' => $bookId, 'batch' => $batchId,

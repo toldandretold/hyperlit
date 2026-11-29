@@ -144,6 +144,14 @@ def main():
         shutil.copy2(head_geo, os.path.join(fixture_dir, 'heading_geometry.json'))
         print('Copied heading_geometry.json')
 
+    # ocr_repairs.json — page_repair's re-reads of the bands the OCR skipped (paid API calls,
+    # made at convert time). Without it a replay with no API key cannot repeat them, and the
+    # fixture would assert a book missing the notes production recovered.
+    repairs = os.path.join(source_dir, 'ocr_repairs.json')
+    if os.path.isfile(repairs):
+        shutil.copy2(repairs, os.path.join(fixture_dir, 'ocr_repairs.json'))
+        print('Copied ocr_repairs.json')
+
     # The SOURCE PDF, when the case carries one. Assembly's recovery paths read the PDF's own
     # text layer (page-bottom definitions the OCR missed, the footnote-MARKER rescue, mangled-URL
     # repair), and a PDF-less replay silently skips all of them — 7fa30289 replayed to ONE

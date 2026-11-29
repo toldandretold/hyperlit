@@ -82,6 +82,10 @@ GOLDEN_FILES = ['footnotes.normalized.jsonl', 'nodes.summary.json', 'references.
 def _run(cmd, timeout=300):
     env = dict(os.environ)
     env['PYTHONHASHSEED'] = '0'
+    # A replay never calls the OCR API: page_repair re-reads skipped bands only with a key, and
+    # with one in the shell a regression run would spend money and stop being reproducible.
+    # Fixtures carry the convert-time re-reads in ocr_repairs.json instead.
+    env.pop('MISTRAL_OCR_API_KEY', None)
     return subprocess.run(cmd, capture_output=True, text=True, timeout=timeout, env=env)
 
 
@@ -176,6 +180,12 @@ def run_pdf_pipeline(fixture, tmp_dir):
     head_geo = os.path.join(fixture['dir'], 'heading_geometry.json')
     if os.path.isfile(head_geo) and not OCR_VARIANT:
         shutil.copy2(head_geo, os.path.join(tmp_dir, 'heading_geometry.json'))
+
+    # page_repair's cached re-reads (convert-time API calls): staged so the replay applies the
+    # same recovered text production did, with no key and no network.
+    repairs = os.path.join(fixture['dir'], 'ocr_repairs.json')
+    if os.path.isfile(repairs) and not OCR_VARIANT:
+        shutil.copy2(repairs, os.path.join(tmp_dir, 'ocr_repairs.json'))
 
     # GROBID experiment mode ONLY (env GROBID_URL set): stage the fixture's source PDF so the
     # bibliography pass can exercise the ML path. Deliberately NOT done by default — the default

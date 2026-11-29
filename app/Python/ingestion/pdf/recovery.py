@@ -404,6 +404,16 @@ def extract_pypdf_footnote_defs(pdf_path, running_headers=None):
         current_text = None
 
         for line in lines:
+            # A note block's first line can come INDENTED: the layer stands the big whitespace run
+            # that replaces the footnote rule in front of it ("…could be ⏎␣␣␣…␣1 In this
+            # categorization, …"). Matched as written, the line missed every rule below, the
+            # note came only through the one-line gap scan further down, and every continuation
+            # line was dropped — 5195dc2b's notes ended mid-sentence ("…(CLASSE) was the").
+            # Prose openers only: an indented run of LINK notes ("␣␣␣4 http://… 5 For an updated
+            # list…") keeps the one-line reading, or the lettered link lines after it ("a. https://…")
+            # were swept into it and resurfaced mid-sentence in the body (161d0385).
+            if re.match(r'^\s{3,}\d{1,3}\s+["\'(“‘]?[A-Z][a-z]', line):
+                line = line.lstrip()
             # Match: number (1-3 digits), 1-3 spaces, then text starting with uppercase, quote, or open paren.
             # GLUED fallback: pypdf renders some superscript def numbers with NO space at all
             # ("1Senate Education and Employment\u2026", deloitte fn 1) \u2014 accept zero-space only when

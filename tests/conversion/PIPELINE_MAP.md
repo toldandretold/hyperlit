@@ -145,6 +145,12 @@ IMPORT ─ by file extension  (ProcessDocumentImportJob match)
 │  │       that opens a different note than the PDF prints for it, a marker far from its note, markers out
 │  │       of sequence, page text that never reached the document; writes footnote_meta.json `integrity`
 │  │       (read by the conversion lint), changes nothing, inert without a PDF
+│  │     page_repair.py: PAGES THE OCR STOPPED SHORT ON — each OCR page checked against the PDF's own text
+│  │       layer; a skipped run (the note block under the rule, mostly) is located on the page, that band
+│  │       cropped and re-read, and only the text the layer witnesses as missing is spliced back; before
+│  │       classification; cached to ocr_repairs.json, cache-only with no API key, inert without a PDF
+│  │     audit_lost_text.py: read-only CLI (`conversion:audit-lost-text`) — stored PDF books' missing text,
+│  │       OCR-skipped vs converter-lost
 │  │     OCR→ocr_response.json ∅replay · PDF_CLASSIFIERS {none|page_bottom|chapter_endnotes|
 │  │       document_endnotes|wackSTEMbibliographyNotes | unknown ✗} · renumber[cond] · segments ·
 │  │       PDF_ASSEMBLERS(per layout) ·

@@ -10,6 +10,8 @@ export const IMPORT_STAGE_LABELS: Record<string, string> = {
   pdf_splitting: 'Splitting large PDF for OCR...',
   ocr: 'Reading pages with OCR...',
   ocr_chunk: 'Reading pages with OCR...',
+  ocr_check: 'Checking pages for anything the OCR missed...',
+  ocr_repair: 'Re-reading text the OCR skipped...',
   ocr_analyze: 'Analyzing document structure...',
   ocr_assemble: 'Assembling document...',
   metadata: 'Checking metadata...',

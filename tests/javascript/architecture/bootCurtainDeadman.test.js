@@ -106,6 +106,38 @@ describe('a failed boot cannot leave the curtain up', () => {
     expect(document.getElementById('initial-navigation-overlay').style.display).toBe('none');
   });
 
+  it('reloads when the ENTRY module graph fails to load (static import, not import())', () => {
+    // A static dependency of <script type="module"> failing to fetch fires only
+    // an `error` event on that script element — no window error, no rejection.
+    // e2e 2026-11-29: ERR_NETWORK_CHANGED on eight modules, app never booted.
+    mountCurtain();
+    const reload = vi.spyOn(window.location, 'reload').mockImplementation(() => {});
+    new Function(healScript)();
+
+    const script = document.createElement('script');
+    script.type = 'module';
+    document.head.appendChild(script);
+    script.dispatchEvent(new Event('error')); // does not bubble — capture only
+
+    expect(reload).toHaveBeenCalled();
+    script.remove();
+  });
+
+  it('ignores a failed CLASSIC script or image — only the module graph is the app', () => {
+    mountCurtain();
+    const reload = vi.spyOn(window.location, 'reload').mockImplementation(() => {});
+    new Function(healScript)();
+
+    const classic = document.createElement('script'); // e.g. an analytics beacon
+    const img = document.createElement('img');
+    document.body.append(classic, img);
+    classic.dispatchEvent(new Event('error'));
+    img.dispatchEvent(new Event('error'));
+
+    expect(reload).not.toHaveBeenCalled();
+    classic.remove(); img.remove();
+  });
+
   it('leaves a healthy curtain alone — release is for failures only', () => {
     const overlay = mountCurtain();
     new Function(healScript)();

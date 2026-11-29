@@ -1148,7 +1148,14 @@ def _marker_seam_witnesses(ptext, num):
         (rf'([A-Za-z]{{4,}}[.!?]) {num} ([A-Z][a-z]+)', 2),
     )
     for pattern, groups in shapes:
-        m = re.search(pattern, ptext)
+        # A bracketed LABEL is not a word carrying a superscript: "…around the world” [IT12]. The"
+        # cites interview IT12, and the bracket-closing shape read it as "IT" + marker 12 + "].",
+        # planting a marker that opened the issue's note 12 (5195dc2b, an issue whose interview
+        # codes run [IT05]…[GR21]). A word opened by "[" and closed by "]" is skipped, and the
+        # next match of the same shape gets its turn.
+        m = next((mm for mm in re.finditer(pattern, ptext)
+                  if not (ptext[mm.start() - 1:mm.start()] == '['
+                          and ']' in ptext[mm.end(1):mm.end(1) + len(str(num)) + 2])), None)
         if not m:
             continue
         if groups == 3:

@@ -463,6 +463,16 @@
       "filetype": "pdf",
       "role": "post-assembly checks against the PDF's own text that no count can make: a marker opening a different note than the PDF prints for it, a marker far from its note, markers out of sequence, page text that never reached the document; writes footnote_meta.json `integrity` (read by the conversion lint), changes nothing; inert without a PDF"
     },
+    "ingestion/pdf/page_repair.py": {
+      "band": "frontend",
+      "filetype": "pdf",
+      "role": "pages the OCR stopped short on (the page-foot note block, mostly): found against the PDF's own text layer, re-read band by band from a cropped page, and spliced back — only text the layer witnesses as missing; runs before classification; re-reads cached in ocr_repairs.json; with no API key only the cache applies; inert without a PDF"
+    },
+    "ingestion/pdf/audit_lost_text.py": {
+      "band": "frontend",
+      "filetype": "pdf",
+      "role": "read-only CLI behind `conversion:audit-lost-text`: per stored PDF book, the text-layer prose missing from main-text.md, put down to the OCR (never read) or the converter (read and dropped); no API, writes nothing"
+    },
     "ingestion/pdf/recovery.py": {
       "band": "frontend",
       "filetype": "pdf",

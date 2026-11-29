@@ -348,6 +348,35 @@ test('import-file with import_batch_id flips the matching item to queued', funct
     expect(ImportItem::where('batch_id', $batchId)->where('book', $book)->value('status'))->toBe('queued');
 });
 
+test('an upload that lands after the client gave up on it still links — the server having it wins', function () {
+    // e2e 2026-11-29: the uploader's fetch rejected ("Failed to fetch") while
+    // /import-file was still running; its upload_failed PATCH landed first, the
+    // link matched no pending row, and a dispatched-and-completed import read
+    // "Failed to fetch" in the widget forever (and never reached the shelf).
+    Queue::fake();
+    $user = $this->seedUser(['email' => 'batch_late_link@test.local']);
+    $this->actingAs($user);
+
+    $payload = batchPayload(1);
+    $book = $payload['items'][0]['book'];
+    $batchId = $this->postJson('/api/import-batches', $payload)->assertStatus(201)->json('id');
+
+    $this->patchJson("/api/import-batches/{$batchId}/items/{$book}", [
+        'status' => 'upload_failed', 'error' => 'Failed to fetch',
+    ])->assertStatus(200);
+
+    $this->post('/import-file', [
+        'book' => $book,
+        'title' => 'Late Doc',
+        'import_batch_id' => $batchId,
+        'markdown_file' => [UploadedFile::fake()->createWithContent('doc.md', "# Hello\n\nBody.")],
+    ], ['Accept' => 'application/json'])->assertStatus(200);
+
+    $item = ImportItem::where('batch_id', $batchId)->where('book', $book)->first();
+    expect($item->status)->toBe('queued')
+        ->and($item->error)->toBeNull();
+});
+
 test('a forged import_batch_id is ignored and the import still succeeds', function () {
     Queue::fake();
     $owner = $this->seedUser(['email' => 'batch_forge_own@test.local']);

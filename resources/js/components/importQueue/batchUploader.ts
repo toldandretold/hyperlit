@@ -210,15 +210,27 @@ export async function uploadBatch(
       formData.append('markdown_file[]', img);
     }
 
+    // A REJECTED fetch (no Response at all — "Failed to fetch") is a dropped
+    // connection, not a refusal: the server may already hold the upload and be
+    // mid-request. We still PATCH upload_failed (if the body never arrived the
+    // item would otherwise sit on "Uploading…"), but the server's link step
+    // overrides it when the upload did land — so this is a warning, not an
+    // error, and the widget's poll shows whichever is true.
+    let transportRejected = false;
     try {
       const resp = await fetch('/import-file', {
         method: 'POST',
         headers: { 'Accept': 'application/json', 'X-CSRF-TOKEN': csrfToken() },
         credentials: 'include',
         body: formData,
+      }).catch((err: unknown) => {
+        transportRejected = true;
+        throw err;
       });
+      // Read the body on EVERY path — reading it only on failure leaves each
+      // successful upload's connection held (see utilities/drainResponse.ts).
+      const data = await resp.json().catch(() => ({} as Record<string, unknown>));
       if (!resp.ok) {
-        const data = await resp.json().catch(() => ({} as Record<string, unknown>));
         const body = data as { message?: string; error?: string };
         throw new Error(String(body.message || body.error || `Upload failed (${resp.status})`));
       }
@@ -227,7 +239,11 @@ export async function uploadBatch(
     } catch (err) {
       failed++;
       const message = err instanceof Error ? err.message : String(err);
-      log.error(`batchUploader: upload of "${bundle.filename}" failed — continuing with the rest`, '/components/importQueue/batchUploader.ts', message);
+      if (transportRejected) {
+        log.warn(`batchUploader: connection dropped uploading "${bundle.filename}" — it may still have reached the server; continuing with the rest`, '/components/importQueue/batchUploader.ts', message);
+      } else {
+        log.error(`batchUploader: upload of "${bundle.filename}" failed — continuing with the rest`, '/components/importQueue/batchUploader.ts', message);
+      }
       try {
         await drainResponse(await fetch(`/api/import-batches/${batchId}/items/${book}`, {
           method: 'PATCH',

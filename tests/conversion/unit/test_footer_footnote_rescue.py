@@ -473,3 +473,13 @@ def test_mislabelled_copy_of_a_note_held_under_its_own_number_is_dropped():
     book = '\n\n'.join(f'[^{n}]: Chapter one note {n} with its own distinct text here.' for n in (1, 2, 3, 4))
     book += '\n\n' + '\n\n'.join(f'[^{n}]: {cite}' for n in (1, 2, 3)) + f'\n\n[^5]: {cite}'
     assert A._drop_defs_repeating_another_number(book) == (book, [])
+
+
+def test_a_bracketed_label_is_not_a_marker_witness():
+    """5195dc2b: interview code "[IT12]" read as "IT" + marker 12 + "]." planted a marker that
+    opened note 12. A word opened by "[" and closed by "]" is a label."""
+    from ingestion.pdf.assembly import _marker_seam_witnesses
+    assert list(_marker_seam_witnesses('flourishing around the world” [IT12]. The movement', 12)) == []
+    # the same shape on a real word, after a label elsewhere on the page, is still found
+    hits = list(_marker_seam_witnesses('codes [IT12]. Then the rebellion12). The next part', 12))
+    assert hits and hits[0][1][0].endswith('rebellion')

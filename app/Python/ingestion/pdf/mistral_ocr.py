@@ -210,6 +210,37 @@ def main():
         for d in degeneration[:6]:
             print(f"     page {d['page']} [{d['verdict']}]: {d['reasons'][0]}")
 
+    # PAGES THE OCR STOPPED SHORT ON — the note block under the footnote rule, mostly, which
+    # Mistral skips whole on some pages and skips again if asked twice. Checked against the PDF's
+    # own text layer and re-read band by band (page_repair), BEFORE anything reads the pages, so
+    # the recovered notes are classified, numbered and linked like every other. After the
+    # degeneration scan, which must see the pristine response. Re-reads are cached in
+    # ocr_repairs.json; with no API key (or a native-OCR response) only the cache is used.
+    page_repair = {'checked': False, 'skipped': 'no_pdf'}
+    if pdf_path.is_file():
+        from ingestion.pdf import page_repair as _page_repair
+        _native = str(response_dict.get('model') or '').startswith('hyperlit-')
+        _reader = (_page_repair.mistral_band_reader(api_key, ocr_model)
+                   if api_key and not _native else None)
+        emit_progress(45, "ocr_check", "Checking every page against the PDF's own text for anything the OCR missed")
+        try:
+            page_repair = _page_repair.repair_short_pages(
+                response_dict, pdf_path, ocr_fn=_reader,
+                cache_path=output_dir / _page_repair.CACHE_FILE,
+                progress=lambda detail: emit_progress(45, "ocr_repair", detail))
+        except Exception as exc:                  # a repair is a bonus; never fail a conversion
+            print(f"  page completeness check skipped: {exc}")
+            page_repair = {'checked': False, 'skipped': 'error', 'error': str(exc)[:200]}
+        _short = page_repair.get('short_pages') or []
+        _fixed = [r for r in page_repair.get('repaired') or [] if r.get('added_paragraphs')]
+        if _short:
+            print(f"  page completeness: {len(_short)} page(s) where the OCR skipped text; "
+                  f"recovered text on {len(_fixed)}"
+                  + (f" ({page_repair['skipped']})" if page_repair.get('skipped') else ''))
+            if _fixed:
+                emit_progress(46, "ocr_repair", f"Recovered text the OCR skipped on {len(_fixed)} page"
+                              f"{'s' if len(_fixed) != 1 else ''}")
+
     # Curly-brace note markers ("{12}" in the body, "{12} Mills…" in the list) → the bracket
     # shape every marker scan reads. Must precede the FIRST classification: unconverted, the
     # whole apparatus is invisible and the book classifies `none` (no-silver-bullet, 1986 UNC TR).
@@ -299,6 +330,7 @@ def main():
     footnote_meta["footnote_warnings"] = footnote_warnings
     # carried from the pristine-response scan above (classify_footnotes rebuilds footnote_meta)
     footnote_meta["ocr_degeneration"] = degeneration
+    footnote_meta["page_repair"] = page_repair
 
     # Save images to media/ subdirectory
     img_count = save_images(response_dict, media_dir)

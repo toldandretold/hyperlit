@@ -120,12 +120,16 @@ test.describe('File import via drag-and-drop (SPA flow)', () => {
     // Phase 4: Post-import edit — same shape as authoring-workflow does
     // after creating a new book (proves both pathways converge cleanly)
     // ──────────────────────────────────────────────────────────
-    // Enter edit mode (imports don't auto-enter; click the edit button)
-    const inEditMode = await page.evaluate(() => !!window.isEditing);
-    if (!inEditMode) {
-      await page.click('#editButton');
-      await page.waitForFunction(() => window.isEditing === true, null, { timeout: 5000 });
-    }
+    // Imports DO auto-enter edit mode — ImportBookTransition.execute() calls
+    // enableEditMode itself, but only AFTER the overlay hides and its
+    // waitForContentReady (≤10s) returns. Never click #editButton here: it is
+    // a TOGGLE, so a click that reads "not editing" and is dispatched after
+    // the auto-entry lands switches edit mode straight back OFF. Traced under
+    // 7× CPU throttle (2026-11-29, full-suite failure): click read
+    // isEditing=false, Playwright's actionability wait delivered it ~800ms
+    // later with editingAtDispatch=true → disableEditMode. Wait for — and so
+    // assert — the auto-entry instead.
+    await page.waitForFunction(() => window.isEditing === true, null, { timeout: 45_000 });
 
     // Move cursor to end of the document and type a new paragraph
     await page.evaluate(() => {

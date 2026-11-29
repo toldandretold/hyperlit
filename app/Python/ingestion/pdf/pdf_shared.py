@@ -1660,6 +1660,31 @@ def renumber_page_footnotes(page_md, global_counter, mapping_out=None, pypdf_lic
         block.append((i, *cand))
         i -= 1
     block.reverse()
+    # A numbered BODY paragraph standing right above the note block reads as a definition too
+    # ("2. The need to account for…", "3. The attempt by the government…" — a9170df8 p5, an
+    # enumerated argument) and joined the block, so both paragraphs left the body as notes 2
+    # and 3 and were dropped against the real ones. What gives them away is that they carry
+    # the markers OF the notes below them: a note does not cite the notes printed after it on
+    # its own page. Such an entry, and anything above it, is body.
+    _block_nums = [entry[1] for entry in block]
+    _cut = 0
+    for k, entry in enumerate(block):
+        _later = set(_block_nums[k + 1:])
+        _cites = {int(n) for n in re.findall(r'\[\^(\d{1,3})\]', entry[3])}
+        if _cites & _later:
+            _cut = k + 1
+    # Its siblings follow it: the next numbered paragraph ("3.") carries no marker, but its
+    # number neither continues into the notes (3, then 9) nor is cited anywhere on the page.
+    if _cut:
+        _cited_here = {int(n) for n in re.findall(r'\[\^(\d{1,3})\](?!:)', '\n'.join(
+            l for k, l in enumerate(lines) if k not in {entry[0] for entry in block}))}
+        while (_cut < len(block) - 1 and block[_cut + 1][1] - block[_cut][1] > 1
+               and block[_cut][1] not in _cited_here):
+            _cut += 1
+    if _cut:
+        print("  numbered body paragraph(s) kept out of the note block{0}: {1}".format(
+            page_label, ','.join(str(entry[1]) for entry in block[:_cut])))
+        block = block[_cut:]
 
     # Before anything trusts these numbers: a block that repeats or descends is the OCR
     # contradicting itself, and the PDF's own text layer can say which body is which note.

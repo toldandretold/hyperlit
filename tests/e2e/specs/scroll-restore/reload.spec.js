@@ -88,6 +88,45 @@ test.describe('scroll-restore: reload resume', () => {
     await throttle.unroute();
   });
 
+  test('a module that fails to load on reload heals by reloading, then restores', async ({ page, spa }) => {
+    // The boot's STATIC module graph failing (one file dropped by a network
+    // blip — ERR_NETWORK_CHANGED on the Slow-3G arm, 2026-11-29) used to leave
+    // the reader inert forever: only lazy import() failures triggered the
+    // self-heal reload. Kill exactly one app module on the next load and
+    // require the page to reload itself and land on the marker anyway.
+    test.skip(process.env.E2E_READING_MODE === 'paginated', 'asserts scroll-mode scrollTop mechanics');
+    const { markerId, throttle } = await setupImageBookScenario(page, spa, {});
+    const setupMarkerTop = await nodeTop(page, markerId);
+
+    let killed = null;
+    await page.route(/\/resources\/js\/.+\.ts(\?|$)/, async (route) => {
+      if (killed == null && route.request().resourceType() === 'script') {
+        killed = route.request().url();
+        return route.abort('failed');
+      }
+      return route.fallback();
+    });
+    let navigations = 0;
+    page.on('framenavigated', (f) => { if (f === page.mainFrame()) navigations++; });
+
+    await page.reload({ waitUntil: 'domcontentloaded' });
+    // Self-heal reload → a second document whose graph loads → restore.
+    await expect.poll(() => readerScrollTop(page).catch(() => null), {
+      timeout: 60_000,
+      message: `reader never restored after module ${killed} was killed`,
+    }).toBeGreaterThan(1000);
+
+    expect(killed, 'the route must actually have killed a module').not.toBeNull();
+    expect(navigations, 'the self-heal should have reloaded the page once').toBeGreaterThanOrEqual(2);
+    await page.waitForTimeout(1500);
+    const markerTopNow = await nodeTop(page, markerId);
+    expect(markerTopNow).not.toBeNull();
+    expect(Math.abs(markerTopNow - setupMarkerTop)).toBeLessThan(TOP_TOLERANCE_PX);
+
+    await page.unroute(/\/resources\/js\/.+\.ts(\?|$)/);
+    await throttle.unroute();
+  });
+
   test('reload under Slow 3G emulation converges on the marker', async ({ page, spa, browserName }, testInfo) => {
     test.skip(process.env.E2E_READING_MODE === 'paginated', 'asserts scroll-mode scrollTop mechanics');
     test.skip(browserName !== 'chromium', 'CDP network emulation is Chromium-only');
@@ -97,6 +136,18 @@ test.describe('scroll-restore: reload resume', () => {
     const setupMarkerTop = await nodeTop(page, markerId);
     throttle.setMode('delay', { delayMs: 700 });
     await emulateSlowNetwork(page);
+
+    // Boot evidence: a reload whose restore never runs is either a SLOW boot
+    // (dev module graph over 400kbps) or a DEAD one (a module request failed
+    // and nothing recovered). Record enough to tell them apart on failure.
+    const bootLog = [];
+    const t0 = Date.now();
+    const stamp = () => `${((Date.now() - t0) / 1000).toFixed(1)}s`;
+    page.on('requestfailed', (r) => bootLog.push(`${stamp()} FAILED ${r.failure()?.errorText} ${r.url()}`));
+    page.on('console', (m) => {
+      if (m.type() === 'error' || m.type() === 'warning') bootLog.push(`${stamp()} ${m.type()}: ${m.text().slice(0, 300)}`);
+    });
+    page.on('pageerror', (e) => bootLog.push(`${stamp()} pageerror: ${String(e).slice(0, 300)}`));
 
     await page.reload({ waitUntil: 'domcontentloaded' });
     await waitForNode(page, markerId, 120_000);
@@ -113,11 +164,22 @@ test.describe('scroll-restore: reload resume', () => {
     let landedAt = null;
     const bootT0 = Date.now();
     for (let i = 0; i < 300 && landedAt == null; i++) {
-      const top = await readerScrollTop(page);
+      // The boot self-heal RELOADS a page whose module graph failed to load
+      // (layout.blade.php) — the recovery this arm should tolerate, not fail
+      // on. An evaluate racing that navigation throws; just sample again.
+      const top = await readerScrollTop(page).catch(() => null);
       if (top != null && top >= 1000) landedAt = Date.now() - bootT0;
       else await page.waitForTimeout(500);
     }
     testInfo.annotations.push({ type: 'slow3g-landing-ms', description: String(landedAt) });
+    if (landedAt == null) {
+      const booted = await page.evaluate(() => ({
+        scrollTraceInstalled: !!window.__scrollTraceInstalled || !!window.__scrollTrace,
+        lazyLoaders: typeof window.nodes !== 'undefined',
+        curtainText: document.getElementById('page-load-progress-text')?.textContent ?? null,
+      })).catch(() => null);
+      console.log(`[slow3g] restore never landed. boot state: ${JSON.stringify(booted)}\n${bootLog.join('\n') || '(no failed requests / console errors)'}`);
+    }
     expect(landedAt, 'restore landed the reader deep in the book (within 150s)').not.toBeNull();
 
     // Post-landing stillness window: any storm shows up here.

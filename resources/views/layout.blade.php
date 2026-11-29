@@ -161,6 +161,21 @@
                     healChunkError();
                 }
             });
+            // The STATIC graph. Both listeners above see only lazy import()
+            // failures. When any file in an entry module script's static
+            // import tree fails to fetch, the browser fires NO window error
+            // and NO rejection — only an `error` event on that script
+            // element, which does not bubble. Caught in the capture phase here,
+            // or the app never boots and nothing retries: the dead-man below
+            // only uncovers the page. Seen as the e2e Slow-3G reload (2026-11-29):
+            // eight app modules died with net::ERR_NETWORK_CHANGED 2.9s in, the
+            // reader stayed unrestored and inert for the rest of the test.
+            window.addEventListener('error', function (e) {
+                var el = e && e.target;
+                if (el && el.tagName === 'SCRIPT' && el.type === 'module') {
+                    healChunkError();
+                }
+            }, true);
         })();
     </script>
     <title>{{ $pageTitle ?? 'Hyperlit' }}</title>

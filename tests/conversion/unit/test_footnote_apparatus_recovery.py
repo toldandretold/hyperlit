@@ -24,6 +24,8 @@ order is numeric order), the refusals that keep it from guessing, and the local�
 that has to be numeric for any of it to survive.
 """
 
+import re
+
 import ingestion.pdf.pdf_shared as S
 import ingestion.pdf.recovery as R
 
@@ -1120,3 +1122,44 @@ def test_a_byline_without_its_affiliation_block_keeps_its_markers():
     assert '<sup>' not in S.convert_inline_footnote_markers(body)
     lower = 'the claim about the root is made here¹ and again²\n\n¹First note.\n\n²Second note.'
     assert '<sup>' not in S.convert_inline_footnote_markers(lower)
+
+
+def test_numbered_body_paragraphs_above_the_note_block_stay_body():
+    """a9170df8 p5: an enumerated argument ("2. The need to account…", "3. The attempt…") stood
+    right above the page's notes 9-11, joined the note block as notes 2 and 3, and both
+    paragraphs vanished. "2." carries the markers of the notes below it; "3." follows it."""
+    page = ('The rareness of the event made it stand out among the many protests of that winter.\n\n'
+            '2. The need to account for the reaction brought a general commotion and images spread '
+            'rapidly.⁹ The news report itself carried the event, and a deep shared despair.¹⁰ An '
+            'image hysteria, to use her description.¹¹\n\n'
+            '3. The attempt by the government to get hold of the situation only demonstrated its '
+            'feebleness, and the dictator visited the hospital in a staged visit.\n\n'
+            '⁹ See e.g. one widely-shared depiction of the event here.\n\n'
+            '¹⁰ In political protests it is usually the case that a confrontation becomes a symbol.\n\n'
+            '¹¹ Quoted in Khatib (2013, 162).\n')
+    out, _counter = S.renumber_page_footnotes(page, 9)
+    assert 'The need to account' in out and 'The attempt by the government' in out
+    assert not re.search(r'(?m)^\[\^\d+\]:\s*(?:The need|The attempt)', out)
+    assert len(re.findall(r'(?m)^\[\^\d+\]:', out)) == 3
+
+
+def test_an_indented_first_note_line_keeps_its_continuation(tmp_path, monkeypatch):
+    """5195dc2b: the layer stands the footnote rule's whitespace in front of a note's first line;
+    read as written only that line was taken ("…(CLASSE) was the")."""
+    text = ('in a way the strike could be \n'
+            '                                            1 In this categorization, we follow the notion of politics as articulations, which \n'
+            'entails forging connections with different demands and groups (Laclau and Mouffe 1985, \n'
+            '105). It is only in this light that the movement appears as an instance of withdrawal. ')
+
+    class _Page:
+        def extract_text(self):
+            return text
+
+    class _Reader:
+        def __init__(self, _p):
+            self.pages = [_Page()]
+    monkeypatch.setattr(R, 'PdfReader', _Reader)
+    monkeypatch.setattr(R, 'pypdf_text_is_usable', lambda _t: True)
+    defs = R.extract_pypdf_footnote_defs('x.pdf')
+    note = dict(defs[0])[1]
+    assert note.endswith('instance of withdrawal.') and 'entails forging' in note
