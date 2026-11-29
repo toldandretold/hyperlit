@@ -1066,6 +1066,18 @@ def test_a_jump_is_closed_up_when_nothing_prints_the_skipped_notes():
     assert mapping == {10: 8, 11: 9}
 
 
+def test_a_gap_is_kept_under_a_constant_offset_too():
+    """A second article in one PDF numbers on after the first (7260de2a: printed 2 became 7).
+    Its printed note 9 lost its marker, so the counter stands at 14 when printed 10-11 arrive;
+    at offset 5 those are 15-16, and the layer prints note 9 — slot 14 is kept for it."""
+    mapping = {}
+    S.renumber_page_footnotes(GAP_PAGE, 14, mapping, layer_gap_nums={8, 9, 10, 11}, layer_gap_offset=5)
+    assert mapping == {10: 15, 11: 16}
+    mapping = {}
+    S.renumber_page_footnotes(GAP_PAGE, 14, mapping, layer_gap_nums={10, 11}, layer_gap_offset=5)
+    assert mapping == {10: 14, 11: 15}                        # nothing prints note 9: closed up
+
+
 def test_a_repeated_translation_note_is_not_page_furniture():
     """"Translated by the author." under notes 6 and 12 was thrown out as a running footer, and
     both markers were left with nothing to open."""
@@ -1175,3 +1187,35 @@ def test_a_lone_marker_in_the_body_is_not_a_note_block_when_real_notes_stand_bel
              '2 A quite simple mathematical analysis could easily show that, even in simple systems,']
     assert REC._lone_line_note_run(lines) == []
     assert REC._lone_line_note_defs(lines) == []
+
+
+# ── A note added at a page foot never splits the page-break sentence (a88ce579) ────────────────
+
+def test_a_note_between_the_halves_of_a_page_break_sentence_goes_to_the_end():
+    """The page ended "…physiology, psychology," and a re-read note was added at its foot; the
+    join glued the next page's "psychoanalysis, anthropology, …" onto the NOTE."""
+    text = ('“Travail” became a central category of thought in the sciences (Jung 2000): in '
+            'economics, physics, physiology, psychology,\n\n'
+            '[^1]: Before this date, the category of thought did not exist.\n\n'
+            'psychoanalysis, anthropology, sociology, ergology, etc.\n\n'
+            'There are clear differences in meaning between disciplines.')
+    out = S.rejoin_page_breaks(text)
+    assert 'psychology, psychoanalysis, anthropology' in out
+    assert out.rstrip().endswith('[^1]: Before this date, the category of thought did not exist.')
+    assert 'did not exist. psychoanalysis' not in out
+
+
+def test_a_note_after_a_finished_paragraph_stays_where_it_is():
+    text = ('The page ends with a finished sentence about the sciences of the time.\n\n'
+            '[^1]: Before this date, the category of thought did not exist.\n\n'
+            'and the note runs on here in lower case, as notes over a page turn do.')
+    assert S.rejoin_page_breaks(text).index('[^1]:') < S.rejoin_page_breaks(text).index('and the note')
+
+
+def test_a_lower_case_line_after_an_unfinished_note_continues_the_note():
+    text = ('Keywords: voluntary migration, forced migration, rejected alternatives\n\n'
+            '[^29]: It may be worth noting that the needs we refer to are fundamental.\n'
+            '[^30]: See Kibreab, "Forced Labour in Eritrea." It should be pointed out, however, that conscription\n\n'
+            'in Eritrea does not amount to plain forced labor.')
+    out = S.rejoin_page_breaks(text)
+    assert out.index('Keywords') < out.index('[^29]:') < out.index('in Eritrea')

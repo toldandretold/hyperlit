@@ -72,6 +72,7 @@ class ImportCasesCommand extends Command
         $failed = 0;
         $harvestCases = 0;
         $importedBooks = [];
+        $lossBooks = [];
         foreach ($bundles as $tarball) {
             $manifest = $this->bundleManifest($tarball);
             $book = !empty($manifest['book']) ? (string) $manifest['book'] : null;
@@ -100,13 +101,20 @@ class ImportCasesCommand extends Command
             if ($kind === BookExport::KIND_HARVEST) {
                 $harvestCases++;
                 $this->reportHarvestCase($book);
-            } elseif ($this->isPasteLaneBook($book)) {
+            }
+            if ($this->isPasteLaneBook($book)) {
                 // A scrape-acquired book's "conversion" is the PASTE ENGINE, not
                 // app/Python — run_regression.py has nothing to replay and the
                 // python fixture loop does not apply.
                 $this->reportPasteCase($book);
-            } elseif (!$this->option('no-fixture')) {
-                $this->captureFixture($book);
+            } elseif (!$this->option('no-fixture')
+                && ($kind !== BookExport::KIND_HARVEST || $this->isPdfConversion($book))) {
+                // A harvested PDF was still CONVERTED by app/Python: "harvest" names how the book
+                // arrived, not where a conversion fault lives, and skipping its fixture left the
+                // 2026-11-30 archive cases (48 PDFs, most harvested) with nothing to test against.
+                if ($this->captureFixture($book) && ($loss = $this->checkProdLoss($book, $tarball)) !== null) {
+                    $lossBooks[$book] = $loss;
+                }
             }
 
             File::move($tarball, "{$casesDir}/ingested/" . basename($tarball));
@@ -116,6 +124,17 @@ class ImportCasesCommand extends Command
 
         $this->newLine();
         $this->info("{$ok} bundle(s) ingested" . ($failed ? ", {$failed} skipped/failed" : '') . '.');
+        if ($lossBooks !== []) {
+            // The fixture just captured froze the CURRENT converter's output as correct — for
+            // these books that output is missing something prod's own copy had. Fix that before
+            // trusting the fixture, or the loss is certified (7260de2a, 2026-11-30).
+            $this->newLine();
+            $this->error(count($lossBooks) . ' book(s) where the current converter LOSES something prod had:');
+            foreach ($lossBooks as $lossBook => $summary) {
+                $this->line("  {$lossBook}: {$summary}");
+            }
+            $this->line('  detail: python3 tests/conversion/prod_loss_check.py --bundle tests/conversion/cases/ingested/<bundle> --fixture <book>');
+        }
         if ($ok > $harvestCases) {
             $this->line('Conversion cases → python3 tests/conversion/run_regression.py --fixture <book>   (expect RED, then fix + --update-golden)');
         }
@@ -485,12 +504,38 @@ class ImportCasesCommand extends Command
     }
 
     /** Best-effort fixture capture — a capture failure never blocks the import. */
-    private function captureFixture(string $book): void
+    /** A book app/Python converted from a PDF (its OCR cache is what a fixture replays). */
+    private function isPdfConversion(string $book): bool
+    {
+        return File::exists(resource_path("markdown/{$book}/ocr_response.json"));
+    }
+
+    /**
+     * Compare a fresh local conversion with the copy prod served (the bundle's own
+     * main-text.md). Prints the report; returns its headline when something prod had is gone.
+     */
+    private function checkProdLoss(string $book, string $tarball): ?string
+    {
+        $proc = new Process([
+            'python3', base_path('tests/conversion/prod_loss_check.py'),
+            '--bundle', $tarball, '--fixture', $book,
+        ], base_path());
+        $proc->setTimeout(600);
+        $proc->run();
+        $out = trim($proc->getOutput());
+        foreach (explode("\n", $out) as $line) {
+            $proc->getExitCode() === 1 ? $this->warn('  ' . $line) : $this->line('  ' . $line);
+        }
+
+        return $proc->getExitCode() === 1 ? strtok($out, "\n") : null;
+    }
+
+    private function captureFixture(string $book): bool
     {
         $source = resource_path("markdown/{$book}");
         if (!File::exists("{$source}/ocr_response.json") && !File::exists("{$source}/debug_converted.html")) {
             $this->warn('  no ocr_response.json/debug_converted.html — fixture capture skipped (EPUB/MD cases: capture manually, see cases/README.md).');
-            return;
+            return false;
         }
 
         // The fixture's ocr_response.json is the FULL TEXT of the work — committing it to the
@@ -518,9 +563,12 @@ class ImportCasesCommand extends Command
         if ($proc->isSuccessful()) {
             $this->info('  fixture captured: ' . $book
                 . ($committable ? ' → fixtures/ (committable)' : ' → fixtures-local/ (git-ignored)'));
-        } else {
-            $this->warn('  fixture capture failed (import is fine): ' . trim($proc->getErrorOutput() ?: $proc->getOutput()));
+
+            return true;
         }
+        $this->warn('  fixture capture failed (import is fine): ' . trim($proc->getErrorOutput() ?: $proc->getOutput()));
+
+        return false;
     }
 
     /** @return array{0: bool, 1: string} [committable, human-readable note for manifest + console] */

@@ -1710,27 +1710,55 @@ class PageBottomAssembler(FootnoteAssembler):
         # While every page so far kept its printed numbers, the print is ONE continuous
         # sequence — so a jump past the counter is lost markers, not a restart.
         gap_nums = None
+        gap_offset = 0
+        _all_defs = getattr(ctx, 'pypdf_page_defs', None) or {}
+        # Every page since the last one that kept a marker: the OCR can drop the notes of
+        # several pages running, and the numbers the next surviving page jumps over are
+        # printed on THOSE pages (9de8fc16: notes 4-8 on pages 9-13, the next marker on 15).
+        _since = max(ctx.page_local_to_global, default=i - 2)
+        _window = range(min(_since, i - 2), i + 1)
         if all(k == v for m in ctx.page_local_to_global.values() for k, v in m.items()):
-            _all_defs = getattr(ctx, 'pypdf_page_defs', None) or {}
-            # Every page since the last one that kept a marker: the OCR can drop the notes of
-            # several pages running, and the numbers the next surviving page jumps over are
-            # printed on THOSE pages (9de8fc16: notes 4-8 on pages 9-13, the next marker on 15).
-            _since = max(ctx.page_local_to_global, default=i - 2)
-            gap_nums = {n for j in range(min(_since, i - 2), i + 1)
-                        for n, _t in _all_defs.get(j, [])}
+            gap_nums = {n for j in _window for n, _t in _all_defs.get(j, [])}
+        elif ctx.page_local_to_global:
+            # …and the same holds for a stretch running at ONE constant offset from the print: a
+            # second article in the PDF, numbered on after the first (7260de2a). Read only from
+            # the last page that kept markers, and only when that page agrees on one offset.
+            _offsets = {v - k for k, v in ctx.page_local_to_global[_since].items()}
+            if len(_offsets) == 1:
+                gap_offset = _offsets.pop()
+                # A skipped number whose note THIS page prints again is not a lost note but a
+                # second printing (deloitte-phase2-full p92/p93 print the same four notes as
+                # 134-137 and 138-141): keeping its slot duplicated one note and left two markers
+                # opening nothing.
+                _here = {re.sub(r'\W', '', t.lower())[:40] for _n, t in _all_defs.get(i, [])}
+                gap_nums = {n for j in _window for n, t in _all_defs.get(j, [])
+                            if j == i or re.sub(r'\W', '', t.lower())[:40] not in _here}
         _counter_before = ctx.global_fn_counter
         md, ctx.global_fn_counter = renumber_page_footnotes(
             md, ctx.global_fn_counter, page_map, pypdf_licensed=pypdf_nums,
             pypdf_defs=pypdf_defs, page_label=f' (page {i})',
-            confirmed_out=ctx.text_layer_confirmed, layer_gap_nums=gap_nums)
+            confirmed_out=ctx.text_layer_confirmed, layer_gap_nums=gap_nums,
+            layer_gap_offset=gap_offset)
         if gap_nums:
             # The numbers a kept gap stepped over: notes the layer prints and the OCR lost. The
             # layer recovery may bring their definitions back under these numbers.
             _kept = getattr(ctx, 'kept_gap_numbers', None)
             if _kept is None:
                 _kept = ctx.kept_gap_numbers = set()
-            _kept.update(set(range(_counter_before, ctx.global_fn_counter))
-                         - set(page_map.values()))
+            _stepped = (set(range(_counter_before, ctx.global_fn_counter))
+                        - set(page_map.values()))
+            _kept.update(_stepped)
+            if gap_offset:
+                # Under an offset the layer's printed number is not the slot's number, so the
+                # recovery is told which PAGE prints which slot's note.
+                _by_page = getattr(ctx, 'kept_gap_by_page', None)
+                if _by_page is None:
+                    _by_page = ctx.kept_gap_by_page = {}
+                for g in _stepped:
+                    for j in _window:
+                        if any(n == g - gap_offset for n, _t in _all_defs.get(j, [])):
+                            _by_page[(j, g - gap_offset)] = g
+                            break
         if page_map:
             ctx.page_local_to_global[i] = page_map
         body, fn_text = split_body_and_footnotes(md)
@@ -3700,12 +3728,16 @@ def assemble_markdown(response_dict, classification="unknown", footnote_meta=Non
             if classification == 'page_bottom':
                 translated = {}
                 _gap_notes = getattr(ctx, 'kept_gap_numbers', None) or set()
+                _gap_by_page = getattr(ctx, 'kept_gap_by_page', None) or {}
                 for page_idx, page_defs in clean_pypdf_defs.items():
                     page_map = ctx.page_local_to_global.get(page_idx) or {}
                     kept = []
                     for n, t in page_defs:
                         if n in page_map:
                             kept.append((page_map[n], t))
+                        elif (page_idx, n) in _gap_by_page:
+                            # A slot kept under an offset (a later article): this page prints it.
+                            kept.append((_gap_by_page[(page_idx, n)], t))
                         elif n in _gap_notes:
                             # A note the numbering kept a place for: its marker was lost, but
                             # the note is the document's and comes back under its own number.

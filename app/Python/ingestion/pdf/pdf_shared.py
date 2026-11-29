@@ -1519,7 +1519,7 @@ _MAX_KEPT_NUMBER_GAP = 15
 
 def renumber_page_footnotes(page_md, global_counter, mapping_out=None, pypdf_licensed=None,
                             pypdf_defs=None, page_label='', confirmed_out=None,
-                            layer_gap_nums=None):
+                            layer_gap_nums=None, layer_gap_offset=0):
     """Renumber footnotes on a single page from local numbering to global sequential.
 
     `layer_gap_nums` (optional set of ints): note numbers the PDF's text layer prints as
@@ -1530,6 +1530,10 @@ def renumber_page_footnotes(page_md, global_counter, mapping_out=None, pypdf_lic
     markers the numbers of the notes that were lost (08a2e7a9: markers 8 and 9 dropped on one
     page, so the next page's 10-13 became 8-11 and marker "10" opened note 8). When every
     skipped number is a note the layer prints, the gap is kept.
+    `layer_gap_offset`: global = printed + offset for the stretch this page continues. Zero while
+    the print and the global numbering agree; a second article in one PDF, whose notes follow the
+    first article's, keeps a constant offset, and a note lost there needs its slot just the same
+    (7260de2a: the interview's note 3 had no slot once the first article's notes 1-5 came back).
 
     For "page_bottom" documents where each page restarts at [^1].
     Converts superscripts first, then maps local numbers to global ones.
@@ -1808,14 +1812,17 @@ def renumber_page_footnotes(page_md, global_counter, mapping_out=None, pypdf_lic
     # Build mapping: local number → global sequential number
     local_to_global = {}
     for local_num in local_numbers:
-        _n = int(local_num)
+        _n = int(local_num) + layer_gap_offset
         if (layer_gap_nums and global_counter < _n <= global_counter + _MAX_KEPT_NUMBER_GAP
-                and all(k in layer_gap_nums for k in range(global_counter, _n))):
+                and all(k - layer_gap_offset in layer_gap_nums for k in range(global_counter, _n))):
             print(f"  Footnote numbering{page_label}: kept the gap "
                   f"{global_counter}..{_n - 1} — the PDF prints those notes, the OCR lost "
                   f"their markers")
             global_counter = _n
         local_to_global[local_num] = str(global_counter)
+        # The offset this page actually runs at from here: once a number was closed up, the
+        # numbers after it on the page must not read that close-up as a gap of their own.
+        layer_gap_offset = global_counter - int(local_num)
         global_counter += 1
     if mapping_out is not None:
         mapping_out.update({int(k): int(v) for k, v in local_to_global.items()})
@@ -2067,9 +2074,52 @@ def continues_across_break(prev, nxt):
                 and not _DEF_OPENER_LINE_RE.match(nxt))
 
 
+_DEF_LINE_START_RE = re.compile(r'^\[\^\d+\]:')
+
+
+def _lift_defs_out_of_split_sentences(lines):
+    """A definition standing between the two halves of a sentence that runs over a page break
+    leaves the flow for the end of the text, so the halves can be joined. A note added at the
+    foot of a page (a band re-read, a layer recovery) sits after the page's last paragraph — and
+    when that paragraph stops mid-sentence ("…physiology, psychology,") the join glued the next
+    page's half ("psychoanalysis, anthropology, …") onto the NOTE, and the '## Footnotes' heading,
+    inserted before the first definition, split the article there (a88ce579, 2026-11-30). Moves
+    only that exact shape: unfinished body line, a run of definitions, then a line that
+    continues the body line (the one continues_across_break definition)."""
+    moved = []
+    i = 0
+    while i < len(lines):
+        body = lines[i].rstrip()
+        if not body or _DEF_LINE_START_RE.match(body) or body.startswith(('#', '|', '!')):
+            i += 1
+            continue
+        j, run = i + 1, []
+        while j < len(lines) and (not lines[j].strip() or _DEF_LINE_START_RE.match(lines[j])):
+            if lines[j].strip():
+                run.append(j)
+            j += 1
+        # Refused when the line above is not running prose, when the run is a whole note block
+        # rather than a page's few notes, or when the LAST note is itself unfinished — then the
+        # lower-case line is that note's own continuation over the page turn (pua-encoded-digits:
+        # a Keywords line, notes 1-30, then the rest of note 30). A note ending in a bare URL is
+        # not unfinished prose (a88ce579 note 1 ends ".../synonymes/travail").
+        last_note = re.sub(r'^\[\^\d+\]:\s*', '', lines[run[-1]]) if run else ''
+        note_open = (continues_across_break(last_note, lines[j]) if j < len(lines) else False) \
+            and not re.search(r'(?:https?://|www\.)\S+$', last_note.rstrip())
+        prose = len(body) >= 120 or '. ' in body        # a sentence, not a label line
+        if (run and len(run) <= 3 and prose and j < len(lines)
+                and continues_across_break(body, lines[j]) and not note_open):
+            moved.extend(lines[k] for k in run)
+            lines[i + 1:j] = ['']
+            print(f"  page-break sentence: lifted {len(run)} note definition(s) out from inside it")
+            continue
+        i += 1
+    return lines, moved
+
+
 def rejoin_page_breaks(text):
     """Rejoin paragraphs that were split across page boundaries."""
-    lines = text.split('\n')
+    lines, lifted_defs = _lift_defs_out_of_split_sentences(text.split('\n'))
     # The document's own word list (with counts — the dangling fragment is itself one
     # occurrence), for the lost-hyphen test in Case 1b.
     vocabulary = Counter(w.lower() for w in _WORD_TOKEN_RE.findall(text))
@@ -2152,6 +2202,15 @@ def rejoin_page_breaks(text):
             result.extend(('', b))
         i += 1
 
+    if lifted_defs:
+        # Into the trailing definition block, in number order (93d34a74: notes 28-29 would
+        # otherwise follow note 37).
+        k = len(result)
+        while k > 0 and (not result[k - 1].strip() or _DEF_LINE_START_RE.match(result[k - 1])):
+            k -= 1
+        tail = [x for x in result[k:] if x.strip()] + list(lifted_defs)
+        tail.sort(key=lambda d: int(re.match(r'^\[\^(\d+)\]', d).group(1)))
+        result = result[:k] + [x for d in tail for x in ('', d)]
     return '\n'.join(result)
 
 
