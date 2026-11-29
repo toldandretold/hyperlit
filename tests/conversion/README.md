@@ -161,7 +161,8 @@ file it contains) and its outputs are byte-compared to golden files + asserted a
 manifest.
 
 ```sh
-python3 tests/conversion/run_regression.py                 # run all
+python3 tests/conversion/run_regression.py                 # run all, in parallel (CPU cores - 2)
+python3 tests/conversion/run_regression.py --jobs 1        # run all, one after another
 python3 tests/conversion/run_regression.py --fixture epub/ # subset (substring match on path)
 python3 tests/conversion/run_regression.py --coverage      # which registered pathways have NO test
 python3 tests/conversion/run_regression.py --update-golden --fixture <case>

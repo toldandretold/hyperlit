@@ -184,3 +184,96 @@ def test_a_whole_issue_with_restarting_note_numbers_is_left_alone(monkeypatch, t
     assert report['skipped'] == 'numbering_restarts'
     assert response['pages'][0]['markdown'] == OCR_PAGES[0]['markdown']
     assert PR.numbering_restarts({0: [(1, ''), (2, ''), (3, '')], 1: [(4, ''), (5, '')]}) == 0
+
+
+def test_a_note_whose_number_the_band_dropped_is_numbered_from_the_layer():
+    """0cc7aa9a: the band read "By post-millennial youth spiritual crisis, we mean…" without
+    the "2" the layer prints before it — a note, not a body paragraph with no place to go."""
+    note = ('By post-millennial youth spiritual crisis, we mean profound existential challenges '
+            'confronting individuals born after the turn of the century, who grew up in a world of '
+            'platforms, precarity and constant comparison with the lives of others online.')
+    page_md = 'The page body ends with a sentence about the community, the commodification and\n\n'
+    raw = ('The page body ends with a sentence about the community, the commodification and \n \n'
+           '1 https://example.org/a-first-note \n2 ' + note)
+    runs = [(raw.find(note), raw.find(note) + len(note))]
+    new, added = PR.splice_band_text(page_md, note, raw, runs)
+    assert added == ['² ' + note]
+    assert new.rstrip().endswith('² ' + note)
+    # A number in mid-sentence is not a note number.
+    assert PR._layer_note_number('in 2012 we had 20 ' + note, note) is None
+
+
+GERMAN_NOTE = ('2 Translated from German: „Den digitalen Kapitalismus darf man nicht vom Problem der '
+               'Knappheit her denken, sondern aus einer Logik der Unknappheit. Seine Leitunternehmen '
+               'sind keine rationalen Produzentenmonopole, sondern proprietäre Märkte. Seine Dynamik '
+               'speist sich weniger aus der Logik des unternehmerischen Handelns als vielmehr aus den '
+               'Kalkülen von Rentiers. Ziel ist nicht die maximale Produktion, sondern die '
+               'Kapitalisierung eigentlich unknapper Güter“.')
+
+
+def test_a_skipped_note_in_another_language_is_found_although_its_words_are_not_the_documents():
+    """6faf0677: the German original of a translated quotation, printed as a note, which the OCR
+    skipped. Its words are not the English article's, so the garbled-layer guard turned the page
+    away; the function-word profiles say it is German, which a garbled layer never is."""
+    assert PR.passage_language(GERMAN_NOTE) == 'de'
+    assert PR.passage_language(BODY + ' ' + NOTE) == 'en'
+    layer = {0: BODY + '\n' + GERMAN_NOTE}
+    short = PR.find_short_pages(OCR_PAGES, layer)
+    assert [s['page'] for s in short] == [0]
+    assert 'Unknappheit' in layer[0][short[0]['runs'][0][0]:short[0]['runs'][0][1]]
+
+
+def test_a_band_note_opening_with_a_german_quotation_mark_is_a_note():
+    assert PR._as_note('5 „Den digitalen Kapitalismus sollte man nicht denken.') == '⁵ „Den digitalen Kapitalismus sollte man nicht denken.'
+
+
+def test_a_note_whose_number_several_articles_print_is_not_added():
+    """7260de2a: a special section whose articles each number notes from 1. Page 10's note 4,
+    added without its marker, was paired with page 39's marker 4 — the wrong note."""
+    assert PR.ambiguous_note_numbers({9: [(4, 'a')], 38: [(4, 'b')], 40: [(5, 'c')]}) == {4}
+    short = PR.find_short_pages(OCR_PAGES, LAYER)[0]
+    new, added = PR.splice_band_text(OCR_PAGES[0]['markdown'], '4 ' + NOTE, LAYER[0], short['runs'],
+                                     ambiguous_numbers=frozenset({4}))
+    assert added == [] and new == OCR_PAGES[0]['markdown']
+
+
+def test_a_note_the_crop_cut_short_is_finished_from_the_layer():
+    """820fe235 note 61 / 2be8320c note 6: the band ended mid-sentence while the page prints the
+    rest of the note — the rest comes from the layer, up to the next note."""
+    cut = NOTE[:NOTE.find('and this quote')].rstrip(', ')
+    raw = BODY + '\n4 ' + NOTE + '\n5 The next note is a different one entirely.'
+    rest = PR._layer_rest_of_note('4 ' + cut, raw)
+    assert rest.startswith(', and this quote') and rest.endswith('federal ban.')
+    assert PR._layer_rest_of_note('4 ' + NOTE, raw) == ''
+    # A note that stops where the page stops (it runs on to the next page) is not cut short.
+    assert PR._layer_rest_of_note('4 ' + cut, BODY + '\n4 ' + cut) == ''
+
+
+def test_a_notes_run_on_lines_filed_as_page_footer_go_back_on_the_note():
+    """6faf0677 note 1: its last two lines sit at the foot of the NEXT page, and the OCR filed
+    them in that page's footer next to the licence line — furniture, discarded."""
+    licence = 'CC-BY-NC-ND: Creative Commons License, 2024.'
+    response = {'pages': [
+        {'markdown': BODY + '\n\n¹ Translated from German: „es einen sowohl idealistischen als auch Umgang von\n\n',
+         'footer': licence},
+        {'markdown': BODY + '\n\n',
+         'footer': 'marginalisierten Identitäten als Antwort auf reale Unterdrückung präsentiert“.\n\n' + licence},
+        {'markdown': BODY + '\n\n', 'footer': licence},
+    ]}
+    assert PR.restore_footer_note_continuations(response) == 1
+    assert response['pages'][0]['markdown'].rstrip().endswith('Umgang von marginalisierten Identitäten als Antwort auf reale Unterdrückung präsentiert“.')
+    assert response['pages'][1]['footer'] == licence
+
+
+def test_a_footer_is_not_attached_to_a_finished_note_or_repeated_furniture():
+    response = {'pages': [
+        {'markdown': BODY + '\n\n¹ A finished note.\n\n', 'footer': None},
+        {'markdown': BODY + '\n\n', 'footer': 'this line continues something but no note is open here'},
+    ]}
+    assert PR.restore_footer_note_continuations(response) == 0
+    running = 'downloaded from the publisher site by an anonymous reader today'
+    response = {'pages': [
+        {'markdown': BODY + '\n\n¹ An unfinished note that runs on and', 'footer': running},
+        {'markdown': BODY, 'footer': running},
+    ]}
+    assert PR.restore_footer_note_continuations(response) == 0

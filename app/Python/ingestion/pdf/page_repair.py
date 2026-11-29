@@ -34,12 +34,14 @@ import base64
 import html
 import io
 import json
+import os
 import re
 import unicodedata
 
 from pypdf import PdfReader, PdfWriter
 from pypdf.generic import RectangleObject
 
+from .pdf_shared import sanitize_layer_def_text
 from .recovery import extract_pypdf_footnote_defs, extract_pypdf_page_texts
 
 CACHE_FILE = 'ocr_repairs.json'
@@ -51,6 +53,11 @@ CACHE_VERSION = 1
 _CHUNK = 16
 _WINDOW = 3 * _CHUNK
 _RUN_WINDOWS = 6
+# A run that reads as a language other than the document's is evidence on its own, so it may be
+# shorter (6faf0677 note 1: 157 letters of German that run off the page foot — two windows, where
+# the general floor wants six).
+_FOREIGN_RUN_WINDOWS = 2
+_LANGUAGE_CONTEXT = 150
 # A document where this many pages read short is not a document the OCR skimmed — its layer is
 # measuring something else (a different edition, hidden text, columns read across). Report it
 # and leave it alone rather than pay to re-read half a book.
@@ -96,7 +103,7 @@ _SUPERSCRIPT_DIGITS = str.maketrans('0123456789', '⁰¹²³⁴⁵⁶⁷⁸⁹')
 # "²⁶ [Comment…".
 _NOTE_OPEN_RE = re.compile(
     r'^(?:\$\^\{?(\d{1,3})\}?\$|([⁰¹²³⁴⁵⁶⁷⁸⁹]{1,3})|(\d{1,3})\.?)\s*'
-    r'(?=[A-Z\[("\'“‘«]|https?://|www\.)')
+    r'(?=[A-Z\[("\'“‘„«»]|https?://|www\.)')
 
 
 def _fold(text):
@@ -129,7 +136,67 @@ def _reads_as_prose(text):
     words = re.findall(r'[a-zà-ÿ]+', (text or '').lower())
     if len(words) < 12:
         return False
-    return sum(1 for w in words if w in _FUNCTION_WORDS) / len(words) >= 0.2
+    if sum(1 for w in words if w in _FUNCTION_WORDS) / len(words) >= 0.2:
+        return True
+    # Prose in another language reads as prose by ITS function words (6faf0677: a German note).
+    lang = passage_language(text)
+    if not lang or lang == 'en':
+        return False
+    profile = set((_language_profiles().get('profiles') or {}).get('Latn', {}).get(lang) or [])
+    tokens = re.findall(r'[^\W\d_]+', (text or '').lower())
+    return bool(tokens) and sum(1 for t in tokens if t in profile) / len(tokens) >= _FOREIGN_PROSE_SHARE
+
+
+# A passage in another language is prose when this share of its tokens are that language's
+# function words (the profiles are shorter than _FUNCTION_WORDS, so the bar is lower).
+_FOREIGN_PROSE_SHARE = 0.15
+
+_PROFILES_PATH = os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))),
+                              'stopword_profiles.generated.json')
+_profiles_cache = []
+
+
+def _language_profiles():
+    """The function-word profiles BookLanguageDetector uses (generated from the PHP class by
+    `php artisan translation:export-stopwords`) — one vocabulary for "what language is this"."""
+    if not _profiles_cache:
+        try:
+            with open(_PROFILES_PATH, encoding='utf-8') as fh:
+                _profiles_cache.append(json.load(fh))
+        except (OSError, ValueError):
+            _profiles_cache.append({})
+    return _profiles_cache[0]
+
+
+def passage_language(text):
+    """The Latin-script language a passage is written in, or None — BookLanguageDetector's rule
+    (distinct function words covered, a token-rate floor, a margin over the runner-up) applied
+    to a passage instead of a book. None means "can't tell", never a guess."""
+    data = _language_profiles()
+    profiles = (data.get('profiles') or {}).get('Latn') or {}
+    tokens = re.findall(r'[^\W\d_]+', (text or '').lower())
+    if not profiles or not tokens:
+        return None
+    distinct, hits = {}, {}
+    for lang, words in profiles.items():
+        wordset = set(words)
+        found = [t for t in tokens if t in wordset]
+        distinct[lang], hits[lang] = len(set(found)), len(found)
+    ranked = sorted(distinct, key=lambda k: -distinct[k])
+    win = ranked[0]
+    runner = distinct[ranked[1]] if len(ranked) > 1 else 0
+    if distinct[win] < data.get('min_distinct', 4):
+        return None
+    if hits[win] / len(tokens) < data.get('min_token_rate', 0.08):
+        return None
+    if runner and distinct[win] < data.get('margin', 1.5) * runner:
+        return None
+    return win
+
+
+def _is_foreign(text, document_language):
+    lang = passage_language(text)
+    return bool(lang) and bool(document_language) and lang != document_language
 
 
 def find_short_pages(ocr_pages, page_texts):
@@ -139,14 +206,25 @@ def find_short_pages(ocr_pages, page_texts):
     folded = [_page_ocr_text(p) for p in ocr_pages]
     vocab = set(re.findall(r'[a-z]{4,}', ' '.join(
         (p.get('markdown') or '') for p in ocr_pages).lower()))
+    document_language = []
+
+    def doc_language():
+        if not document_language:
+            document_language.append(passage_language(' '.join(
+                (p.get('markdown') or '') for p in ocr_pages)[:40000]) or '')
+        return document_language[0]
+
     out = []
     for idx in sorted(page_texts):
         if idx >= len(ocr_pages):
             continue
         raw = page_texts[idx] or ''
         words = re.findall(r'[a-z]{4,}', raw.lower())
-        if words and sum(1 for w in words if w in vocab) < _MIN_LAYER_VOCAB_SHARE * len(words):
-            continue
+        # A page whose layer words are mostly not the document's own is either a garbled layer
+        # (not evidence) or carries a passage in ANOTHER language (6faf0677: a translated
+        # quotation's German original in a note, which the OCR skipped). Only the second is
+        # kept, and then only its runs that read as a language other than the document's.
+        foreign_only = bool(words) and sum(1 for w in words if w in vocab) < _MIN_LAYER_VOCAB_SHARE * len(words)
         near = ''.join(folded[max(0, idx - 1):idx + 2])
         letters, where = _fold_with_offsets(raw)
         missing = [s for s in range(0, len(letters) - _WINDOW + 1, _WINDOW)
@@ -154,9 +232,20 @@ def find_short_pages(ocr_pages, page_texts):
         runs, lost, run = [], 0, []
         for s in missing + [None]:
             if run and (s is None or s != run[-1] + _WINDOW):
-                if len(run) >= _RUN_WINDOWS:
+                if len(run) >= _FOREIGN_RUN_WINDOWS:
                     a, b = where[run[0]], where[min(run[-1] + _WINDOW, len(where)) - 1] + 1
-                    if _reads_as_prose(raw[a:b]):
+                    # The language is judged with a little context either side: two windows
+                    # are a dozen words, too few for the function-word margin on their own.
+                    # Back only to where the run's own line or note starts (a line break or the
+                    # wide gap before a note): further back is the body, in the document's language.
+                    back = raw[max(0, a - _LANGUAGE_CONTEXT):a]
+                    cut = max(back.rfind('\n'), back.rfind('   '))
+                    context = (back[cut + 1:] if cut >= 0 else back) + raw[a:b + _LANGUAGE_CONTEXT]
+                    foreign = (foreign_only or len(run) < _RUN_WINDOWS) and _is_foreign(
+                        context, doc_language())
+                    if (len(run) >= _RUN_WINDOWS or foreign) \
+                            and _reads_as_prose(context if foreign else raw[a:b]) \
+                            and (foreign or not foreign_only):
                         runs.append((a, b))
                         lost += b - a
                 run = []
@@ -271,7 +360,75 @@ def _as_note(paragraph):
     return number.translate(_SUPERSCRIPT_DIGITS) + ' ' + paragraph[m.end():]
 
 
-def splice_band_text(page_markdown, band_markdown, raw_text, runs):
+# The layer's note number just before a paragraph: at the start of the layer, after a line
+# break, a run of spaces (the gap the layer leaves before a note block), or a finished sentence
+# (the note before it). "…in 2012 we had 20 " mid-sentence does not qualify.
+_LAYER_NOTE_NUMBER_RE = re.compile(r'(?:^|\n|\s{2,}|[.!?)"”’]\s)(\d{1,3})\s*$')
+
+
+def _layer_note_number(raw_text, paragraph):
+    """The note number the text layer prints right before `paragraph`, or None. The band
+    re-read sometimes drops a note's number ("By post-millennial youth spiritual crisis, we
+    mean…" for the layer's "2 By post-millennial…", 0cc7aa9a), which made a note look like an
+    unplaceable body paragraph. Only for a paragraph opening like a note's text."""
+    if not re.match(r'[A-Z"“‘„«»\'(\[]', paragraph):
+        return None
+    letters = _fold(paragraph)[:24]
+    if len(letters) < 12:
+        return None
+    folded, where = _fold_with_offsets(raw_text)
+    pos = folded.find(letters)
+    if pos < 0 or folded.find(letters, pos + 1) >= 0:
+        return None
+    m = _LAYER_NOTE_NUMBER_RE.search(raw_text[:where[pos]])
+    return m.group(1) if m else None
+
+
+def ambiguous_note_numbers(layer_defs):
+    """Note numbers the text layer prints on MORE THAN ONE page — a document whose articles
+    each number their notes from 1 (7260de2a, a special section: notes 4 on pages 10, 39 and 69).
+    A note recovered under such a number has no single place in the book's numbering: page 10's
+    note 4, added without its marker, was paired by a later pass with page 39's marker 4 — a
+    marker opening the wrong note. Such notes are left out."""
+    pages_of = {}
+    for page, defs in (layer_defs or {}).items():
+        for n, _t in defs:
+            pages_of.setdefault(n, set()).add(page)
+    return frozenset(n for n, pages in pages_of.items() if len(pages) > 1)
+
+
+# Where a note ends in the layer: the next note's number at a line start or after a wide gap.
+_LAYER_NEXT_NOTE_RE = re.compile(r'(?:\n|\s{3,})\s*\d{1,3}\s+["\'(“‘„«»]?[A-Z]')
+
+
+def _layer_rest_of_note(paragraph, raw_text):
+    """The rest of a note the band crop cut off mid-way, from the page's own text layer — or ''.
+
+    820fe235 note 61: the crop ended at "…aber hat darin", the page prints the whole note, and the
+    truncated copy stood in the way of the layer recovery's whole one; 2be8320c note 6 ended at
+    "…informed and con-". The layer carries the note on to the next note's number (or the page
+    end). A note that already ends a sentence, or ends where the PAGE ends (it runs on to the
+    next page, 6faf0677 note 1), is not cut short and gets nothing."""
+    if re.search(r'[.!?"”“’)\]]\s*$|https?://\S+\s*$', paragraph):
+        return ''
+    tail = _fold(paragraph)[-24:]
+    folded, where = _fold_with_offsets(raw_text)
+    pos = folded.find(tail) if len(tail) == 24 else -1
+    if pos < 0 or folded.find(tail, pos + 1) >= 0 or len(folded) - (pos + len(tail)) < 30:
+        return ''
+    rest = raw_text[where[pos + len(tail) - 1] + 1:]
+    stop = _LAYER_NEXT_NOTE_RE.search(rest)
+    rest = rest[:stop.start()] if stop else rest
+    rest = re.sub(r'-\s*\n\s*', '', rest[:1500].lstrip('-'))
+    rest = re.sub(r'\s+', ' ', rest).strip()
+    return sanitize_layer_def_text(rest) if rest else ''
+
+
+_LEADING_SUPERSCRIPT_RE = re.compile(r'^([⁰¹²³⁴⁵⁶⁷⁸⁹]{1,3})\s')
+_FROM_SUPERSCRIPT = str.maketrans('⁰¹²³⁴⁵⁶⁷⁸⁹', '0123456789')
+
+
+def splice_band_text(page_markdown, band_markdown, raw_text, runs, ambiguous_numbers=frozenset()):
     """(new page markdown, added paragraphs). Keeps only band paragraphs that are mostly the
     missing runs' text; notes go to the foot of the page, body text after the page paragraph the
     layer prints just before it."""
@@ -301,7 +458,16 @@ def splice_band_text(page_markdown, band_markdown, raw_text, runs):
         if n < 2 or in_missing < _KEEP_SHARE or already >= _KEEP_SHARE:
             continue
         note = _as_note(para)
+        if note is None and (number := _layer_note_number(raw_text, para)):
+            note = number.translate(_SUPERSCRIPT_DIGITS) + ' ' + para
         if note is not None:
+            m = _LEADING_SUPERSCRIPT_RE.match(note)
+            if m and int(m.group(1).translate(_FROM_SUPERSCRIPT)) in ambiguous_numbers:
+                continue
+            rest = _layer_rest_of_note(para, raw_text)
+            if rest:
+                joined = note.rstrip().endswith('-') or rest[0] in ',.;:)]”’"'
+                note = note.rstrip().rstrip('-') + ('' if joined else ' ') + rest
             notes.append(note)
         else:
             body.append(para)
@@ -390,9 +556,11 @@ def repair_short_pages(response_dict, pdf_path, ocr_fn=None, cache_path=None, pr
         report['skipped'] = 'too_many_short_pages'
         return report
     try:
-        restarts = numbering_restarts(extract_pypdf_footnote_defs(str(pdf_path)))
+        layer_defs = extract_pypdf_footnote_defs(str(pdf_path))
     except Exception:
-        restarts = 0
+        layer_defs = {}
+    restarts = numbering_restarts(layer_defs)
+    ambiguous = ambiguous_note_numbers(layer_defs)
     if restarts > MAX_NUMBERING_RESTARTS:
         report['skipped'] = 'numbering_restarts'
         return report
@@ -422,7 +590,7 @@ def repair_short_pages(response_dict, pdf_path, ocr_fn=None, cache_path=None, pr
                      'how': bands[0][2], 'markdown': '\n\n'.join(reads)}
             fresh[key] = entry
         new_md, added = splice_band_text(pages[idx].get('markdown') or '', entry.get('markdown') or '',
-                                         raw, s['runs'])
+                                         raw, s['runs'], ambiguous_numbers=ambiguous)
         if added:
             pages[idx]['markdown'] = new_md
         report['repaired'].append({'page': idx, 'lost': s['lost'], 'how': entry.get('how'),
@@ -437,3 +605,69 @@ def repair_short_pages(response_dict, pdf_path, ocr_fn=None, cache_path=None, pr
         except OSError:
             pass
     return report
+
+
+# ---------------------------------------------------------------------------
+# A note's run-on lines the OCR filed as page FOOTER
+# ---------------------------------------------------------------------------
+
+_FINISHED_RE = re.compile(r'[.!?"”“’)\]]\s*$|https?://\S+\s*$')
+
+
+def _note_shaped(paragraph):
+    p = paragraph.strip()
+    return bool(_NOTE_OPEN_RE.match(p) or re.match(r'^\[\^\d{1,3}\]', p))
+
+
+def restore_footer_note_continuations(response_dict):
+    """Attach a note's run-on lines that the OCR filed in a page's `footer` field to the note
+    they finish. Returns the number of continuations moved.
+
+    6faf0677 note 1 runs from the foot of p17 onto the foot of p18; the OCR put p18's two lines
+    ("marginalisierten Identitäten als Antwort auf reale Unterdrückung präsentiert…") in that
+    page's footer beside the licence line, and footers are page furniture, so the note ended at
+    "…Positivbesetzungen von". A footer paragraph is moved only when it reads as the middle of a
+    sentence (opens lower-case, six words or more), is not furniture (its text is in no other
+    page's footer), and the last paragraph of the page before — or of its own page — is a note
+    that stops without finishing its sentence."""
+    pages = response_dict.get('pages') or []
+
+    def key(text):
+        return re.sub(r'\W+', '', (text or '').lower())
+
+    seen = {}
+    for i, page in enumerate(pages):
+        for para in re.split(r'\n\s*\n', page.get('footer') or ''):
+            if key(para):
+                seen.setdefault(key(para), set()).add(i)
+
+    moved = 0
+    for i, page in enumerate(pages):
+        footer = page.get('footer') or ''
+        if not footer.strip():
+            continue
+        paras = re.split(r'\n\s*\n', footer)
+        keep = []
+        for para in paras:
+            text = para.strip()
+            target = None
+            if (re.match(r'^[a-zà-ÿ]', text) and len(text.split()) >= 6
+                    and len(seen.get(key(text), ())) <= 1):
+                for j in (i - 1, i):
+                    if j < 0:
+                        continue
+                    md = (pages[j].get('markdown') or '').rstrip()
+                    last = re.split(r'\n\s*\n', md)[-1] if md else ''
+                    if last and _note_shaped(last) and not _FINISHED_RE.search(last):
+                        target = j
+                        break
+            if target is None:
+                keep.append(para)
+                continue
+            md = pages[target]['markdown'].rstrip()
+            joiner = '' if md.endswith('-') else ' '
+            pages[target]['markdown'] = md.rstrip('-') + joiner + re.sub(r'\s+', ' ', text) + '\n\n'
+            moved += 1
+        if len(keep) != len(paras):
+            page['footer'] = '\n\n'.join(keep) or None
+    return moved

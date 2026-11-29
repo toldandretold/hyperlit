@@ -241,6 +241,16 @@ def main():
                 emit_progress(46, "ocr_repair", f"Recovered text the OCR skipped on {len(_fixed)} page"
                               f"{'s' if len(_fixed) != 1 else ''}")
 
+    # A note's run-on lines the OCR filed as page footer (furniture, discarded) go back on the
+    # note they finish — after the repair, which may itself have put that note back.
+    try:
+        from ingestion.pdf import page_repair as _page_repair_fc
+        _moved = _page_repair_fc.restore_footer_note_continuations(response_dict)
+        if _moved:
+            print(f"  footer: {_moved} note continuation(s) the OCR filed as page footer put back on their note")
+    except Exception as exc:                      # never fail a conversion over this
+        print(f"  footer note continuation check skipped: {exc}")
+
     # Curly-brace note markers ("{12}" in the body, "{12} Mills…" in the list) → the bracket
     # shape every marker scan reads. Must precede the FIRST classification: unconverted, the
     # whole apparatus is invisible and the book classifies `none` (no-silver-bullet, 1986 UNC TR).

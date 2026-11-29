@@ -170,3 +170,18 @@ test('a hosted copy\'s bare "all rights reserved" yields to an open grant for th
     // Nothing open recorded: the phrase stands.
     expect(LicenseDiscovery::decide([ev('fetch_trace', 'All rights reserved'), ev('openalex', 'other-oa')])['license'])->toBe('All-Rights-Reserved');
 });
+
+test('an evidenced all-rights-reserved is lifted only by an open grant', function () {
+    $row = (object) ['license' => 'All-Rights-Reserved', 'license_url' => null, 'license_source' => 'fetch_trace', 'custom_license_text' => null];
+    $cc = ['license' => 'CC-BY-NC-ND', 'license_url' => null, 'custom_license_text' => null, 'source' => 'openalex'];
+    $custom = ['license' => 'custom', 'license_url' => 'https://publisher.example/terms', 'custom_license_text' => null, 'source' => 'crossref'];
+    $open = ['license' => 'Open-Unspecified', 'license_url' => null, 'custom_license_text' => null, 'source' => 'openalex'];
+    $link = ['license' => 'All-Rights-Reserved', 'license_url' => 'https://www.elsevier.com/tdm/userlicense/1.0/', 'custom_license_text' => null, 'source' => 'crossref'];
+    expect(LicenseDiscovery::changes($row, $cc))->toBeTrue();
+    expect(LicenseDiscovery::changes($row, $custom))->toBeFalse();
+    expect(LicenseDiscovery::changes($row, $open))->toBeFalse();
+    expect(LicenseDiscovery::changes($row, $link))->toBeTrue();
+    // Inferred from OA status alone, it is a guess — any real evidence may replace it.
+    $inferred = (object) ['license' => 'All-Rights-Reserved', 'license_url' => null, 'license_source' => 'status', 'custom_license_text' => null];
+    expect(LicenseDiscovery::changes($inferred, $open))->toBeTrue();
+});

@@ -319,6 +319,17 @@ class LicenseDiscovery
         if ($decision === null || ($row->license_source ?? null) === self::SOURCE_USER) {
             return false;
         }
+        // A stored all-rights-reserved that came from EVIDENCE (not inferred from OA status) is
+        // only ever replaced by an open GRANT, or kept with a terms link added. A weaker claim —
+        // a Crossref terms URL we don't recognise (custom), Open-Unspecified, Publisher-Open —
+        // must not lift it: each counts as publishable, so a held paywalled copy would go public
+        // (the first reserved-phrase dry run, 2026-11-29: 17 such rows).
+        if (($row->license ?? null) === 'All-Rights-Reserved'
+            && ($row->license_source ?? null) !== self::SOURCE_STATUS
+            && $decision['license'] !== 'All-Rights-Reserved'
+            && ! Licenses::isOpenGrant($decision['license'])) {
+            return false;
+        }
 
         return $decision['license'] !== $row->license
             || ($decision['license_url'] ?? null) !== ($row->license_url ?? null)

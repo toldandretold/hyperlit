@@ -67,6 +67,12 @@ final class StopwordProfiles
         ],
     ];
 
+    /** @return array<string, array<string, string[]>> script => language => words */
+    public static function all(): array
+    {
+        return self::PROFILES;
+    }
+
     /** @return array<string, string[]> language => words (empty if script has no profiles) */
     public static function for(string $script): array
     {

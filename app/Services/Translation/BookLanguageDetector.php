@@ -42,13 +42,13 @@ final class BookLanguageDetector
     private const MAX_TOKENS = 3000;
 
     /** Token-level floor: share of ALL tokens that are the winner's function words. */
-    private const MIN_TOKEN_RATE = 0.08;
+    public const MIN_TOKEN_RATE = 0.08;
 
     /** Breadth floor: distinct profile words the winner must cover. */
-    private const MIN_DISTINCT = 4;
+    public const MIN_DISTINCT = 4;
 
     /** Winner's distinct coverage must be ≥ MARGIN × the runner-up's. */
-    private const MARGIN = 1.5;
+    public const MARGIN = 1.5;
 
     /** Scripts carried by exactly one language we'd claim. */
     private const SINGLE_LANGUAGE_SCRIPTS = [

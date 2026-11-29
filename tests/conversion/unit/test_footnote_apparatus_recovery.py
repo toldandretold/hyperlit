@@ -1163,3 +1163,15 @@ def test_an_indented_first_note_line_keeps_its_continuation(tmp_path, monkeypatc
     defs = R.extract_pypdf_footnote_defs('x.pdf')
     note = dict(defs[0])[1]
     assert note.endswith('instance of withdrawal.') and 'entails forging' in note
+
+
+def test_a_lone_marker_in_the_body_is_not_a_note_block_when_real_notes_stand_below_it():
+    """70a83df1: the layer split marker 2 onto its own line in the body. Read as a lone-line
+    note block it gave note 2 the body paragraph under it and dropped the real note 2."""
+    lines = ['seems to be incompatible to the above theoretical framework.', ' ', '2',
+             'In the early 1960s, a new analytical approach began to gain ground which, without',
+             'denying the basic tenets of determinism, demonstrated that small causes', ' ',
+             '1 See the very interesting critical discussion of methodological voluntarism.',
+             '2 A quite simple mathematical analysis could easily show that, even in simple systems,']
+    assert REC._lone_line_note_run(lines) == []
+    assert REC._lone_line_note_defs(lines) == []

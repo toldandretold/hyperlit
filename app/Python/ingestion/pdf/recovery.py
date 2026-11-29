@@ -220,6 +220,16 @@ def _lone_line_note_run(lines):
         run.insert(0, (i, n))
     if not run or run[0][0] == 0 or lines[run[0][0] - 1].strip():
         return []
+    # The note block is the LAST thing on the page. Ordinary "N Text" notes numbered at or below
+    # the run's own numbers standing UNDER it mean the run is in the body: a superscript marker
+    # the layer split onto its own line ("…theoretical framework.⏎⏎2⏎In the early 1960s…" over
+    # "1 See …⏎2 A quite simple…", 70a83df1). Taken as the block, it handed note 2 the body
+    # paragraph below the marker and dropped the real note — a marker opening the wrong note.
+    top = run[-1][1]
+    for line in lines[run[-1][0] + 1:]:
+        m = re.match(r'^\s*(\d{1,3})\s{1,3}["\'(“‘]?[A-Z][a-z]', line)
+        if m and int(m.group(1)) <= top:
+            return []
     return run
 
 

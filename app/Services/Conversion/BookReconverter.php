@@ -88,6 +88,17 @@ class BookReconverter
                 return ['queued' => false, 'reason' => $inFlight, 'source' => $sourceType];
             }
 
+            // Mark the book queued FIRST: this is the step most likely to fail (a progress file
+            // the worker cannot write), and failing here must happen BEFORE the clear below —
+            // otherwise the book is left with its nodes deleted and no job to refill them.
+            File::put("{$path}/progress.json", json_encode([
+                'status'     => 'queued',
+                'percent'    => 0,
+                'stage'      => 'queued',
+                'detail'     => 'Waiting to start...',
+                'updated_at' => now()->toIso8601String(),
+            ], JSON_PRETTY_PRINT));
+
             foreach (self::STALE_OUTPUTS as $stale) {
                 File::delete("{$path}/{$stale}");
             }
@@ -121,13 +132,6 @@ class BookReconverter
             // old content would duplicate under the new import.
             app(BookContentClearer::class)->clear($book, DB::connection('pgsql_admin'));
 
-            File::put("{$path}/progress.json", json_encode([
-                'status'     => 'queued',
-                'percent'    => 0,
-                'stage'      => 'queued',
-                'detail'     => 'Waiting to start...',
-                'updated_at' => now()->toIso8601String(),
-            ], JSON_PRETTY_PRINT));
         } finally {
             $lock->release();
         }

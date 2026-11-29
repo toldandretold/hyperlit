@@ -1730,20 +1730,27 @@ def renumber_page_footnotes(page_md, global_counter, mapping_out=None, pypdf_lic
     licensed_bare |= set(pypdf_licensed or ())
     if licensed_bare:
         bound = block[0][0] if (block and ascending) else len(lines)
+        # Markers the BODY already carries — not ref_nums, which also counts the note lines'
+        # own leading [^N]: a note the page repair put back in superscript form ("⁶¹ Translation
+        # from German…", 820fe235) made its number look already marked, so its bare marker
+        # ('race'" 61) was never converted.
+        body_refs = {int(n) for li in range(bound) if not lines[li].lstrip().startswith('[^')
+                     for n in re.findall(r'\[\^(\d+)\]', lines[li])}
         for li in range(bound):
             if lines[li].lstrip().startswith('[^'):
                 continue                            # a def line itself, not body carrying a marker
             m = re.search(r"[.!?]['’”\"]?\s+(\d{1,3})\s*$", lines[li])
-            if m and int(m.group(1)) in licensed_bare and int(m.group(1)) not in ref_nums:
+            if m and int(m.group(1)) in licensed_bare and int(m.group(1)) not in body_refs:
                 lines[li] = lines[li][:m.start(1)] + f'[^{m.group(1)}]'
                 ref_nums.add(int(m.group(1)))
+                body_refs.add(int(m.group(1)))
         # …and a licensed number standing on a CLOSING QUOTE, wherever in the line: the marker of
         # a quoted translation, printed before the page reference that follows it — 'the human
         # being disappears"50.', "'master race'\"52 (Anders 2001, 277)", 'Da-sein" 64 (61-62)'
         # (820fe235, four notes unlinked on two pages). The general converter wants a capital
         # after the number and no space before it. Here the page's own note block vouches for
         # the number, and it must stand in exactly ONE such place on the page.
-        for n in sorted(licensed_bare - ref_nums):
+        for n in sorted(licensed_bare - body_refs):
             quoted = re.compile(r'''(?<=[A-Za-z.,;:!?'’])["”’] ?(''' + str(n)
                                 + r''')(?=[\s.,;:)]|$)''')
             sites = [(li, m) for li in range(bound)

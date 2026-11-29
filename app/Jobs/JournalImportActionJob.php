@@ -571,7 +571,17 @@ class JournalImportActionJob implements ShouldQueue
         $failures = [];
 
         foreach ($lanes as $i => $lane) {
-            $result = $reconverter->queue($lane->book, $run->user_id, $creatorInfo, requireCachedSource: true);
+            // One book's failure must not end the run: on prod 2026-11-29 a single throw
+            // (98b1fe18) stopped the loop, and every lane after it — ~100 of tripleC's 943 —
+            // was silently never reconverted. Record it and carry on.
+            try {
+                $result = $reconverter->queue($lane->book, $run->user_id, $creatorInfo, requireCachedSource: true);
+            } catch (\Throwable $e) {
+                \Illuminate\Support\Facades\Log::error('Reconvert-all: queueing a book failed', [
+                    'book' => $lane->book, 'error' => $e->getMessage(),
+                ]);
+                $result = ['queued' => false, 'reason' => 'error: ' . mb_substr($e->getMessage(), 0, 160)];
+            }
 
             if ($result['queued']) {
                 $counts['queued']++;

@@ -41,6 +41,7 @@ import shutil
 import subprocess
 import sys
 import tempfile
+import concurrent.futures
 
 SCRIPT_DIR = os.path.dirname(os.path.abspath(__file__))
 FIXTURES_DIR = os.path.join(SCRIPT_DIR, 'fixtures')
@@ -839,6 +840,11 @@ def main():
                              'instead of discarding it. A count comparator tells you a fixture is '
                              'wrong but not HOW — this hands you the assembled markdown, '
                              'footnotes.jsonl and conversion log to read.')
+    parser.add_argument('--jobs', '-j', type=int, default=max(1, (os.cpu_count() or 2) - 2),
+                        help='Fixtures converted at once (default: CPU cores - 2). Each conversion is '
+                             'its own subprocess in its own temp dir, so the results are identical '
+                             'to a serial run; output is printed in the usual fixture order. '
+                             '--jobs 1 runs them one after another.')
     args = parser.parse_args()
 
     if args.coverage:
@@ -869,14 +875,22 @@ def main():
         print('=' * 40)
 
     n_pass = n_fail = n_skip = 0
-    for fixture in fixtures:
+
+    def _one(fx):
+        return run_fixture(fx, verbose=args.verbose, update_golden=args.update_golden,
+                           keep_output=args.keep_output)
+
+    # Threads are enough: the conversion itself runs in subprocesses (_run), so the work is
+    # parallel even though the comparators share one interpreter. Futures are read in fixture
+    # order, so the report reads exactly as a serial run's does.
+    pool = concurrent.futures.ThreadPoolExecutor(max_workers=max(1, args.jobs))
+    futures = [pool.submit(_one, fx) for fx in fixtures]
+    for fixture, future in zip(fixtures, futures):
         manifest = fixture['manifest']
         style = manifest.get('citation_style', '?')
         strategy = manifest.get('footnote_strategy', '?')
 
-        status, results, pipeline = run_fixture(fixture, verbose=args.verbose,
-                                                update_golden=args.update_golden,
-                                                keep_output=args.keep_output)
+        status, results, pipeline = future.result()
 
         if args.json:
             json_results.append({
@@ -895,6 +909,7 @@ def main():
         n_pass += status == 'pass'
         n_fail += status == 'fail'
         n_skip += status == 'skip'
+    pool.shutdown(wait=True)
 
     if args.json:
         print(json.dumps({'total': len(fixtures), 'passed': n_pass, 'failed': n_fail,
