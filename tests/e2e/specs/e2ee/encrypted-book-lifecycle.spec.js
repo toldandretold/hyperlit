@@ -10,8 +10,9 @@ import { readBookData } from '../../helpers/backendRead.js';
  * ciphertext at rest) → wipe local state (fresh-device simulation) → unlock
  * via the modal.
  *
- * Requires Chromium (CDP WebAuthn.hasPrf, Chrome 119+). Manual suite:
- *   npx playwright test tests/e2e/specs/e2ee/ --project=chromium
+ * Requires Chromium (CDP WebAuthn.hasPrf, Chrome 119+). Part of the normal
+ * `npm run test:e2e` run (chromium project); alone:
+ *   npm run test:e2e -- specs/e2ee/ --project=chromium
  */
 
 const SENTINEL = 'E2EE_SENTINEL_do_not_leak';

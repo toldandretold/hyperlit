@@ -88,7 +88,8 @@ test.describe('scroll-restore: reload resume', () => {
     await throttle.unroute();
   });
 
-  test('a module that fails to load on reload heals by reloading, then restores', async ({ page, spa }) => {
+  test('a module that fails to load on reload heals by reloading, then restores', async ({ page, spa }, testInfo) => {
+    test.skip(testInfo.project.name === 'scroll-restore-mobile', 'viewport-independent (desktop run covers it)');
     // The boot's STATIC module graph failing (one file dropped by a network
     // blip — ERR_NETWORK_CHANGED on the Slow-3G arm, 2026-11-29) used to leave
     // the reader inert forever: only lazy import() failures triggered the
@@ -128,6 +129,8 @@ test.describe('scroll-restore: reload resume', () => {
   });
 
   test('reload under Slow 3G emulation converges on the marker', async ({ page, spa, browserName }, testInfo) => {
+    // Network emulation, not layout — the desktop run covers it.
+    test.skip(testInfo.project.name === 'scroll-restore-mobile', 'viewport-independent (desktop run covers it)');
     test.skip(process.env.E2E_READING_MODE === 'paginated', 'asserts scroll-mode scrollTop mechanics');
     test.skip(browserName !== 'chromium', 'CDP network emulation is Chromium-only');
     test.setTimeout(360_000);

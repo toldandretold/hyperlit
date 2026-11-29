@@ -1,5 +1,6 @@
 import { test, expect } from '../../fixtures/navigation.fixture.js';
 import { dropFileOnWindow } from '../../helpers/dropFile.js';
+import { probeBookActionsMenu, probeDropListenerBalance } from '../../helpers/elementProbes.js';
 
 /**
  * File-import drag-and-drop workflow.
@@ -211,6 +212,13 @@ test.describe('File import via drag-and-drop (SPA flow)', () => {
     // ──────────────────────────────────────────────────────────
     spa.assertHealthy(await spa.healthCheck(page));
     await spa.assertRegistryHealthy(page, 'home');
+    // The import must not have left home's interactive components dead or
+    // doubled: the book-actions menu still opens, and exactly one drop overlay
+    // with a bound window::drop listener (no leak across the reader round trip).
+    // (Folded in from the former spa-pathways-heavy.spec.js, which ran the same
+    // import pathway a second time just to run these two probes.)
+    await probeBookActionsMenu(page, spa, { expectPage: 'home', clickPreview: false });
+    await probeDropListenerBalance(page);
     expect(spa.filterConsoleErrors(page.consoleErrors)).toHaveLength(0);
   });
 

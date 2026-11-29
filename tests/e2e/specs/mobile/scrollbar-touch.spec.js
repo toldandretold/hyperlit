@@ -13,30 +13,37 @@
  * (Input.dispatchTouchEvent) — the same path a finger takes.
  */
 
+import { execSync } from 'node:child_process';
+import { resolve } from 'node:path';
 import { test, expect } from '../../fixtures/navigation.fixture.js';
 
-// Needs a book that OVERFLOWS a phone viewport (else the bar hides by design and
-// the test skips). E2E_READER_BOOK is often a short fixture — set
-// E2E_SCROLLBAR_BOOK in .env.e2e to a long book (e.g. a full-length import) to
-// actually exercise this locally.
-const READER_BOOK = process.env.E2E_SCROLLBAR_BOOK || process.env.E2E_READER_BOOK;
+// Needs a book that OVERFLOWS a phone viewport (else the bar hides by design).
+// E2E_READER_BOOK is one line long, so this used to skip on every run. Default:
+// the self-seeded public fixture from `php artisan e2e:seed-foreign-single`
+// (20 long paragraphs); E2E_SCROLLBAR_BOOK overrides it.
+const READER_BOOK = process.env.E2E_SCROLLBAR_BOOK || 'book_e2e_foreign_single';
+
+test.beforeAll(() => {
+  if (!process.env.E2E_SCROLLBAR_BOOK) {
+    execSync('php artisan e2e:seed-foreign-single', { cwd: resolve(import.meta.dirname, '../../../..'), stdio: 'pipe' });
+  }
+});
 
 test.describe('mobile: custom scrollbar touch', () => {
   test('dragging the thumb scrolls neither the page nor selects text (only on release)', async ({ page }) => {
     test.setTimeout(60_000);
-    test.skip(!READER_BOOK, 'E2E_SCROLLBAR_BOOK / E2E_READER_BOOK not set in .env.e2e');
 
     await page.goto(`/${READER_BOOK}`);
     await page.waitForSelector('.chunk[data-chunk-id]', { timeout: 25_000 });
     await page.waitForTimeout(3000);
 
     // Needs a book whose content overflows the viewport (else the bar hides by
-    // design). Skip loudly rather than assert on shared/variable DB content.
+    // design) — the fixture is chosen to, so a hidden bar is a FAILURE.
     const shown = await page.evaluate(() => {
       const b = document.querySelector('.custom-scrollbar');
       return !!b && !b.hidden;
     });
-    test.skip(!shown, `${READER_BOOK} does not overflow a phone viewport — no scrollbar to drive`);
+    expect(shown, `${READER_BOOK} shows no custom scrollbar on a phone viewport`).toBe(true);
 
     // Scroll down first so there's headroom to detect an unwanted native scroll.
     await page.evaluate(() => document.querySelector('.reader-content-wrapper').scrollTo(0, 1500));

@@ -1,159 +1,255 @@
 # End-to-end tests (Playwright)
 
-Browser-driven tests that hit the real dev server and a real Postgres DB.
-They exercise the SPA navigation flow, button registry lifecycle, and
-component-level workflows (authoring, importing, editing, etc.).
+Browser-driven tests against the real dev server and the real dev Postgres DB. This suite is the post-change regression net: run it after a change to prove nothing in the app broke. It is manual (not in CI), so this file is the inventory of what it covers.
 
-## Running
+## The one button: `npm run verify:full`
 
-**Always use the npm scripts** — they pass `--config tests/e2e/playwright.config.js`
-which is required because the Playwright config isn't at the repo root and
-plain `npx playwright test` from the root will silently fall back to
-Playwright's default config (no `baseURL`, no auth setup, no projects). All
-your `page.goto('/')` calls will fail with `Cannot navigate to invalid URL`.
+With `npm run dev:all` running in another terminal, `npm run verify:full` (`scripts/verify-full.sh`) runs EVERY automated suite in order and prints one ✓/✗ summary with durations. It never starts its own server or workers, so it can't fight yours.
+
+- **0. Preflight** — refuses to start (exit 2, naming what's missing) unless: `.env.e2e` exists with every required key, the dev server answers at `E2E_BASE_URL`, Vite answers on the `public/hot` port, a `queue:work --queue=imports,default` worker is running, and the Laravel config is NOT cached. A missing Mailpit is a warning only.
+- **1. Seed** — every idempotent fixture command: `e2e:seed-fixtures`, `e2e:seed-user-shelves`, `e2e:seed-archivist-answer`, `e2e:seed-hypercite-console`, `e2e:seed-journal-lint`, `e2e:seed-shelf-workbench`, `e2e:seed-translation-fixture`, `e2e:seed-foreign-single`.
+- **2–7. The unit/feature suites** — `npm run viz:idb` (flow-map + no-cycle gate), `npx tsc --noEmit`, `npx vitest run`, `npm run test:tdz` (production build + TDZ probe), `php artisan test`, `python3 -m pytest`.
+- **8. `npm run test:e2e`** — every project below.
+- **9. a11y report merge** — `node tests/e2e/scripts/merge-a11y-report.mjs`.
+
+Suites run strictly one at a time (concurrent artisan / pytest / Playwright runs deadlock on the shared Postgres). A failing suite does not stop the run, so one run reports everything; the exit code is non-zero if anything failed.
+
+Deliberately NOT in it: `npm run test:perf` (needs a production build with the Vite dev server off), `tests/conversion/run_regression.py` (the conversion fixture corpus — run it after conversion changes), and the paid live-LLM tests (`RUN_LIVE_SPEND=1`, `RUN_AI_BRAIN_LIVE=1`).
+
+## Running the e2e suite alone
+
+Always use the npm scripts: they pass `--config tests/e2e/playwright.config.js`. A bare `npx playwright test` from the repo root silently uses Playwright's default config (no `baseURL`, no auth setup, no projects) and every `page.goto('/')` fails with "Cannot navigate to invalid URL".
 
 ```bash
-# All e2e tests (headless)
-npm run test:e2e
-
-# All e2e tests (headed — watch the browser)
-npm run test:e2e:headed
-
-# A single spec file (note the `--` to forward args to playwright)
-npm run test:e2e -- tests/e2e/specs/workflows/file-import-drag-drop.spec.js
-
-# A single test by name
-npm run test:e2e -- --grep "drop .md on home"
-
-# Debug a single test (Playwright Inspector)
-npm run test:e2e -- --debug tests/e2e/specs/workflows/file-import-drag-drop.spec.js
-
-# SPA grand tour (good test as it clicks thorugh shit)
-npm run test:e2e -- tests/e2e/specs/workflows/spa-grand-tour.spec.js
+npm run test:e2e                                   # everything (all projects)
+npm run test:e2e:headed                            # watch the browser
+npm run test:e2e -- specs/workflows/spa-grand-tour.spec.js     # one file
+npm run test:e2e -- --grep "drop .md on home"      # one test by name
+npm run test:e2e -- --project=billing              # one project
+npm run test:e2e -- --debug specs/smoke/fresh-load.spec.js     # Playwright Inspector
+npm run test:e2e:pages                             # whole suite in paginated reading mode
+npm run test:a11y                                  # a11y folder + merged report
 ```
 
-Reports land in `tests/e2e/report/` (HTML) and `tests/e2e/test-results/`
-(traces, screenshots, videos for failures).
+The full run takes about an hour and is serial (`workers: 1`, `fullyParallel: false`) because the tests are stateful — they create real books and some flows assume ordering. Reports land in `tests/e2e/report/` (HTML) and `tests/e2e/test-results/` (traces, screenshots, videos for failures).
+
+### Projects (all run by `npm run test:e2e`)
+
+- **`setup`** — `fixtures/auth.setup.js` logs in as `E2E_USER_EMAIL` once and saves `fixtures/.auth-state.json`; the projects that need a session depend on it.
+- **`chromium`** — every folder under `specs/` except `mobile/`, `stripe/`, `security/`, `setup/` and `performance/`, with the saved session.
+- **`mobile-chromium`** — `specs/mobile/` at a 390×844 touch viewport (real touch via CDP).
+- **`scroll-restore-mobile`** — `specs/scroll-restore/` a second time at the phone viewport (the reported glitch class is mobile return-to-page). Five viewport-independent arms skip here and run on desktop only.
+- **`billing`** — `specs/stripe/`, 90s timeout, no stored session (each spec provisions throwaway accounts).
+- **`security`** — `specs/security/`, 60s timeout, no stored session.
+
+### The skip summary
+
+`reporters/skipSummary.js` prints, at the end of every run, each skipped test grouped by its reason, plus the side suites that are not in the run. A skipped test reads as green in the HTML report, and this suite once carried tests that had silently never run for months; the summary makes every gap visible. On a healthy machine the only skips are the deliberate ones: the paid live-LLM tests, `citation-external-supplement`'s real-API loop (`E2E_EXTERNAL=1`), the journal specs when the GSCJ journal isn't in the registry, the semantic-search test when the embedding provider is down, and the mobile-only skips above.
+
+### Side scripts (not in `test:e2e`)
+
+- **`npm run test:perf`** — `specs/performance/`: bundle-size and user-page latency measurements. Meaningless against the Vite dev server; run with a production build (`npm run build`, Vite off). `npm run test:perf:user-page` runs just the latency dashboard.
+- **`npm run test:e2e:seed-crossbook`** — `specs/setup/seed-crossbook-fixture.spec.js`, a seeding script (not a test): rebuilds the cross-book hypercite pair that `E2E_READER_BOOK` → `E2E_READER_BOOK_2` navigation depends on and rewrites `E2E_READER_BOOK_2` in `.env.e2e`. Run it only when the grand tour's book-to-book step says the hypercite is gone.
+- **`RUN_LIVE_SPEND=1 npm run test:e2e -- --project=billing spend-live`** and **`RUN_AI_BRAIN_LIVE=1 npm run test:e2e -- specs/ai-brain`** — real paid LLM calls.
+- **`npx playwright test -c tests/e2e/playwright.webkit.config.js <spec>`** — WebKit (Safari engine) variant for specs whose behaviour differs in Safari (it exists because the hypercite console's panes shipped Chromium-green and Safari-blank).
+- **`playwright.stripe.config.js` / `playwright.security.config.js`** — the older standalone configs for those two folders; they still work, but both folders now run inside `test:e2e` as the `billing` and `security` projects.
 
 ## Prerequisites
 
-1. **Dev server running.** Tests hit `http://localhost:8000` by default. Start
-   it with `npm run dev:all` (PHP + queue + Vite + mail) in another terminal.
-2. **`tests/e2e/.env.e2e` exists** with at least:
-   ```
-   E2E_BASE_URL=http://localhost:8000
-   E2E_USER_EMAIL=<real test account>
-   E2E_USER_PASSWORD=<real password>
-   E2E_READER_BOOK=<a book slug owned by the test user>
-   E2E_READER_BOOK_2=<a second book slug>
-   E2E_TEST_USERNAME=<test user's profile slug>
-   ```
-   The auth setup logs in as `E2E_USER_EMAIL` and saves the session to
-   `fixtures/.auth-state.json`. All other tests reuse that session.
-3. **Test user must exist** in the dev DB — auth setup doesn't create it. If
-   login fails, register the account through the UI first.
-4. **A11y fixture books** (for `specs/a11y/`): run `php artisan e2e:seed-fixtures`
-   (idempotent) and add to `.env.e2e`:
-   ```
-   E2E_ENCRYPTED_BOOK=book_e2e_encrypted_fixture
-   E2E_A11Y_BOOK=book_e2e_a11y_fixture
-   ```
-   The encrypted book drives the REAL E2EE open-gate for the unlock-modal
-   keyboard spec; the a11y book carries one of every in-text interactable
-   (footnote ref, hyperlight, hypercite, citation, external link) for the
-   keyboard-hop specs. Without these vars the specs `test.skip` themselves.
+1. **`npm run dev:all` running** — PHP, Vite, Mailpit and every queue worker. The import worker (`--queue=imports,default`) is load-bearing: every import-driven spec waits on it and would otherwise hang. `verify:full` preflights all of this.
+2. **Laravel config NOT cached** — `php artisan config:clear` if `bootstrap/cache/config.php` exists (the translation-billing worker's `LLM_BASE_URL` override would be ignored).
+3. **The e2e user exists** in the dev DB (auth setup logs in, it doesn't register). Register it through the UI once.
+4. **`tests/e2e/.env.e2e`** with:
+   - `E2E_BASE_URL` — `https://hyperlit.test` (Herd).
+   - `E2E_USER_EMAIL`, `E2E_USER_PASSWORD`, `E2E_TEST_USERNAME` — the e2e user and its `/u/` slug.
+   - `E2E_READER_BOOK`, `E2E_READER_BOOK_2` — a book carrying a hypercite to the second book (rebuild with `npm run test:e2e:seed-crossbook`). `E2E_READER_BOOK` must serve `<html lang>` (the axe scans assert it).
+   - `E2E_AIREVIEW_BOOK`, `E2E_AIREVIEW_HYPERCITE` — a book of yours that has had an AI citation review run on it (the grand tour's AI-review round-trip and paginated-reading use it; there is no cheap fixture, a review takes 10–15 minutes).
+   - `E2E_ENCRYPTED_BOOK=book_e2e_encrypted_fixture`, `E2E_A11Y_BOOK=book_e2e_a11y_fixture` — from `php artisan e2e:seed-fixtures`.
+   - `E2E_TRANSLATION_BOOK=book_e2e_translation_fixture` — from `php artisan e2e:seed-translation-fixture`.
+5. **The seed commands** — `verify:full` runs them all; specs that need a fresh fixture per run also seed themselves (`e2e:seed-foreign-single`, `e2e:seed-shelf-workbench`, `e2e:seed-user-shelves`, `e2e:seed-archivist-answer`, `e2e:seed-translation-fixture`, `e2e:seed-license-fixtures`, `e2e:seed-hypercite-console`, `e2e:seed-journal-lint`). A seed that FAILS fails its spec — it never skips.
+6. **The GSCJ journal** in the registry for `specs/journal/` and the journal arms elsewhere: `php artisan journal:sync-registry --issn=2752-3349` (those specs skip with that hint when `/j/global-social-challenges-journal` 404s).
+7. **`tests/conversion/import-samples/dropbox/rockhill.epub`** — the real long EPUB the cross-book tour and citation-walk stress import.
+8. **Stripe test-mode keys** in `.env` (`sk_test_…`) and `STRIPE_WEBHOOK_SECRET` for `specs/stripe/` — see `specs/stripe/README.md`.
 
-## How tests are wired
+## What every spec covers
 
-```
-playwright.config.js
-  ├── projects[0] "setup"        → fixtures/auth.setup.js (logs in once)
-  └── projects[1] "chromium"     → uses .auth-state.json from setup,
-                                   runs everything in specs/
-```
+### `specs/smoke/` — fast sanity checks (run these first when something feels broken)
 
-`fullyParallel: false` and `workers: 1` — tests are stateful (they create
-real books in the DB and assume serial ordering for some flows).
+- **`fresh-load.spec.js`** — cold-loads home, reader and user pages: correct `data-page`, registry healthy, no unfiltered console errors.
+- **`home-lava-homepage.spec.js`** — the deferred homepage's state machine: lava background, centred glass hero, scrollable intro, feed opens/closes.
+- **`home-lava-ceiling.spec.js`** — scrolling the homepage intro grows the lava, but no blob may crest more than its overshoot above the docked hero card.
 
-## Spec layout
+### `specs/transitions/` — every cross-template SPA hop
 
-| Folder | Purpose |
-|---|---|
-| `specs/smoke/` | Fast sanity checks: pages load, registry healthy, no console errors. Run these first when debugging. |
-| `specs/regression/` | Bug-fix regression tests. Add a new file here when you fix a bug worth pinning. |
-| `specs/transitions/` | SPA navigation transitions (home↔reader, reader↔reader, back/forward, bfcache). |
-| `specs/workflows/` | Multi-phase user journeys (authoring, importing, etc.). These are the slow ones. |
-| `specs/divEditor/` | Editor-specific behaviors (mutations, selection, paste). |
-| `specs/stripe/` | **Billing/payments** — Stripe checkout → webhook → credits, spend gates, refund-on-failure, real test-card UI. Own config + README (see below). |
-| `specs/security/` | Security PoCs (e.g. the stored-XSS regression). Own config. |
+Each navigates through the real UI affordance and asserts the new structure, registry health and a clean console. A sentinel planted on `window` before each hop must survive it, so a silent fallback to a full page load fails.
 
-> **`specs/stripe/` and `specs/security/` use their own Playwright configs**, not the
-> default one — they self-provision accounts and target `hyperlit.test`, so run them
-> with `--config tests/e2e/playwright.stripe.config.js` (see `specs/stripe/README.md`)
-> or `--config tests/e2e/playwright.security.config.js`. They do NOT need the shared
-> auth fixture.
+- **`home-to-reader.spec.js`** — book card on `/` → reader.
+- **`home-to-user.spec.js`** — userButton → My Books → `/u/{name}`; `isUserPage` true after.
+- **`reader-to-home.spec.js`** — logo nav home; `isUserPage` false after.
+- **`reader-to-user.spec.js`** — userButton → My Books from a book; `isUserPage` starts false, ends true.
+- **`user-to-home.spec.js`** — logo nav home from the user page with its Library feed open; `isUserPage` starts true, ends false. (On a bare user-page hero with no feed opened, header links navigate natively by design.)
+- **`user-to-reader.spec.js`** — book card on the user page → reader.
+- **`same-template.spec.js`** — reader → reader via a hypercite (must land on `E2E_READER_BOOK_2`, not re-render the first book); home → reader → home with listener counts stable; user → user.
 
-## What each spec actually does
+### `specs/regression/` — pinned bug fixes (add a file here when you fix a bug worth pinning)
 
-### `specs/smoke/`
+- **`citation-walk-backforward-stress.spec.js`** — imports rockhill.epub, hypercites a DEEP paragraph (asserted not in chunk 0), walks A↔B through citation links, then back and forward all the way. Every landing on A must be on the hypercite, in view, with its hash; no history entry may lose its hash; a 12-press back burst must settle in under 4s; a cached book must never server-fetch on back/forward.
+- **`container-restore-scroll-bigbook.spec.js`** — a ~200-node book with a hyperlight deep in a later chunk: back/forward restoring the open container must scroll the reader to the deep anchor, and so must a fresh reload with the hash stripped and the saved position cleared (only the container restore can put it there).
+- **`container-scroll-stability.spec.js`** — opening then closing a container (overlay → `history.back()`) must not jump the reader: `scrollRestoration` is manual while open, auto after, and scrollTop is unchanged.
+- **`coordination-listener.spec.js`** — the multi-tab "edited in another tab" overlay: the BroadcastChannel listener doesn't accumulate across SPA navs; a foreign edit raises the overlay only for an EDITING tab; a reading tab is marked stale instead; an echo of the tab's own edit is suppressed. Uses the seeded `E2E_A11Y_BOOK`.
+- **`cross-book-forward-anchor.spec.js`** — the fast smoke version of the cross-book journey (two small authored books): forward into the source book lands on the hypercite.
+- **`listener-accumulation.spec.js`** — `document` listeners stay stable across home → reader → home cycles.
+- **`reading-resume-vs-jump.spec.js`** — a deliberate deep link JUMPs even with a saved position; navigate-then-read-past RESUMEs on reload (and the `#hash` survives the scroll-away, so back/forward still target it); navigate-without-moving stays on the target.
+- **`toc-deep-nav.spec.js`** — every TOC entry scrolls its heading into the upper half of the viewport, updates the hash, opens no container and closes the TOC.
 
-| File | What it tests |
-|---|---|
-| `fresh-load.spec.js` | Cold-load each page type (home / reader / user) and assert: correct `data-page`, `buttonRegistry` healthy, no unfiltered console errors. The first thing to run when something feels broken. |
+### `specs/workflows/` — multi-phase user journeys (the slow, high-value ones)
 
-### `specs/regression/`
+- **`spa-grand-tour.spec.js`** — the catch-all SPA test. Per-page verifiers in isolation; a three-lap tour through every transition (accumulation); a phase that runs a lap, back and forward replay, same-template, user-to-user and book-to-book and then asserts every SPA pathway was covered; resize edges on the hyperlit, TOC and source containers (real drags, including after an SPA round trip and a real close after resizing); authoring inside the tour (book + hyperlight + hypercite, then a lap); chained new books with a history walk; the AI-review report round-trip.
+- **`authoring-workflow.spec.js`** — create a book, format text, hyperlight, hypercite, create a second book, paste the hypercite, navigate back through it, back/forward.
+- **`file-import-drag-drop.spec.js`** — drop a `.md` on home → import form opens with the file attached → import → edit → home; the drop target re-initialises, a real drop after the nav still attaches, the book-actions menu works and exactly one drop overlay is bound; plus the form-already-open and reader-page negatives. Also covers the import-book SPA pathway.
+- **`import-batch-queue.spec.js`** — dropping several files routes to the batch importer: overlay card, corner queue widget, per-file progress.
+- **`nested-authoring-stress.spec.js`** — a 4-level nest (footnote → hyperlight → footnote → hyperlight), each level closed mid-debounce; after a full reload every level is re-opened through its anchor and all four sentences must have round-tripped, with no integrity mismatch.
+- **`nested-hypercite-chain.spec.js`** — a 3-deep nest whose levels cite each other; clicking each ↗ asserts URL and depth; back and forward walks are ASSERTED: every landing shows exactly its saved container depth and forward retraces back exactly.
+- **`cross-book-navigation-stress.spec.js`** — one two-book setup (A: 3-deep nest left open + hypercite from L3; B: the paste + its own footnote) for two jobs. Strict checkpoints: cross-book back restores the saved stack, the cs=3 entry shows 3 layers and all four phrases, forward-then-back is idempotent, and a forward-leak walk where no container may be bound to the other book. Then a fixed 30-step back/forward/SPA-hop stress walk: zero orphan containers, visible count = saved depth, and anything open must close on its overlay.
+- **`cross-book-hypercite-tour.spec.js`** — the "nightmare scenario" with two imported long books: deep hypercite, paste via the TOC, loops of TOC nav → footnote stress → hypercite nav → back/forward bursts, with a restoration spy and forensic attachments.
+- **`hypercite-single-deeplink.spec.js`** — a deep link to a FOREIGN `single` hypercite (seeded by `e2e:seed-foreign-single` — a second user's public book): absent from the bulk sync (asserted), yet a fresh load renders it, "See in source text" from a citation arrow lands on it in-SPA (fetch-on-demand + pin), and it survives the gate set to hideAll.
+- **`hypercite-cut-repaste.spec.js`** — cutting and re-pasting a citation anchor or source must never strand a dead relation.
+- **`hyperlight-annotation-reopen.spec.js`** — reopening a highlight with an empty annotation still mounts the annotation editor.
+- **`highlight-nav-arrows.spec.js`** — the container's prev/next arrows swap highlights in place.
+- **`nested-highlight-visibility.spec.js`** — the per-highlight visibility pill works inside a stacked layer.
+- **`suggested-edit-lifecycle.spec.js`** — suggest an edit → accept (body changes) → revert → like.
+- **`chunk-overflow-paste.spec.js`** — a large paste that overflows a chunk keeps chunk ids consistent end to end.
+- **`paste-publisher-fixtures.spec.js`** — every captured publisher clipboard payload in `tests/paste/fixtures/clipboard/` pastes into a new book and survives (the longest single file in the run).
+- **`post-nav-buttons.spec.js`** — the Preview menu survives user ↔ home navs (real click + bfcache back); drag-drop listeners stay balanced across navs.
+- **`resize-after-user-nav.spec.js`** — authors its own footnoted book, reaches it from the user page by card click, and does a REAL mouse drag on the container's resize edge.
+- **`library-home-sync.spec.js`** — library changes reach the user page's home book incrementally.
+- **`open-book-flyout.spec.js`** — the reader's "Open" flyout (recents + library search), per viewport.
+- **`reader-newbook-button.spec.js`** — the reader's "+" new-book button in the logo nav.
+- **`new-book-create-handshake-429.spec.js`** — a new book whose create handshake is refused still settles on the server.
+- **`source-panel-over-edit-toolbar.spec.js`** — the source panel's action bar stays reachable over the edit toolbar.
+- **`licenses.spec.js`** — every built-in licence through the real edit form, checked on the panel line + href, the stored row and the anonymous server `<head>`; the title-edit wipe; legacy and judgement labels; custom text and URLs; the licence-book flow including the logged-out pinned-terms view. Fixtures reset by `e2e:seed-license-fixtures`; console errors fail it.
+- **`notifications.spec.js`** — engagement by other identities surfaces for the owner as feed rows and the unread dot.
+- **`shelf-hypercite-workbench.spec.js`** — a NON-admin shelf owner's hypercite workbench at `/a/{slug}/hypercites` (`e2e:seed-shelf-workbench`), while `/maintainer/*` stays 404 for them.
+- **`account-deletion.spec.js`** — a fresh user signs up, writes a book, deletes their account through the data-sovereignty flow; the aftermath is verified.
 
-| File | What it tests |
-|---|---|
-| `globals-after-spa.spec.js` | After SPA navigation, page-scoped globals (`window.isUserPage`, etc.) reflect the *current* page, not the page we came from. Regression for stale-globals bugs. |
-| `listener-accumulation.spec.js` | `document` event listeners stay stable across home→reader→home cycles. Catches the cleanup-leak class of bugs (listeners getting added on init but not removed on destroy). |
-| `registry-after-spa.spec.js` | After every SPA transition, `buttonRegistry` has exactly the components for the new page type — no leftovers from the old page, no missing entries for the new one. |
-| `toc-deep-nav.spec.js` | TOC (`#toc-toggle-button` → `#toc-container`) regression. Imports a long generated book, iterates every TOC entry, clicks it, asserts: URL hash updates, the matching heading is in the upper half of the viewport, no hyperlit container opens as a side-effect, and the TOC closes after each click. |
-| `container-scroll-stability.spec.js` | Regression for the "reader jumps after closing a hyperlit container" bug. After navigating to a fragment (`#hypercite_X` / `#HL_X`) and opening a container, the close (overlay tap → `history.back()`) let the browser's scroll restoration snap the reader to the URL fragment / a stale pixel. Fix = scoped manual scroll restoration in `hyperlitContainer/core` (`history.scrollRestoration = 'manual'` while a container is open, reset to `'auto'` after close). Authors a book with a below-the-fold hyperlight, opens it in read mode, closes via the back path, and asserts BOTH the **mechanism** (`scrollRestoration` is `'manual'` while open, `'auto'` after — deterministic, browser-agnostic) and the **behaviour** (`.reader-content-wrapper` scrollTop unchanged ±3px across open→close). Negative-control verified: failed at the mechanism assertion with the fix disabled. Note: `helpers/stateSnapshot.js` now also records `readerScrollTop` (the real inner scroller — `window.scrollY` is ~always 0 here) and `scrollRestoration` for timeline forensics. |
+### `specs/divEditor/` — the editor
 
-### `specs/transitions/`
+- **`code-block-gestures.spec.js`** — code blocks through real typing, toolbar clicks and system-clipboard copy/paste.
+- **`dom-only-text-mutation.spec.js`** — a text mutation with no `input` event (Safari autocorrect) still persists without an integrity self-heal.
+- **`id-collision.spec.js`** — the 2026-05-12 duplicate node-id incident (both code paths).
+- **`image-insert-persist.spec.js`** / **`image-insert-anon.spec.js`** — an inserted image survives a reload, for a logged-in and an anonymous creator.
+- **`last-node-guard.spec.js`** — deleting a book's last node can never make it unopenable.
+- **`list-item-gestures.spec.js`** — list gestures never put block content inside a `<p>`/heading, and DOM order always equals id order.
+- **`submenu-geometry.spec.js`** — iPhone viewport: an open toolbar submenu doesn't sit where a thumb aiming at a trigger lands.
 
-These cover every cross-template SPA navigation path. Each file follows the
-same shape: navigate via the realistic UI affordance (logo click, book card
-click, hypercite link, etc.), wait for the transition to complete, assert the
-new structure is correct and the registry is healthy.
+### `specs/footnotes/`
 
-| File | Path covered |
-|---|---|
-| `home-to-reader.spec.js` | Click a book card on `/` → `/{book}`. |
-| `home-to-user.spec.js` | userButton → "My Books" from `/` → `/u/{username}`. |
-| `reader-to-home.spec.js` | Logo click in reader → `/`. |
-| `reader-to-user.spec.js` | userButton → "My Books" from a book → `/u/{username}`. |
-| `user-to-home.spec.js` | Logo click on user page → `/`. |
-| `user-to-reader.spec.js` | Click a book card on user page → `/{book}`. |
-| `same-template.spec.js` | reader → reader (book to book) via clicking a hypercite link. Tests that template-identical transitions don't full-reload. |
+- **`footnote-integrity.spec.js`** — scenarios A–H for footnote display numbering and its two self-heal layers; see `specs/footnotes/README.md`.
 
-### `specs/workflows/`
+### `specs/citations/` — the citation modal
 
-The big multi-phase tests. Slow but high-value — each one exercises a complete
-user journey end-to-end.
+- **`citation-modal-scope.spec.js`** — scope chips: default, toggling, persistence, shelf picker, scope-aware fetch URL.
+- **`citation-modal-insertion.spec.js`** — choosing a result inserts the (Author Year) marker and the right bibliography pointer (library vs canonical-only), each test in its own fresh book.
+- **`citation-modal-mobile.spec.js`** — phone viewport: chips visible, shelf picker reachable, real-touch chips don't blur the input, the full open → focus → chip → dropdown → option flow keeps the modal open.
+- **`citation-external-supplement.spec.js`** — the OpenAlex / Open Library supplementation loop against a mocked search endpoint: searching state, polling folds results in and stops, gives up honestly after 3 polls, unreachable databases reported as such, a new query cancels the old poll chain. Its full real-API arm is opt-in (`E2E_EXTERNAL=1`).
 
-| File | What it tests |
-|---|---|
-| `authoring-workflow.spec.js` | The flagship workflow test: create book 1 → type & format text (bold/italic/heading/blockquote/list) → create a hyperlight → create a hypercite → home → create book 2 → paste hypercite → click hypercite link to navigate back to book 1 → browser back/forward. Verifies edit toolbar, hyperlight rendering, hypercite link generation + paste handler, SPA navigation, and history state across the whole loop. |
-| `file-import-drag-drop.spec.js` | Drag-and-drop file import (the new flow): drop a `.md` file on home → import form auto-opens with file pre-attached → submit → SPA transition to the imported book → enter edit mode and add content → exit edit mode (fires the integrity verifier) → navigate home → assert drop target re-initializes cleanly. Plus two negative cases: drop while form is already open suppresses the page-level overlay; reader pages don't register the drop target at all. |
-| `spa-grand-tour.spec.js` | **The catch-all SPA correctness test.** 8 phases under one `describe.serial`: home/user/reader verifiers in isolation; a single tour lap through every cross-template transition; a three-lap tour to surface state-accumulation bugs; back-button replay to the start; forward-button replay to the end; deep authoring (create book + hyperlight + hypercite + sync) followed by a post-lap tour to verify authoring didn't poison subsequent SPA cycles. Each phase exercises every interactive component on the page (synthetic drops, tab switches, edit-mode toggle, container open/close) so a feature that mounts but doesn't function is caught. Whole spec runs in ~2 minutes. Use `--grep` to run individual phases during inner-loop development. |
-| `nested-authoring-stress.spec.js` | Build a 4-level nest (footnote → hyperlight on its text → footnote → hyperlight) typing a known sentence at each level, with a short ~400ms wait between type and close to race the debounced IndexedDB write against save-on-close. Then navigate home and back, re-open every level through its rendered sup / hyperlight anchor, and verify every typed sentence is still present — proving no data loss in the DOM→IndexedDB→Postgres path. Final assertion: no integrity mismatches recorded, all sentences round-tripped. |
-| `nested-hypercite-chain.spec.js` | Two tests. **(1) Build → chain → verify:** build a 3-deep nest, copy hypercites from each level, paste them at the level above (so every level cites the level below), then walk back and forward through history asserting URL + container depth at every popstate. **(2) Cross-book back-restore:** the load-bearing regression guard for the user-reported "press back from another book and the deep stack collapses" bug. Builds depth-3 stack in book A, navigates home, creates book B, pastes a hypercite, clicks it to navigate back to A, then walks back through history. Two strict assertions: (a) at the cross-book popstate boundary, visible stack === saved `historyStackDepth > 0` (catches `BookToBookTransition.updateUrlWithStatePreservation` regression nulling state); (b) at the original cs=3 entry, all 3 layers restored and all 4 typed phrases present (catches the closeContainer-mid-restoration regression). |
-| `cross-book-hypercite-tour.spec.js` | Reproduces the "nightmare scenario" with a real long imported book (`rockhill.epub`). Imports Book A and B, creates a hypercite on a deep paragraph in A (mid-book, post-lazy-load), pastes it on a deep paragraph in B reached via the TOC. Then runs N loops of: TOC nav → footnote-stress (prime the hyperlit-container lifecycle) → click pasted hypercite → SPA nav to A → assert scroll-to-target landed in viewport and the container stack didn't flood → goBack → goForward → rapid back/forward bursts. A restoration spy records every hyperlit-container lifecycle event into `window.__restorationLog`. On test end, attaches three forensic artifacts: `state-timeline.json`, `summary.txt`, `anomalies.json`. Assertions are deliberately strict — designed to fail loudly if the user's "hella containers open and it glitches wild" bug reproduces. |
-| `cross-book-navigation-stress.spec.js` | **Chaos/fuzz-style guard for cross-book container leaks** (regression for the 2026-05-16 "zombie containers stuck on top of book B" bug — see `hyperlitContainer/core`'s safety-sweep after stack unwind). Setup: creates book A with a depth-3 nest + hypercite, book B with a paste of that hypercite + its own footnote. Then walks through a fixed 30-step sequence of mixed actions (back-back-forward bursts, SPA navs between A and B, hypercite clicks, scroll, no-op forwards at end-of-history). At every step it snapshots state AND captures container *attribution* (which book each open/orphan container's content belongs to). Strict invariants per step: (a) zero orphan `.hyperlit-container-stacked` nodes without `.open` class (the literal zombies), (b) `visibleContainers === historyStackDepth` — drift = leak or failed restore. Also probes whether overlay clicks actually close visible containers (forensic capture of the "can't even be closed" symptom). Catches the bug class regardless of whether the root cause is in popstate restoration, BookToBookTransition cleanup, or a state-DOM desync elsewhere. |
+### `specs/reader/`
 
-### `specs/divEditor/`
+- **`paginated-reading.spec.js`** — pages-mode invariants (drives pages mode itself, so it is meaningful in normal runs too).
+- **`reading-position-save.spec.js`** — the reading position is saved to both storages as you scroll, and the synchronous fresh save works.
+- **`in-text-semantic.spec.js`** — the in-text search exact/meaning toggle.
+- **`translation-ui.spec.js`** — "Translate this book": offer, confirm, running state, live-progress overlay, existing-translation rail (mocked API; the money path is `stripe/translation-billing`).
 
-| File | What it tests |
-|---|---|
-| `id-collision.spec.js` | Regression for a 2026-05-12 incident where `generateIdBetween` could mint a duplicate node ID, causing the integrity verifier to flag a mismatch. Two independent code paths (Bug A in `generateIdBetween`, Bug B in the editor's mutation handler) both contributed; both are pinned here. |
+### `specs/scroll-restore/` — return-to-page (runs on desktop AND phone)
+
+- **`fresh-resume.spec.js`** — cold load with a saved deep position, text-only / images instant / images held past the 4s curtain cap: the marker lands in place without oscillating.
+- **`reload.spec.js`** — the same through `page.reload()`, plus a module that fails to load healing by reloading, and Slow-3G emulation.
+- **`resume-curtain.spec.js`** — the "Finding your previous position…" curtain holds while images settle, then reveals a STILL reading line at the saved position; "Go to top" escape; a wheel gesture reveals immediately; media images carry width/height at render.
+- **`bfcache.spec.js`** — full-navigation back to a book. Under Playwright this exercises the fresh-load back path: Chromium reports `BackForwardCacheDisabledForDelegate` and the reader pages are `no-store`, so the frozen-page branch can't be reached here (documented in the spec).
+- **`spa-backforward.spec.js`** — home → back → bursts of forward/back land on the marker without shaking.
+- **`refresh-storm.spec.js`** — a server-newer reload's `lazyLoader.refresh()` must not visibly re-scroll after settling.
+- **`scroll-during-refresh.spec.js`** — a real gesture during the restore / refresh windows wins; nothing yanks the reader back.
+- **`prepend-compensation.spec.js`** — scrolling up into a chunk whose images load late doesn't slide the content.
+- **`hero-feed-back-restore.spec.js`** — Back from a book returns to the hero feed tab and scroll position you left (home and journal).
+
+### `specs/user/`
+
+- **`user-page.spec.js`** — the `/u/{name}` interaction suite: shelf pills, feeds, search, the pencil phase (`e2e:seed-user-shelves`).
+- **`user-page-content-sync.spec.js`** — "is my book lost?": a file-drop import and a new book both appear on the user page.
+
+### `specs/journal/` — `/j/{slug}` and `/a/{slug}` (needs the GSCJ journal)
+
+- **`journal-hero.spec.js`** — the glass card's rendered geometry, title / full-text search and persistence, docking, feeds; semantic search mode is its own test (it skips when the embedding provider is down).
+- **`journal-spa-navigation.spec.js`** — journal ↔ reader ↔ home SPA transitions and popstate; the archive variant uses a certified archive from `/a`, or the seeded `e2e-workbench-shelf` archive.
+- **`hypercite-map-links.spec.js`** — the hero's SVG map dots open the right book in every lifecycle state.
+
+### `specs/ai-archivist/` and `specs/ai-brain/`
+
+- **`ai-archivist/home-archivist-spa-nav.spec.js`** — ask → answer book → hypercite → source → back restores the answer → dismiss → feed → book → back stays dismissed; opening and closing citations leaves no spare history entries (mocked ask, real seeded answer book).
+- **`ai-brain/brain-modes.spec.js`** — Quick Chat vs AI Archivist mode, scope row, persistence. Selects text in the seeded `book_e2e_foreign_single` (`E2E_BRAIN_BOOK` overrides).
+- **`ai-brain/brain-shelf-scope.spec.js`** — the shelf scope picker and its validation.
+- **`ai-brain/brain-diagnostic.spec.js`** — a real paid Archivist probe with log/network capture; `RUN_AI_BRAIN_LIVE=1` only, and a failed query fails it.
+
+### `specs/audio/`
+
+- **`audio-start-position.spec.js`** — Listen starts at the paragraph in view, not the top.
+- **`audio-playback-continuity.spec.js`** — a chosen speed survives every paragraph boundary, playback runs straight through a book, and the pill stays put.
+- **`audio-stall-recovery.spec.js`** — a broken or hung paragraph download recovers instead of going silent.
+- **`audio-pill-drag.spec.js`** — dragging the audio pill: persists, stays on screen.
+
+### `specs/save-status/`
+
+- **`save-error-toast.spec.js`** — a failed sync glows the cloud red and explains why, with severity-driven persistence.
+- **`lost-ack-recovery.spec.js`** — a sync the server committed but whose response was lost, followed by another edit, recovers through the sync token with no stale-tab overlay (real server).
+
+### `specs/offline/`
+
+- **`offline-persist.spec.js`** — highlights, footnotes, hypercites and pastes made offline land in IndexedDB and queue as pending.
+- **`offline-renumber.spec.js`** — an id renumber completes offline and is queued.
+- **`offline-online-sync.spec.js`** — all of the above made offline reach Postgres once back online.
+
+### `specs/e2ee/`
+
+- **`encrypted-book-lifecycle.spec.js`** — a PRF passkey (virtual authenticator) → recovery code → born-encrypted book → every outgoing body is ciphertext → the edit is durable and encrypted at rest → fresh-device unlock.
+
+### `specs/a11y/` (also `npm run test:a11y`)
+
+- **`axe-scan.spec.js`** — axe-core WCAG 2.2 AA scan per page state.
+- **`keyboard.spec.js`** — keyboard operability and focus management.
+- **`modal-surfaces.spec.js`** — every transient surface's keyboard contract (focus inside, Tab trapped, Escape closes, focus returns).
+- **`content-hopper.spec.js`** — the reader's n/p hop layer and short Tab loop.
+- **`e2ee-unlock-modal.spec.js`** / **`e2ee-unlock-gate.spec.js`** — the E2EE unlock modal's keyboard contract, standalone and through the real open-gate.
+
+### `specs/maintainer/`
+
+- **`hypercite-console.spec.js`** — `/maintainer/hypercites`: walking the candidate list loads both panes, selecting marks the quote in both, approve splices the ↗ outside the brackets, the applied row survives a reload with an enabled revert, and revert restores the text (`e2e:seed-hypercite-console`).
+- **`journal-import-lint.spec.js`** — `/maintainer/journal-import` conversion lint (`e2e:seed-journal-lint`).
+
+### `specs/mobile/` (`mobile-chromium` project)
+
+- **`scrollbar-touch.spec.js`** — dragging the custom scrollbar thumb with a real finger scrolls neither the page nor selects text (seeded long book; `E2E_SCROLLBAR_BOOK` overrides).
+
+### `specs/stripe/` (`billing` project) — see `specs/stripe/README.md`
+
+- **`webhook-credit.spec.js`** — signed top-ups credit 1:1 exactly once; forged or malformed webhooks credit nothing.
+- **`spend-gates.spec.js`** — every paid feature refuses (402) on an empty balance and records nothing.
+- **`failure-no-charge.spec.js`** — work that fails after the balance gate is never charged.
+- **`translation-billing.spec.js`** — whole-book translation through the real pipeline against a fake Fireworks; runs alongside `dev:all` because its job rides a private queue.
+- **`checkout-ui.spec.js`** — Stripe's real hosted checkout in test mode: success, decline, return-URL constraint.
+- **`spend-live.spec.js`** — real paid generation; `RUN_LIVE_SPEND=1` only.
+
+### `specs/security/` (`security` project)
+
+- **`stored-xss-poc.spec.js`** — a stored `<img onerror>` in a highlighted node never executes in an anonymous victim's browser.
+
+### Not in the default run
+
+- **`specs/setup/seed-crossbook-fixture.spec.js`** — `npm run test:e2e:seed-crossbook`.
+- **`specs/performance/initial-load-size.spec.js`**, **`user-page-load.spec.js`** — `npm run test:perf`.
 
 ## Writing a new spec
 
-Use the `test` and `expect` from the navigation fixture, not from
-`@playwright/test` directly — the fixture installs a console-error monitor,
-captures uncaught exceptions, and provides the `spa` helper bundle:
+Import `test` and `expect` from the navigation fixture, not `@playwright/test`: it captures console errors (`page.consoleErrors`), fails any test that hit the "Target not found" fallback, mutes Vite HMR, and provides the `spa` helper bundle.
 
 ```js
 import { test, expect } from '../../fixtures/navigation.fixture.js';
@@ -161,51 +257,42 @@ import { test, expect } from '../../fixtures/navigation.fixture.js';
 test('something', async ({ page, spa }) => {
   await page.goto('/');
   await page.waitForLoadState('networkidle');
-
   expect(await spa.getStructure(page)).toBe('home');
   await spa.assertRegistryHealthy(page, 'home');
-
   // ... interactions ...
-
   spa.assertHealthy(await spa.healthCheck(page));
   expect(spa.filterConsoleErrors(page.consoleErrors)).toHaveLength(0);
 });
 ```
 
-Available `spa.*` helpers (defined in `helpers/pageHelpers.js`):
+Rules that keep this suite honest:
 
-- `getStructure(page)` — returns `'home'` / `'reader'` / `'user'` from `<body data-page>`.
-- `waitForTransition(page)` — blocks until an in-flight SPA navigation completes.
-- `healthCheck(page)` / `assertHealthy(result)` — checks IDB, listeners, DOM invariants.
-- `getRegistryStatus(page)` / `assertRegistryHealthy(page, expectedPageType)` — verifies `buttonRegistry` state matches the page type.
-- `navigateToHome(page)`, `navigateToUserPage(page)`, `clickFirstBookLink(page)`, `navigateViaHypercite(page)` — common SPA navigations.
-- `selectTextInElement(page, selector, start, end)` — DOM range selection.
-- `waitForEditMode(page)` / `waitForHyperlightButtons(page)` / `waitForCurrentBookId(page)` — editor state waits.
-- `pasteHyperciteContent(page, html, text)` — synthetic paste event.
-- `getListenerSnapshot(page)` / `getListenerDelta(page, prev)` — listener-leak detection (uses the monitor from `helpers/listenerMonitor.js`).
-- `filterConsoleErrors(errors)` — strips known-noisy errors before assertion.
+- **A missing precondition is a failure, not a skip.** If a spec needs data, seed it (an idempotent `php artisan e2e:seed-*` command in `beforeAll`) or create it through the UI. Reserve `test.skip` for genuine environment gaps (a paid provider, an external API, a journal not in the registry) and give it a reason — the skip summary prints it.
+- **Never pick a fixture book by "whatever is first".** Point at a seeded or freshly created book, and assert you landed on it.
+- **Prove an SPA hop was an SPA hop** with `plantSpaSentinel` / `spaSentinelSurvived` from `helpers/spaTour.js`.
+- **Close containers with `spa.closeAllContainers` / `spa.closeTopContainer`** — they target the real overlays (`#ref-overlay`, `.hyperlit-overlay-stacked`) and throw if a layer won't close.
+- **Prefer extending an existing spec** over a new file that rebuilds the same setup; a duplicated two-book setup costs minutes per run.
 
-## Things that randomly seem to break (and how to unfuck)
+Common `spa.*` helpers (`helpers/pageHelpers.js` and friends, all exposed through the fixture):
 
-- **Drag-and-drop on the homepage suddenly does nothing in Safari** → fully quit Safari (`Cmd+Q`, not just close window) and reopen. Safari's drag-and-drop state can wedge after rapid SW updates / dev edits. Hard-refresh alone won't fix it. Try a Private window first to confirm it's a stuck Safari runtime issue rather than a code bug.
-- **`page.goto('/')` fails with "Cannot navigate to invalid URL"** → you ran `npx playwright test` from the project root instead of `npm run test:e2e`. The config file isn't at the repo root; the npm script passes `--config tests/e2e/playwright.config.js`. Always use the npm script.
-- **Site loads but recent JS changes don't appear** → either Vite is dead (check `public/hot` exists) or you ran `npm run build` and Laravel is serving the prod bundle from `public/build/`. `npm run dev:network` (or `dev:all`) writes `public/hot` and Laravel switches back to the Vite dev server.
-- **e2e tests pass but the feature looks broken in your browser** → the e2e tests run against the dev server with a clean browser context; your browser might have stale localStorage / SW / cookies. Try a Private window to isolate.
-- **`Playwright` clicks a button and says "element is outside viewport"** → the perimeter buttons on home/user pages (e.g. `#importBook`) can sit just off-screen. Use `page.evaluate(() => document.getElementById('importBook')?.click())` instead of `page.click('#importBook')` — programmatic click bypasses the visibility check, same as how our drop handler opens the form internally.
+- `getStructure`, `waitForTransition`, `healthCheck` / `assertHealthy`, `getRegistryStatus` / `assertRegistryHealthy`.
+- `navigateToHome`, `navigateToUserPage`, `clickFirstBookLink`, `openHomeFeed`, `navigateViaHypercite`.
+- `createNewBook`, `importMarkdownBook`, `generateLongMarkdown`, `insertFootnoteAtCaret`, `hyperlightSelection`, `copyHyperciteFromActiveEditor`, `pasteHyperciteContent`, `typeAtEndOfActiveEditor`, `selectInActiveEditor`, `selectTextInElement`.
+- `getStackDepth`, `closeTopContainer`, `closeAllContainers`, `readNestText`, `snapshotPageState`, `snapshotIntegrity`.
+- `getListenerSnapshot` / `getListenerDelta`, `filterConsoleErrors`, `dismissConversionFeedbackToast`.
 
-## Things to watch for
+## Things that randomly break (and how to unfuck)
 
-- **Tests create real books.** Each authoring/import test creates a `book_<timestamp>` row in the dev DB. There's no cleanup — the dev DB accumulates them. Periodically prune if it bothers you.
-- **`page.goto('/')` requires `baseURL`.** That comes from `playwright.config.js` (top-level `use.baseURL`). If you see `Cannot navigate to invalid URL`, you ran from the wrong directory or skipped the npm script.
-- **Synthetic file drops.** For testing custom drop handlers (e.g. the homepage drop overlay), construct a `DataTransfer` in page context and dispatch `dragenter`/`dragover`/`drop` on `window`. See `specs/workflows/file-import-drag-drop.spec.js` for an example helper (`dropFileOnWindow`).
-- **bfcache restore.** The fixture's `page` runs `addInitScript(listenerMonitorScript)` so listener counts persist across navigations and bfcache restores.
-- **Screenshots/videos only on failure** — see `playwright.config.js` `use.screenshot` / `use.video`.
+- **`page.goto('/')` fails with "Cannot navigate to invalid URL"** — you ran `npx playwright test` from the repo root; use `npm run test:e2e`.
+- **Import-driven specs hang** — no `queue:work --queue=imports,default` worker. Start `dev:all`.
+- **Recent JS changes don't appear** — Vite is down (`public/hot` missing) or Laravel is serving a production bundle from `public/build/`; `dev:all` rewrites `public/hot`.
+- **The auth setup times out waiting for the login form** — the app was mid-reload (a source file saved while the run started makes Vite recompile); rerun. If login itself broke, delete `fixtures/.auth-state.json`.
+- **Tests pass but the feature looks broken in your browser** — your browser has stale localStorage / service worker / cookies; try a private window.
+- **"element is outside of the viewport"** on a perimeter button — use `page.evaluate(() => document.getElementById('…')?.click())`.
+- **Drag-and-drop on the homepage dead in Safari** — fully quit Safari (Cmd+Q) and reopen.
 
-## Adding the auth setup to a fresh checkout
+## Things to know
 
-1. Register a dedicated test user via the UI (e.g. `e2e@test.local`).
-2. Add the credentials and a couple of book slugs (created by that user) to `.env.e2e`.
-3. Run `npm run test:e2e -- specs/smoke/fresh-load.spec.js` — this triggers `setup` first and writes `fixtures/.auth-state.json`.
-4. Subsequent runs reuse the saved session.
-
-If login itself broke (CSRF, route change, etc.), delete `fixtures/.auth-state.json` to force the setup project to re-run.
+- **Tests create real books** in the dev DB and nothing cleans them up; billing specs create `@redteam.local` users (purge recipe in `specs/stripe/README.md`).
+- **Runtime console audit** — the fixture writes a per-test console-frequency report to `test-results/console-audit/`; merge with `node tests/e2e/scripts/merge-console-audit.mjs`.
+- **Screenshots and videos** are kept only for failures (`use.screenshot` / `use.video` in the config).

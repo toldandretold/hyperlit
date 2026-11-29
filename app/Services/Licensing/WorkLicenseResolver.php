@@ -36,6 +36,7 @@ class WorkLicenseResolver
     {
         $firstUnrecognised = null;
         $familyHit = null;
+        $reservedHit = null;
 
         foreach ($candidates as $raw) {
             $raw = trim((string) $raw);
@@ -43,6 +44,16 @@ class WorkLicenseResolver
                 continue;
             }
             if ($hit = OaLicenseMapper::parse($raw)) {
+                // A bare "all rights reserved" (a repository's boilerplate) yields to an open
+                // grant later in the ladder; it stands only if none follows.
+                if ($familyHit === null && Licenses::isBoilerplateReserved($hit)) {
+                    $reservedHit ??= $hit;
+
+                    continue;
+                }
+                if ($reservedHit !== null && ! Licenses::isOpenGrant($hit['license'])) {
+                    continue; // only an open grant outranks it
+                }
                 if ($familyHit === null) {
                     if (Licenses::statesVersion($hit['license'])) {
                         return $hit;
@@ -60,6 +71,9 @@ class WorkLicenseResolver
         }
         if ($familyHit !== null) {
             return $familyHit;
+        }
+        if ($reservedHit !== null) {
+            return $reservedHit;
         }
 
         if ($firstUnrecognised !== null) {

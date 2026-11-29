@@ -20,6 +20,10 @@ const EPUB_A = path.join(REPO_ROOT, 'tests/conversion/import-samples/dropbox/roc
  *     the user's final back actually took: "fresh in IndexedDB — client-only nav")
  *   - MANY back/forward presses, not one
  *   - per-step scrollTop recorded on the way IN, asserted on the way back
+ *
+ * Also carries the former cross-book-forward-bigbook spec's checks (same journey, a strict subset):
+ * the hypercite is asserted DEEP (not chunk 0) and the very first landing must keep its hash.
+ * The small, fast smoke version of this journey is cross-book-forward-anchor.spec.js.
  */
 
 const NAV_LINE = /Cleaning up URL|Computed hash URL|Stack PUSHED|Navigating to \/|replaceState|pushState|client-only|No hash navigation|Already at|restoreContainerStack|Navigation target ready|Initiating navigation|Stack cleared|closeHyperlitContainer\] ENTER/;
@@ -61,7 +65,6 @@ test.describe('citation walk — back/forward stress', () => {
     const hashDrops = [];
     let replayPhase = false;
     const fetchesDuringReplay = [];
-    const transitionStalls = [];
     const supersedeBails = [];
     page.on('console', (m) => {
       const t = m.text();
@@ -69,8 +72,6 @@ test.describe('citation walk — back/forward stress', () => {
       if (t.includes('🩸 HASH DROPPED')) hashDrops.push(t);
       // A cached book must NEVER trigger a server page fetch on back/forward (the lag).
       if (replayPhase && t.includes('Fetching reader HTML')) fetchesDuringReplay.push(t);
-      // A new nav must SUPERSEDE the in-flight one, never wait for it to time out (the 3s stall).
-      if (t.includes('Previous transition timed out')) transitionStalls.push(t);
       // Proof the cancel-and-replace path actually fires under contention.
       if (t.includes('superseded by a newer nav')) supersedeBails.push(t);
     });
@@ -110,6 +111,11 @@ test.describe('citation walk — back/forward stress', () => {
       const href = `${location.origin}/${bid}#${u.id}`;
       return { id: u.id, html: `'${u.textContent}'⁠<a href="${href}" id="${u.id}" class="open-icon">↗</a>`, text: `'${u.textContent}' [↗](${href})` };
     });
+    // The journey only means something with a DEEP hypercite: in chunk 0 it is always rendered
+    // and no back/forward can "open at the start" of it.
+    const hcChunk = await page.evaluate((id) => document.getElementById(id)?.closest('[data-chunk-id]')?.getAttribute('data-chunk-id') ?? null, clip.id);
+    expect(hcChunk, 'hypercite should be inside a chunk').not.toBeNull();
+    expect(Number(hcChunk), `hypercite must be DEEP (not chunk 0) — got chunk ${hcChunk}`).toBeGreaterThan(0);
     await page.waitForTimeout(1500);
     await page.evaluate(() => document.getElementById('editButton')?.click());
     await page.waitForFunction(() => window.isEditing === false, null, { timeout: 5000 }).catch(() => {});
@@ -154,6 +160,7 @@ test.describe('citation walk — back/forward stress', () => {
     let s = await probe('hop1→A'); trail.push(s);
     console.log('HOP1 (B→A):', JSON.stringify(s));
     expect(s.bookId, 'hop1 should land on A').toBe(A);
+    expect(s.hash, `hop1: the very first landing already lost the hash (url=${s.url})`).toBe(`#${clip.id}`);
     expect(s.inView, `hop1: deep hypercite not in view (top=${s.top}, scrollTop=${s.scrollTop})`).toBe(true);
 
     // Hops 2-N: ensure a container is open (click the hypercite in main text if needed), then click
@@ -215,12 +222,12 @@ test.describe('citation walk — back/forward stress', () => {
 
     // ── ASSERTION 2: every settled back/forward landing on the BIG book A must sit on its deep
     // hypercite (in view, well below the fold) — never scrolled to the start. This is "opens to the
-    // start of the book" made testable.
-    const settledA = [...backStates, ...fwdStates].filter(st =>
-      st.bookId === A && st.url.includes(A) && st.found
-    );
+    // start of the book" made testable. A landing whose hypercite is NOT FOUND counts as an
+    // offender: that is the "opened at the start, target never rendered" case itself, and it used
+    // to be filtered out of this set (so the exact bug could pass).
+    const settledA = [...backStates, ...fwdStates].filter(st => st.bookId === A && st.url.includes(A));
     expect(settledA.length, 'should have several settled landings on book A').toBeGreaterThanOrEqual(3);
-    const startOffenders = settledA.filter(st => !st.inView || st.scrollTop < 1000);
+    const startOffenders = settledA.filter(st => !st.found || !st.inView || st.scrollTop < 1000);
     console.log('START-OF-BOOK OFFENDERS:', JSON.stringify(startOffenders));
     expect(startOffenders, `book A opened at/near the START on ${startOffenders.length} back/forward step(s) instead of its deep hypercite`).toHaveLength(0);
     // And the deep hypercite must carry its hash on those landings (proves it wasn't stripped).
@@ -256,12 +263,12 @@ test.describe('citation walk — back/forward stress', () => {
     await page.waitForTimeout(1500);
     // The reader must still be alive (not hung) — a click must work immediately after the burst.
     const aliveAfterBurst = await page.evaluate(() => !!document.querySelector('.main-content'));
-    console.log('RAPID-BACK BURST settled in', burstSettleMs, 'ms; transitionStalls=', transitionStalls.length, 'supersedeBails=', supersedeBails.length, 'alive=', aliveAfterBurst);
+    console.log('RAPID-BACK BURST settled in', burstSettleMs, 'ms; supersedeBails=', supersedeBails.length, 'alive=', aliveAfterBurst);
 
-    // ── ASSERTION 4: rapid back/forward must not stall on / time out the transition lock, must not
-    // hang the reader, and must settle promptly. (A "Previous transition timed out" log = the 3s
-    // serialized-wait stall; a settle time near the 9s in-browser deadline = a hang.)
-    expect(transitionStalls, `a transition timed out waiting on a previous one (the 3s freeze):\n${transitionStalls.join('\n')}`).toHaveLength(0);
+    // ── ASSERTION 4: rapid back/forward must not hang the reader and must settle promptly. A stall
+    // on the transition lock shows up as the settle time (a settle near the 9s in-browser deadline
+    // = a hang). (The old "Previous transition timed out" log check was dead — that message no
+    // longer exists in resources/js.)
     expect(aliveAfterBurst, 'reader was destroyed/hung after the rapid-back burst').toBe(true);
     expect(burstSettleMs, `a 12-press back burst took ${burstSettleMs}ms to settle — coalesced back/forward should resolve in well under a second`).toBeLessThan(4000);
 

@@ -29,11 +29,14 @@
     "test:run": "vitest run",
     "test:tdz": "vite build && node tests/build/tdzProbe.mjs",
     "verify": "bash scripts/verify.sh",
+    "verify:full": "bash scripts/verify-full.sh",
     "test:e2e": "npx playwright test --config tests/e2e/playwright.config.js",
     "test:e2e:pages": "E2E_READING_MODE=paginated npx playwright test --config tests/e2e/playwright.config.js",
     "test:e2e:headed": "npx playwright test --config tests/e2e/playwright.config.js --headed",
     "test:a11y": "npx playwright test --config tests/e2e/playwright.config.js specs/a11y; node tests/e2e/scripts/merge-a11y-report.mjs",
-    "test:perf:user-page": "npx playwright test --config tests/e2e/playwright.config.js specs/performance/user-page-load.spec.js --project=chromium",
+    "test:e2e:seed-crossbook": "E2E_TOOLS=1 E2E_SEED_CROSSBOOK=1 npx playwright test --config tests/e2e/playwright.config.js specs/setup --project=tools",
+    "test:perf": "E2E_TOOLS=1 npx playwright test --config tests/e2e/playwright.config.js specs/performance --project=tools",
+    "test:perf:user-page": "E2E_TOOLS=1 npx playwright test --config tests/e2e/playwright.config.js specs/performance/user-page-load.spec.js --project=tools",
     "build:paste-engine": "node scripts/bundle-paste-engine.mjs"
   },
   "devDependencies": {

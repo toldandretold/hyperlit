@@ -219,7 +219,10 @@ class BookTranslationController extends Controller
                 'new_book' => null, 'publish_clamped' => null, 'stages' => [], 'events' => [],
             ], stage: 'queued', stagePatch: ['status' => 'started'],
                 event: ['stage' => 'queued', 'status' => 'started', 'detail' => 'Waiting for the translation worker']);
-            TranslateBookJob::dispatch($book, $user->id, $target, $reservation?->id);
+            $pending = TranslateBookJob::dispatch($book, $user->id, $target, $reservation?->id);
+            if ($testQueue = self::testQueueOverride()) {
+                $pending->onQueue($testQueue);
+            }
         } catch (\Throwable $e) {
             $lock->forceRelease();
             $billing->releaseReservation($user, $reservation?->id);
@@ -227,6 +230,29 @@ class BookTranslationController extends Controller
         }
 
         return response()->json(['success' => true, 'target_lang' => $target], 202);
+    }
+
+    /**
+     * Test-only queue override for the e2e billing spec
+     * (tests/e2e/specs/stripe/translation-billing.spec.js). The e2e suite runs
+     * while `npm run dev:all` is up, and that brings a `translation` worker
+     * holding the REAL LLM key — it would grab the spec's job and bill real
+     * money, so the spec used to skip on every run. Sending
+     * `X-Test-Translation-Queue: translation-e2e` parks the job on a queue no
+     * dev or prod worker listens to; the spec drains it with its own worker
+     * aimed at a fake LLM. Same shape as ImportController's X-Test-Slow-Import:
+     * a silent no-op outside local/testing, and only the one fixed name is
+     * accepted (never an arbitrary queue from a header).
+     */
+    public const TEST_QUEUE = 'translation-e2e';
+
+    private static function testQueueOverride(): ?string
+    {
+        if (! app()->environment(['local', 'testing'])) {
+            return null;
+        }
+
+        return request()->header('X-Test-Translation-Queue') === self::TEST_QUEUE ? self::TEST_QUEUE : null;
     }
 
     private function isRunning(?array $progress): bool

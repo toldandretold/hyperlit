@@ -13,9 +13,11 @@
  *   3. Snapshots state at scenario end
  *   4. Reports violations + integrity events as a JSON attachment
  *
- * The point is NOT for these to all pass on the first run — failures are the
- * data we need. Each test attaches its full snapshot to test results so we
- * can see *which representation diverged from which* and at what step.
+ * Every scenario asserts zero invariant violations and zero integrity events —
+ * a failure is a real regression in the footnote numbering / self-heal layers.
+ * Each test attaches its full snapshot to test results so a failure shows
+ * *which representation diverged from which* and at what step (see
+ * footnotes/README.md "What to do if one of these tests fails").
  */
 
 import { test, expect } from '../../fixtures/navigation.fixture.js';

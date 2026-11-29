@@ -3,7 +3,7 @@ import { test, expect } from '../../fixtures/navigation.fixture.js';
 /**
  * TOC deep-navigation regression.
  *
- * The TOC (#toc-toggle-button → #toc-container) has no dedicated e2e coverage.
+ * The TOC's own regression guard (#toc-toggle-button → #toc-container).
  * This spec imports a long book, iterates every TOC entry, clicks each one,
  * and asserts:
  *   - URL hash updates to the entry's href

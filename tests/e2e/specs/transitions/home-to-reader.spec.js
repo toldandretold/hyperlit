@@ -1,4 +1,5 @@
 import { test, expect } from '../../fixtures/navigation.fixture.js';
+import { plantSpaSentinel, spaSentinelSurvived } from '../../helpers/spaTour.js';
 
 test.describe('Home → Reader transition', () => {
   test('navigates from home to reader via book link', async ({ page, spa }) => {
@@ -7,12 +8,14 @@ test.describe('Home → Reader transition', () => {
     await page.waitForLoadState('networkidle');
     expect(await spa.getStructure(page)).toBe('home');
 
-    // Snapshot listeners before transition
-    const before = await spa.getListenerSnapshot(page);
+    // A full page load wipes this token; an SPA transition keeps it. Without it,
+    // a silent fallback to a full reload would pass every check below.
+    await plantSpaSentinel(page);
 
     // Click the first available book link
     await spa.clickFirstBookLink(page);
     await spa.waitForTransition(page);
+    expect(await spaSentinelSurvived(page), 'transition fell back to a full page load').toBe(true);
 
     // Verify we're on reader
     expect(await spa.getStructure(page)).toBe('reader');

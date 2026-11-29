@@ -86,17 +86,7 @@ test.describe('container scroll stability', () => {
     expect(await spa.getStackDepth(page)).toBeGreaterThan(0);
 
     // Close the authoring container and leave edit mode → read mode.
-    let safety = 6;
-    while ((await spa.getStackDepth(page)) > 0 && safety-- > 0) {
-      await page.evaluate(() => {
-        const top = [...document.querySelectorAll('.hyperlit-container-stacked.open')].pop();
-        const ov = top?.querySelector('.container-overlay')
-          || document.querySelector('#hyperlit-container.open .container-overlay')
-          || document.getElementById('ref-overlay');
-        ov?.click();
-      });
-      await page.waitForTimeout(400);
-    }
+    await spa.closeAllContainers(page);
     await page.evaluate(() => document.getElementById('editButton')?.click());
     await page.waitForFunction(() => window.isEditing === false, null, { timeout: 5000 }).catch(() => {});
     await page.waitForTimeout(400);
@@ -131,11 +121,10 @@ test.describe('container scroll stability', () => {
     expect(await scrollRestoration(page), 'scrollRestoration should be manual while container open').toBe('manual');
 
     // ── Close via overlay tap (the history.back() path the bug rides on) ──
-    await page.evaluate(() => {
-      const base = document.querySelector('#hyperlit-container.open');
-      const ov = base?.querySelector('.container-overlay') || document.getElementById('ref-overlay');
-      ov?.click();
-    });
+    // A single base layer is open, so its overlay is #ref-overlay (stacked layers would
+    // have .hyperlit-overlay-stacked siblings — none here).
+    expect(await page.locator('.hyperlit-overlay-stacked').count()).toBe(0);
+    await page.locator('#ref-overlay').dispatchEvent('click');
     await page.waitForFunction(() => {
       const c = document.getElementById('hyperlit-container');
       return !c || !c.classList.contains('open');

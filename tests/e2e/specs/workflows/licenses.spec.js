@@ -22,13 +22,23 @@
 //
 // Run: npm run test:e2e -- specs/workflows/licenses.spec.js
 
-import { test, expect } from '@playwright/test';
+// The navigation fixture (not bare @playwright/test): it adds the suite-wide
+// target-not-found gate and console-error capture, which this spec used to
+// run without.
+import { test, expect } from '../../fixtures/navigation.fixture.js';
 import { execSync } from 'child_process';
 import { resolve } from 'path';
 import { readLibrary } from '../../helpers/backendRead.js';
 
 test.use({ serviceWorkers: 'block' });
 test.describe.configure({ mode: 'serial' });
+
+// Console errors on the main (authenticated) page fail the test, like the rest
+// of the suite. Anonymous contexts opened via `browser` are not covered.
+test.afterEach(async ({ page, spa }, testInfo) => {
+  if (testInfo.errors.length) return; // a failing test already has a better message
+  expect(spa.filterConsoleErrors(page.consoleErrors || []), 'console errors during the licence flow').toEqual([]);
+});
 
 const BASE = process.env.E2E_BASE_URL || 'https://hyperlit.test';
 const APP_ROOT = resolve(import.meta.dirname, '../../../..');

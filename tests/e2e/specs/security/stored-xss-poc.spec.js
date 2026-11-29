@@ -1,31 +1,31 @@
 // @ts-check
 //
-// STORED-XSS PROOF OF CONCEPT
-// ===========================
-// Hypothesis (from the red-team audit): the server stores node HTML unsanitised,
-// and the reader's DOMPurify pass (lazyLoaderFactory.js:1266 `sanitizeHtml`) runs
-// AFTER the raw content is assigned to a detached `innerHTML` inside
-// applyHighlights/applyHypercites (lines 1525 / 1387). renderBlockToHtml() returns
-// `block.content` verbatim. So a node that carries a highlight should route its
-// raw HTML through that pre-sanitisation `innerHTML` — and an `<img onerror>`
-// would fire before DOMPurify ever sees it.
-//
-// This test PROVES or DISPROVES that end-to-end in a real Chromium:
+// STORED-XSS REGRESSION GUARD (began as the red-team proof of concept)
+// =====================================================================
+// Original finding: the server stored node HTML unsanitised, and the reader's
+// DOMPurify pass ran AFTER the raw content was assigned to a detached
+// `innerHTML` inside the highlight/hypercite appliers — so a node carrying a
+// highlight could fire an `<img onerror>` before DOMPurify ever saw it. Both
+// halves are fixed (write-path sanitiser server-side; the renderer sanitises
+// BEFORE the annotation passes — see lazyLoader/chunkRender.ts), and this test
+// keeps them fixed, end to end in a real Chromium:
 //   1. attacker registers + creates a PUBLIC book,
 //   2. writes a node whose content contains `<img src=x onerror=…>`,
 //   3. adds a highlight on that node (forces applyHighlights to run),
 //   4. a FRESH ANONYMOUS context (the "victim") opens the public book,
-//   5. we assert whether the payload executed.
+//   5. we assert the payload did NOT execute.
 //
-// The payload sets a window flag AND beacons a uniquely-named request, so we
-// detect execution two independent ways. If neither fires, the DOMPurify defence
-// holds and the finding is downgraded to the storage-only (Medium) gap.
+// The payload sets a window flag AND beacons a uniquely-named request, so
+// execution is detected two independent ways; either one firing fails the test.
 //
-// Run: npx playwright test --config tests/e2e/playwright.security.config.js
+// Run: part of `npm run test:e2e` (the `security` project); alone:
+//   npm run test:e2e -- --project=security
+//   (or standalone: npx playwright test --config tests/e2e/playwright.security.config.js)
 
 import { test, expect } from '@playwright/test';
 
-const BASE = process.env.E2E_BASE_URL || 'http://hyperlit.test';
+// https: Herd 301s http→https, and a 301 turns the API POSTs below into GETs.
+const BASE = process.env.E2E_BASE_URL || 'https://hyperlit.test';
 const MARKER = 'RTXSS_' + Math.random().toString(36).slice(2, 8);
 
 /** Read the (non-HttpOnly) XSRF-TOKEN cookie from a page so we can echo it back. */

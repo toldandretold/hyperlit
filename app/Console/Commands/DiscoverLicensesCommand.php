@@ -23,7 +23,7 @@ class DiscoverLicensesCommand extends Command
     protected $signature = 'library:discover-licenses
         {--apply : write licence changes (default is a dry run)}
         {--limit=0 : stop after this many rows (0 = all in scope)}
-        {--scope=all : unknown | open-unspecified | versionless | status-inferred | all}
+        {--scope=all : unknown | open-unspecified | versionless | status-inferred | reserved-phrase | all}
         {--source=* : only these sources (e.g. --source=crossref --source=datacite)}
         {--book=* : only these book ids (ignores the cooldown)}
         {--fetch-pages : also fetch hosted works\' landing pages live (plain HTTP)}

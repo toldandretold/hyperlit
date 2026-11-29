@@ -385,6 +385,15 @@ export function navigateToInternalId(targetId: string, lazyLoader: any, showOver
  * prerendered + adopted chunk), navigation scrolls straight to it instead of clearing `<main>` and
  * re-rendering the chunk. Mirrors the post-clear fallback selectors below — keep them in sync.
  */
+/** Does any in-memory node carry this hypercite / hyperlight in its embedded (render) array? */
+function nodesCarryAnnotation(nodes: any, targetId: string): boolean {
+  if (!Array.isArray(nodes)) return false;
+  const isHypercite = targetId.startsWith('hypercite_');
+  return nodes.some((n: any) => isHypercite
+    ? Array.isArray(n?.hypercites) && n.hypercites.some((h: any) => h?.hyperciteId === targetId)
+    : Array.isArray(n?.hyperlights) && n.hyperlights.some((h: any) => h?.highlightID === targetId));
+}
+
 export function findRenderedTarget(container: any, targetId: string): any {
   if (!container || !targetId) return null;
   const direct = container.querySelector(`#${CSS.escape(targetId)}`);
@@ -585,7 +594,18 @@ async function _navigateToInternalId(targetId: string, lazyLoader: any, progress
     // been cited yet) is not in IDB at all. Pull just that record, pin it, rebuild its
     // nodes' embedded arrays, and re-resolve so the normal render/scroll/glow path runs.
     // A truly-deleted target still falls through to the existing toast fallback below.
-    if (!resolution.resolved && (targetId.startsWith('hypercite_') || targetId.startsWith('HL_'))) {
+    //
+    // "Resolved" is not "renderable". The resolver finds an annotation through the normalized
+    // STORE, but the renderer draws from the nodes' embedded arrays, filtered by the gate. A
+    // record can sit in the store without either: opening the citation container caches a foreign
+    // single there (fetchHyperciteRecord, for its status line) WITHOUT pinning it or rebuilding
+    // its node, so "See in source text" resolved, skipped this step, and landed on a paragraph with
+    // no underline (hypercite-single-deeplink.spec.js). So an annotation target that no in-memory
+    // node carries takes the fetch-and-pin path too.
+    const isAnnotationTarget = targetId.startsWith('hypercite_') || targetId.startsWith('HL_');
+    const resolvedFromStoreOnly = resolution.resolved && isAnnotationTarget
+      && !nodesCarryAnnotation(lazyLoader.nodes, targetId);
+    if (isAnnotationTarget && (!resolution.resolved || resolvedFromStoreOnly)) {
       if (progressIndicator) {
         progressIndicator.updateProgress(45, targetId.startsWith('HL_') ? "Fetching highlight target..." : "Fetching citation target...");
       }

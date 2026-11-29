@@ -126,25 +126,14 @@ test.describe('Nested authoring stress', () => {
     await page.waitForFunction(() => window.isEditing === false, null, { timeout: 5000 });
     await snap('exited edit mode');
 
-    // ── Navigate away + back to force a fresh load ─────────────────────
+    // ── Navigate away, then a FULL page load of the book ──────────────
+    // (A new book is private, so it never appears in home's public feed — the
+    // old card-click "back" always fell through to this goto anyway.)
     await spa.navigateToHome(page);
     await spa.waitForTransition(page);
-    await spa.openHomeFeed(page); // deferred homepage: press Most Recent to load cards
     await snap('home');
-
-    // Navigate back to the book
-    const wentBack = await page.evaluate((bId) => {
-      const cards = [...document.querySelectorAll('.libraryCard a')];
-      const target = cards.find(a => (a.getAttribute('href') || '').includes(bId));
-      if (target) { target.click(); return true; }
-      return false;
-    }, bookId);
-    if (wentBack) {
-      await spa.waitForTransition(page);
-    } else {
-      await page.goto(`/${bookId}`);
-      await page.waitForLoadState('networkidle');
-    }
+    await page.goto(`/${bookId}`);
+    await page.waitForLoadState('networkidle');
     await snap('re-entered book (fresh load)');
 
     // ── Re-open every level through rendered sup / hyperlight anchors ─
@@ -160,24 +149,35 @@ test.describe('Nested authoring stress', () => {
     expect(nestText.find(n => n.text.includes(LEVEL_PHRASES.L1)),
       `L1 should contain "${LEVEL_PHRASES.L1}" after re-open. Got: ${JSON.stringify(nestText)}`).toBeTruthy();
 
-    // L2: click the hyperlight mark inside L1's sub-book
-    const hlMark = page.locator('#hyperlit-container.open .sub-book-content mark, #hyperlit-container.open mark.user-highlight, #hyperlit-container.open mark.highlight').first();
-    const hlExists = await hlMark.count();
-    if (hlExists > 0) {
-      await hlMark.click();
+    // Each deeper level is entered from the TOP open layer's own content.
+    const openNext = async (anchorSel, wantStacked, label, phrase) => {
+      // Search the topmost layer first (stacked layers are appended in order).
+      const anchor = await page.evaluateHandle((sel) => {
+        const layers = [...document.querySelectorAll('.hyperlit-container-stacked.open')];
+        const top = layers.length ? layers[layers.length - 1] : document.querySelector('#hyperlit-container.open');
+        return top ? top.querySelector(sel) : null;
+      }, anchorSel);
+      const el = anchor.asElement();
+      expect(el, `${label}: no "${anchorSel}" in the top open layer — the nested ${label} anchor did not survive the round trip`).not.toBeNull();
+      await el.click();
       await page.waitForFunction(
-        () => document.querySelectorAll('.hyperlit-container-stacked.open').length >= 1,
-        null, { timeout: 8000 }
+        (n) => document.querySelectorAll('.hyperlit-container-stacked.open').length >= n,
+        wantStacked, { timeout: 8000 }
       );
       await page.waitForTimeout(400);
-      await snap('re-opened L2');
+      await snap(`re-opened ${label}`);
+      const t = await spa.readNestText(page);
+      expect(t.some(n => n.text.includes(phrase)),
+        `${label} should contain "${phrase}" after re-open. Got: ${JSON.stringify(t)}`).toBeTruthy();
+    };
 
-      nestText = await spa.readNestText(page);
-      expect(nestText.some(n => n.text.includes(LEVEL_PHRASES.L2)),
-        `L2 should contain "${LEVEL_PHRASES.L2}" after re-open. Got: ${JSON.stringify(nestText)}`).toBeTruthy();
-    } else {
-      console.warn('No hyperlight mark found in L1 after re-open — possible data loss in hyperlight creation path');
-    }
+    const MARK = 'mark.user-highlight, mark.highlight, .sub-book-content mark';
+    const FN = 'sup[fn-count-id], sup.footnote-ref, a.footnote-ref';
+    // L2: the hyperlight mark inside L1 → L3: the footnote inside L2 → L4: the
+    // hyperlight inside L3. All four sentences must have round-tripped.
+    await openNext(MARK, 1, 'L2', LEVEL_PHRASES.L2);
+    await openNext(FN, 2, 'L3', LEVEL_PHRASES.L3);
+    await openNext(MARK, 3, 'L4', LEVEL_PHRASES.L4);
 
     // ── Final assertions ───────────────────────────────────────────────
     const allIntegrity = await spa.snapshotIntegrity(page);

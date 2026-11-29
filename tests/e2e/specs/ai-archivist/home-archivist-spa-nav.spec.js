@@ -32,13 +32,12 @@ const QUESTION = 'What does the e2e fixture archive say about delinking?';
 // loads this spec triggers are a known stall source under the dev server.
 test.use({ serviceWorkers: 'block' });
 
-let seeded = false;
 test.beforeAll(() => {
   try {
     execSync('php artisan e2e:seed-archivist-answer', { cwd: APP_ROOT, stdio: 'pipe' });
-    seeded = true;
   } catch (err) {
-    console.warn('e2e:seed-archivist-answer failed — skipping suite:', String(err.stderr || err));
+    // A broken seed is a real bug, not an environment gap — FAIL, never skip.
+    throw new Error(`e2e:seed-archivist-answer failed: ${String(err.stderr || err)}`);
   }
 });
 
@@ -143,10 +142,6 @@ async function askQuestion(page) {
 }
 
 test.describe('AI Archivist homepage SPA nav', () => {
-  test.beforeEach(() => {
-    test.skip(!seeded, 'e2e:seed-archivist-answer failed — is the dev DB migrated?');
-  });
-
   test('full journey: ask → hypercite → back restores → dismiss → feed → book → back stays dismissed', async ({ page, spa }, testInfo) => {
     test.setTimeout(180_000);
     const consoleSnapshot = spa.filterConsoleErrors(page.consoleErrors).length;
@@ -408,7 +403,6 @@ for (const hero of [
   { name: 'journal', path: JOURNAL_PATH, structure: 'journal', input: '#journal-search-input' },
 ]) {
   test(`${hero.name}: opening and closing citations leaves no spare history entries`, async ({ page, spa }, testInfo) => {
-    test.skip(!seeded, 'e2e:seed-archivist-answer failed — is the dev DB migrated?');
     test.setTimeout(180_000);
     const consoleSnapshot = spa.filterConsoleErrors(page.consoleErrors).length;
     await mockAsk(page);

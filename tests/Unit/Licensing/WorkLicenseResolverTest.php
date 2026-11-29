@@ -49,3 +49,18 @@ test('an unrecognised statement is kept honestly when nothing better exists', fu
 test('no evidence: bronze is all rights reserved', function () {
     expect(WorkLicenseResolver::resolve([null, ''], 'bronze')['license'])->toBe('All-Rights-Reserved');
 });
+
+test('a repository\'s bare "all rights reserved" yields to the work\'s open licence', function () {
+    // tripleC f4c22e42: the Westminster repository's CORE record (the downloaded copy) said
+    // "All rights reserved"; the article prints CC BY-NC-ND, as do OpenAlex and DOAJ.
+    expect(WorkLicenseResolver::resolve(['All rights reserved', 'cc-by-nc-nd', 'CC BY-NC-ND'], 'diamond')['license'])->toBe('CC-BY-NC-ND');
+    // Only an open GRANT outranks it — "free to read" is not one.
+    expect(WorkLicenseResolver::resolve(['All rights reserved', 'other-oa'], 'gold')['license'])->toBe('All-Rights-Reserved');
+    // With nothing better it stands.
+    expect(WorkLicenseResolver::resolve(['All rights reserved'], 'diamond')['license'])->toBe('All-Rights-Reserved');
+});
+
+test('a publisher terms URL is not boilerplate and still outranks an aggregator CC licence', function () {
+    $r = WorkLicenseResolver::resolve(['https://www.elsevier.com/tdm/userlicense/1.0/', 'cc-by'], 'hybrid');
+    expect($r['license'])->toBe('All-Rights-Reserved');
+});

@@ -72,19 +72,17 @@ async function openArchivePanel(page) {
 }
 
 test.describe('shelf-owner hypercite workbench', () => {
-  let seeded = false;
 
   test.beforeAll(() => {
     try {
       execSync('php artisan e2e:seed-shelf-workbench', { cwd: APP_ROOT, stdio: 'pipe' });
-      seeded = true;
     } catch (err) {
-      console.warn('e2e:seed-shelf-workbench failed — skipping suite:', String(err.stderr || err));
+      // A broken seed is a real bug, not an environment gap — FAIL, never skip.
+    throw new Error(`e2e:seed-shelf-workbench failed: ${String(err.stderr || err)}`);
     }
   });
 
   test.beforeEach(async ({ page }) => {
-    test.skip(!seeded, 'fixture seeding failed — is the local DB migrated?');
     await loginAsOwner(page);
   });
 

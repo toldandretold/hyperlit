@@ -6,6 +6,7 @@ import {
   waitForNode,
   readerScrollTop,
   topVisibleProbe,
+  nodeTop,
 } from './scenario.js';
 import { attachForensicsOnFailure } from '../../helpers/scrollForensics.js';
 
@@ -44,6 +45,7 @@ test.describe('scroll-restore: resume curtain', () => {
 
   async function coldLoadIntoCurtain(page, spa) {
     const scenario = await setupImageBookScenario(page, spa, { imageMode: 'remote' });
+    scenario.setupMarkerTop = await nodeTop(page, scenario.markerId);
     scenario.throttle.setMode('hold');
     await coldLoadBook(page, scenario.bookId);
     // With every above-anchor image held, the belt cannot go quiet, so the
@@ -58,7 +60,7 @@ test.describe('scroll-restore: resume curtain', () => {
   }
 
   test('holds an opaque curtain while images settle, then reveals with a still reading line', async ({ page, spa }) => {
-    const { markerId, throttle } = await coldLoadIntoCurtain(page, spa);
+    const { markerId, throttle, setupMarkerTop } = await coldLoadIntoCurtain(page, spa);
 
     const text = await page.textContent('#page-load-progress-text');
     expect(text).toContain('Restoring your reading position');
@@ -87,6 +89,16 @@ test.describe('scroll-restore: resume curtain', () => {
       spread,
       `reading line moved ${spread}px across the 3s post-reveal window: ${JSON.stringify(samples)}`
     ).toBeLessThanOrEqual(JITTER_TOLERANCE_PX);
+
+    // Still is not enough — it must be still in the RIGHT place: the marker
+    // paragraph lands where it was when the position was saved (same
+    // tolerance as fresh-resume.spec.js: header band ± slack).
+    const markerTopNow = await nodeTop(page, markerId);
+    expect(markerTopNow, 'marker node should exist after reveal').not.toBeNull();
+    expect(
+      Math.abs(markerTopNow - setupMarkerTop),
+      `curtain revealed a still reading line, but not at the saved position (setup=${setupMarkerTop}, now=${markerTopNow})`
+    ).toBeLessThan(170);
   });
 
   test('"Go to top of book instead" cancels the restore, lands at 0, and stays there on reload', async ({ page, spa }) => {
@@ -130,7 +142,9 @@ test.describe('scroll-restore: resume curtain', () => {
     await throttle.unroute();
   });
 
-  test('media-served images carry width/height at render (imageDims root fix)', async ({ page, spa }) => {
+  test('media-served images carry width/height at render (imageDims root fix)', async ({ page, spa }, testInfo) => {
+    // Render-time attribute audit — nothing about it depends on the viewport.
+    test.skip(testInfo.project.name === 'scroll-restore-mobile', 'viewport-independent (desktop run covers it)');
     const { bookId, markerId, throttle } = await setupImageBookScenario(page, spa, { imageMode: 'media' });
     throttle.setMode('instant');
     await coldLoadBook(page, bookId);

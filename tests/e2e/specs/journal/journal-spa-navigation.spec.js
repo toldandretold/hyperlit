@@ -21,10 +21,15 @@
  * The tour runs TWICE: once for /j/{slug} and once for /a/{slug} — archive
  * pages share the journal structure, and their URL classification regressed
  * once (back rewrote /a/{slug} to /a). The archive variant resolves a live
- * archive from the /a index and skips when none is certified.
+ * archive from the /a index, falling back to the seeded e2e-workbench-shelf
+ * archive when none is certified.
  */
+import { execSync } from 'node:child_process';
+import { resolve } from 'node:path';
 import { test, expect } from '../../fixtures/navigation.fixture.js';
 import { verifyHomePage } from '../../helpers/pageVerifiers.js';
+
+const APP_ROOT = resolve(import.meta.dirname, '../../../..');
 
 const JOURNAL_PATH = '/j/global-social-challenges-journal';
 
@@ -206,12 +211,18 @@ test('journal ↔ reader ↔ home: SPA transitions + popstate back into /j/{slug
 test('archive ↔ reader ↔ home: SPA transitions + popstate back into /a/{slug}', async ({ page, spa }) => {
   test.setTimeout(120_000);
 
-  // Resolve a live archive from the /a index (certified + ≥1 readable doc)
-  // instead of hardcoding a slug. Skip when none — treat skips as gaps.
+  // Prefer a live archive from the /a index (certified + ≥1 readable doc);
+  // otherwise fall back to the deterministic public shelf archive that
+  // `php artisan e2e:seed-shelf-workbench` maintains (idempotent). It used to
+  // skip whenever the index was empty — i.e. on every dev DB without a
+  // certified archive.
   await page.goto('/a');
   const firstArchive = page.locator('.jp-works a.jp-title').first();
-  const archivePath = (await firstArchive.count()) ? await firstArchive.getAttribute('href') : null;
-  test.skip(!archivePath, 'no certified archive with readable documents in this environment');
+  let archivePath = (await firstArchive.count()) ? await firstArchive.getAttribute('href') : null;
+  if (!archivePath) {
+    execSync('php artisan e2e:seed-shelf-workbench', { cwd: APP_ROOT, stdio: 'pipe' });
+    archivePath = '/a/e2e-workbench-shelf'; // SeedE2eShelfWorkbench::ARCHIVE_SLUG
+  }
 
   await page.goto(archivePath);
   await page.waitForLoadState('networkidle');

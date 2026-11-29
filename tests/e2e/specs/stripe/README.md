@@ -1,9 +1,6 @@
 # Stripe / billing e2e suite
 
-End-to-end tests for the money path: Stripe checkout → webhook → credits, and
-every paid feature's deduction + failure behaviour. Run with the dedicated
-config (`tests/e2e/playwright.stripe.config.js`), from the **project root**
-(helpers read `./.env` for the Stripe keys).
+End-to-end tests for the money path: Stripe checkout → webhook → credits, and every paid feature's deduction + failure behaviour. They run as the `billing` project inside `npm run test:e2e` (and so inside `npm run verify:full`); alone: `npm run test:e2e -- --project=billing`. The dedicated config below still works, from the **project root** (helpers read `./.env` for the Stripe keys).
 
 ```bash
 # Everything except the external Stripe page (fast, deterministic, free):
@@ -62,9 +59,9 @@ money.
 
 - **Fake Fireworks** — `tests/e2e/fixtures/fake-fireworks.mjs`, an OpenAI-compatible server started IN the Playwright process. It answers HtmlTranslator's batch prompts from a literal map keyed to the fixture book's node text, with fixed usage (1000/500 tokens per request) so the expected charge is exactly computable, plus `setOmit()` fault injection and a request log the assertions read.
 - **The fixture book** — `php artisan e2e:seed-translation-fixture` (run in `beforeEach`): a public Chinese book whose text IS the fake's answers map. Every seed purges prior translation copies, run dirs and stale queued/reserved jobs — the commons dedupe (one visible translation blocks a second) would otherwise 409 re-runs.
-- **The worker** — the spec spawns `php artisan queue:work --queue=translation --once` with `LLM_BASE_URL` pointed at the fake. Spawn ASYNC, never `execFileSync`: the fake lives in this process, and a synchronous wait blocks the event loop so the fake can never answer the worker (a deadlock that burns the whole test timeout).
+- **The worker** — the spec spawns `php artisan queue:work --queue=translation-e2e --once` with `LLM_BASE_URL` pointed at the fake. Spawn ASYNC, never `execFileSync`: the fake lives in this process, and a synchronous wait blocks the event loop so the fake can never answer the worker (a deadlock that burns the whole test timeout).
 
-Two skip guards, both load-bearing: the suite SKIPS when a long-lived translation worker is already running (`dev:all`'s TRAN pane would grab the job with the REAL Fireworks key and bill real money — stop it first), and when the Laravel config is cached (the spawned worker would ignore `LLM_BASE_URL`; run `php artisan config:clear`).
+**It runs alongside `dev:all`.** The start POST carries `X-Test-Translation-Queue: translation-e2e`, which — in the local/testing environment only, and only for that exact value — routes the job onto a PRIVATE queue (`BookTranslationController::TEST_QUEUE`; continuation hand-offs stay on it). The `dev:all` TRAN worker listens only to `translation`, so the long-lived worker with the REAL Fireworks key can never grab the job. The header is ignored everywhere else (pinned in `tests/Feature/Translation/BookTranslationTest.php`). One skip guard remains: when the Laravel config is cached the spawned worker would ignore `LLM_BASE_URL`, so the suite skips — run `php artisan config:clear` (`verify:full` preflights it).
 
 Possible follow-up (not built): an opt-in `RUN_LIVE_TRANSLATION=1` case against real Kimi K3, following `spend-live.spec.js`'s pattern. The fake path already covers the full pipeline, so the live case would only verify Fireworks itself.
 

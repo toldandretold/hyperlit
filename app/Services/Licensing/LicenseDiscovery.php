@@ -59,7 +59,7 @@ class LicenseDiscovery
 
     public const SYSTEM_CREATORS = [AutoVersionResolver::CREATOR, 'OpenAlex', 'Semantic_scholar', 'Openlibrary', 'WebFetch'];
 
-    public const SCOPES = ['unknown', 'open-unspecified', 'versionless', 'status-inferred', 'all'];
+    public const SCOPES = ['unknown', 'open-unspecified', 'versionless', 'status-inferred', 'reserved-phrase', 'all'];
 
     public const COOLDOWN_DAYS = 30;
 
@@ -217,6 +217,17 @@ class LicenseDiscovery
 
         if ($recognised) {
             $win = $recognised[0];
+            // A bare "all rights reserved" (repository boilerplate, not a publisher terms URL)
+            // yields to an open grant any other witness records for the work.
+            if ($win['code'] === 'All-Rights-Reserved'
+                && Licenses::isBoilerplateReserved(OaLicenseMapper::parse((string) $win['raw']) ?? ['license' => ''])) {
+                foreach (array_slice($recognised, 1) as $e) {
+                    if (Licenses::isOpenGrant($e['code'])) {
+                        $win = $e;
+                        break;
+                    }
+                }
+            }
             if (! Licenses::statesVersion($win['code'])) {
                 foreach (array_slice($recognised, 1) as $e) {
                     if (Licenses::ccFamily($e['code']) === $win['code']) {
@@ -405,6 +416,11 @@ class LicenseDiscovery
             'versionless' => fn ($q) => $q->whereIn('l.license', $families),
             'status-inferred' => fn ($q) => $q->whereIn('l.license', ['All-Rights-Reserved', 'Open-Unspecified'])
                 ->where('l.license_source', self::SOURCE_STATUS),
+            // All-rights-reserved from a bare phrase (no terms URL) — repository boilerplate,
+            // which an open grant recorded for the work now outranks (decide()).
+            'reserved-phrase' => fn ($q) => $q->where('l.license', 'All-Rights-Reserved')
+                ->whereNull('l.license_url')
+                ->where(fn ($s) => $s->whereNull('l.license_source')->orWhere('l.license_source', '!=', self::SOURCE_STATUS)),
         ];
         if ($scope === 'all') {
             foreach ($arms as $arm) {

@@ -48,7 +48,8 @@ test.beforeAll(() => {
     execSync('php artisan e2e:seed-user-shelves', { cwd: APP_ROOT, stdio: 'pipe' });
     seeded = true;
   } catch (err) {
-    console.warn('e2e:seed-user-shelves failed — skipping suite:', String(err.stderr || err));
+    // A broken seed is a real bug, not an environment gap — FAIL, never skip.
+    throw new Error(`e2e:seed-user-shelves failed: ${String(err.stderr || err)}`);
   }
 });
 
@@ -62,7 +63,6 @@ test.afterAll(() => {
 
 test.beforeEach(() => {
   test.skip(!USERNAME, 'E2E_TEST_USERNAME not set');
-  test.skip(!seeded, 'fixture seeding failed — is the local DB migrated?');
 });
 
 /** Console-error gate for a phase: snapshot on entry, assert the slice clean. */

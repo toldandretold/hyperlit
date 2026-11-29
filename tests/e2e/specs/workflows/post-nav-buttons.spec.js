@@ -3,8 +3,11 @@
  * intermittently stop working after navigation:
  *
  *   1. Preview / .book-actions floating menu (home & user pages).
- *   2. The hyperlit-container resize edge (reader).
- *   3. The window drag-and-drop file overlay (home & user).
+ *   2. The window drag-and-drop file overlay (home & user).
+ *
+ * (The third — the hyperlit-container resize edge across reader re-entry — is
+ * the grand tour's "resize handle survives SPA nav" phase; it was duplicated
+ * here verbatim and removed.)
  *
  * This is the fast, targeted companion to the full SPA grand tour: each test
  * drives the relevant probe directly across a small, deliberately-chosen
@@ -19,11 +22,9 @@
 import { test, expect } from '../../fixtures/navigation.fixture.js';
 import {
   probeBookActionsMenu,
-  probeResizeHandle,
   probeDropListenerBalance,
 } from '../../helpers/elementProbes.js';
 
-const READER_BOOK = process.env.E2E_READER_BOOK;
 
 test.describe.serial('Post-SPA-nav button health', () => {
   /* ── 1. Preview menu across user ↔ home round trips ─────────────────────── */
@@ -59,49 +60,7 @@ test.describe.serial('Post-SPA-nav button health', () => {
     await probeBookActionsMenu(page, spa, { expectPage: backStructure, clickPreview: false });
   });
 
-  /* ── 2. Resize edge across reader re-entry ──────────────────────────────── */
-  test('resize edge survives reader → away → reader nav', async ({ page, spa }) => {
-    test.skip(!READER_BOOK, 'E2E_READER_BOOK not set in .env.e2e');
-
-    // Full load of a content-rich book — baseline resize must work.
-    await page.goto(`/${READER_BOOK}`);
-    await page.waitForLoadState('networkidle');
-    expect(await spa.getStructure(page)).toBe('reader');
-    const baseline = await probeResizeHandle(page, spa, { require: true });
-    expect(baseline.skipped).toBeFalsy();
-
-    // SPA away to home, then SPA back to the SAME book via its library card —
-    // this keeps the persistent containerDragger singleton alive across the
-    // round trip (a full reload would recreate it and mask the bug). We drive
-    // the home nav with a JS click: after opening/closing a container the logo
-    // nav button can fail Playwright's strict pointer-interception check, and
-    // the app itself navigates this way (see setupTourAnchor).
-    await page.evaluate(() => document.getElementById('homeButtonNav')?.click());
-    await spa.waitForTransition(page);
-    expect(await spa.getStructure(page)).toBe('home');
-
-    // Home defers its feed — without this the card lookup below finds nothing
-    // and the round-trip check silently annotates itself away.
-    await spa.openHomeFeed(page).catch(() => {});
-
-    const card = page.locator(`.libraryCard a[href$="${READER_BOOK}"]`).first();
-    if (!(await card.count())) {
-      test.info().annotations.push({
-        type: 'note',
-        description: `No library card linking to ${READER_BOOK} on the home page — cannot SPA back to it; skipping the round-trip resize check.`,
-      });
-      return;
-    }
-    await card.click();
-    await spa.waitForTransition(page);
-    expect(await spa.getStructure(page)).toBe('reader');
-
-    // Post-SPA-nav: resize must still engage and leave no stuck `.resizing`.
-    const afterNav = await probeResizeHandle(page, spa, { require: true });
-    expect(afterNav.skipped).toBeFalsy();
-  });
-
-  /* ── 3. Drop listeners don't leak across navs ───────────────────────────── */
+  /* ── 2. Drop listeners don't leak across navs ───────────────────────────── */
   test('drag-drop listeners stay balanced across home ↔ user navs', async ({ page, spa }) => {
     await page.goto('/');
     await page.waitForLoadState('networkidle');

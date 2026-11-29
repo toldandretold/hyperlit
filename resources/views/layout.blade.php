@@ -390,7 +390,16 @@
             // later is evidence that no module ever took ownership of this
             // overlay. Without that check a legitimate SPA navigation happening
             // to be in flight at the 20s mark would have its curtain torn down.
-            (function () {
+            //
+            // FIRST PAINT ONLY. A template-switching SPA nav re-executes this
+            // body's inline scripts (contentSwapHelpers.replaceBodyContent),
+            // which used to re-arm the watchdog mid-session with paintedText
+            // = whatever "Loading… N%" the swap was showing — and navigation
+            // stages show FIXED percentages, so any later nav sitting at the
+            // same stage 20s on read as "untouched" and had its legitimate
+            // curtain torn down (cross-book-navigation-stress, 2026-11-29).
+            // readyState is 'loading' only while the parser runs us.
+            if (document.readyState === 'loading') (function () {
                 var textEl = document.getElementById('page-load-progress-text');
                 var paintedText = textEl ? textEl.textContent : null;
                 setTimeout(function () {

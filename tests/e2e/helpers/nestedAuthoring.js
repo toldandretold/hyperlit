@@ -207,18 +207,26 @@ export async function closeTopContainer(page) {
   const before = await getStackDepth(page);
   if (before === 0) return;
   await page.evaluate(() => {
-    const stackedOverlay = [...document.querySelectorAll('.ref-overlay-stacked')].pop();
+    // Topmost layer's overlay: stacked overlays (.hyperlit-overlay-stacked, see
+    // hyperlitContainer/stack.ts createStackedContainerDOM) are appended in
+    // layer order; the base container's overlay is #ref-overlay.
+    const stackedOverlay = [...document.querySelectorAll('.hyperlit-overlay-stacked')].pop();
     const overlay = stackedOverlay || document.getElementById('ref-overlay');
     if (overlay) overlay.click();
   });
-  await page.waitForFunction((b) => {
+  const depthDropped = (b) => page.waitForFunction((bb) => {
     const d = (document.querySelector('#hyperlit-container.open') ? 1 : 0)
       + document.querySelectorAll('.hyperlit-container-stacked.open').length;
-    return d < b;
-  }, before, { timeout: 5000 }).catch(async () => {
-    // Fallback: Escape
-    await page.keyboard.press('Escape');
-  });
+    return d < bb;
+  }, b, { timeout: 5000 }).then(() => true).catch(() => false);
+  if (await depthDropped(before)) return;
+  // Fallback: Escape. If THAT doesn't close the top layer either, fail — a
+  // closer that silently does nothing leaves later steps asserting on the
+  // wrong layer.
+  await page.keyboard.press('Escape');
+  if (!(await depthDropped(before))) {
+    throw new Error(`closeTopContainer: stack depth stayed at ${before} after overlay click + Escape`);
+  }
 }
 
 /**

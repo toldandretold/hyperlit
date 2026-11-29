@@ -76,31 +76,14 @@ test('journal hero: glass card renders in-viewport, feeds open/close, about copy
   await expect(page.locator('#journal-fulltext-toggle')).toBeAttached(); // homepage-parity toggle
   await expect(page.locator('.arranger-button[data-sort="published"]')).toBeVisible();
 
-  // 3b. journal-scoped search, all three modes (homepage parity). Titles mode
-  //     (default) matches the harvested article's title; Full text mode
-  //     returns grouped match snippets from inside it; Semantic mode returns
-  //     ranked passages with a match% badge.
+  // 3b. journal-scoped search (homepage parity). Titles mode (default) matches
+  //     the harvested article's title; Full text mode returns grouped match
+  //     snippets from inside it. (Semantic mode is its own test below — it
+  //     needs the live embedding provider, and an env skip there must never
+  //     cost the persistence / docking / feed checks that follow.)
   await page.fill('#journal-search-input', 'colonialism');
   await expect(page.locator('#journal-search-results .search-result-link').first()).toBeVisible({ timeout: 10_000 });
   await page.locator('label:has(#journal-fulltext-toggle)').click();
-  await expect(page.locator('#journal-search-results .search-result-match-link').first()).toBeVisible({ timeout: 10_000 });
-
-  // Semantic: checking it UNCHECKS full text (mutual exclusion), and the
-  // shelf-scoped embedding search renders the flat ranked list. The query
-  // embed needs the live provider (LLM_API_KEY) — a 503 renders the
-  // "temporarily unavailable" error; skip (env gap), don't fail.
-  await page.locator('label:has(#journal-semantic-toggle)').click();
-  await expect(page.locator('#journal-fulltext-toggle')).not.toBeChecked();
-  const semanticResult = page.locator('#journal-search-results .search-result-semantic').first();
-  const semanticUnavailable = page.locator('#journal-search-results .search-error');
-  await expect(semanticResult.or(semanticUnavailable).first()).toBeVisible({ timeout: 15_000 });
-  test.skip(await semanticUnavailable.isVisible(), 'embedding provider unavailable in this environment');
-  await expect(semanticResult.locator('.search-result-similarity')).toBeVisible(); // the match% badge
-  await expect(semanticResult.locator('.search-result-similarity')).toHaveText(/\d+% match/);
-
-  // back to Full text (unchecks semantic) for the persistence check below
-  await page.locator('label:has(#journal-fulltext-toggle)').click();
-  await expect(page.locator('#journal-semantic-toggle')).not.toBeChecked();
   await expect(page.locator('#journal-search-results .search-result-match-link').first()).toBeVisible({ timeout: 10_000 });
 
   // 3c. persistence parity with home: query + toggle survive a reload
@@ -145,4 +128,39 @@ test('journal hero: glass card renders in-viewport, feeds open/close, about copy
   await expect(page.locator('#app-container.content-active')).toHaveCount(0);
   expect(await page.locator('.home-content-wrapper .main-content').count()).toBe(0);
   await expect(page.locator('.journal-about')).toBeVisible();
+});
+
+test('journal hero: semantic search mode returns ranked passages (mutually exclusive with full text)', async ({ page }) => {
+  test.setTimeout(60_000);
+  const response = await page.goto(JOURNAL_PATH);
+  test.skip(response.status() === 404, 'GSCJ not in this environment\'s registry — run: php artisan journal:sync-registry --issn=2752-3349');
+  await page.waitForLoadState('networkidle');
+
+  await page.fill('#journal-search-input', 'colonialism');
+  await expect(page.locator('#journal-search-results .search-result-link').first()).toBeVisible({ timeout: 10_000 });
+  await page.locator('label:has(#journal-fulltext-toggle)').click();
+  await expect(page.locator('#journal-fulltext-toggle')).toBeChecked();
+
+  // Checking semantic UNCHECKS full text (mutual exclusion), and the
+  // shelf-scoped embedding search renders the flat ranked list. The query
+  // embed needs the live provider (LLM_API_KEY) — a 503 renders the
+  // "temporarily unavailable" error: an env gap, skipped (and listed by the
+  // skip summary), not a failure.
+  await page.locator('label:has(#journal-semantic-toggle)').click();
+  await expect(page.locator('#journal-fulltext-toggle')).not.toBeChecked();
+  const semanticResult = page.locator('#journal-search-results .search-result-semantic').first();
+  const semanticUnavailable = page.locator('#journal-search-results .search-error');
+  await expect(semanticResult.or(semanticUnavailable).first()).toBeVisible({ timeout: 15_000 });
+  test.skip(await semanticUnavailable.isVisible(), 'embedding provider unavailable in this environment');
+  await expect(semanticResult.locator('.search-result-similarity')).toBeVisible(); // the match% badge
+  await expect(semanticResult.locator('.search-result-similarity')).toHaveText(/\d+% match/);
+
+  // Back to Full text unchecks semantic.
+  await page.locator('label:has(#journal-fulltext-toggle)').click();
+  await expect(page.locator('#journal-semantic-toggle')).not.toBeChecked();
+  await expect(page.locator('#journal-search-results .search-result-match-link').first()).toBeVisible({ timeout: 10_000 });
+
+  // Leave search state clean for any later spec (query + toggle persist).
+  await page.locator('label:has(#journal-fulltext-toggle)').click();
+  await page.fill('#journal-search-input', '');
 });

@@ -1,6 +1,6 @@
 /**
  * Hypercite deep-link fetch-on-demand — the "externally-pasted link to a 'single'
- * hypercite" flow (manual e2e sketch, not CI).
+ * hypercite" flow.
  *
  * What this covers: the server's always-on singles filter means a foreign
  * relationshipStatus='single' hypercite is NOT in the bulk sync payloads. A deep link
@@ -11,23 +11,45 @@
  *     rebuild embedded arrays → chunk evict/re-render → scroll + glow)
  *   - gate hideAll + re-sync: the pinned= param keeps the target alive server-side
  *
- * MANUAL SETUP (why this skips by default): the target must be a hypercite that the
- * test account does NOT own, with relationshipStatus 'single' — i.e. copy text in a
- * public book as ANOTHER user and take the minted #hypercite_ link. Then set:
- *   E2E_HC_BOOK=<book id>  E2E_HC_TARGET=<hypercite_...>  in .env.e2e
- * Treat skips as coverage gaps (per the repo's e2e culture), not as green.
+ * FIXTURE (self-seeding): `php artisan e2e:seed-foreign-single` (idempotent) runs in
+ * beforeAll and creates a public book owned by a SECOND user, `e2eforeignauthor`,
+ * carrying one 'single' hypercite below the fold — the e2e account is never its
+ * creator, which is the whole point. E2E_HC_BOOK / E2E_HC_TARGET override it if you
+ * want to point at a hand-made row instead.
  */
+import { execSync } from 'node:child_process';
+import { readFileSync } from 'node:fs';
+import { resolve } from 'node:path';
 import { test, expect } from '../../fixtures/navigation.fixture.js';
 
-const HC_BOOK = process.env.E2E_HC_BOOK;
-const HC_TARGET = process.env.E2E_HC_TARGET;
+const APP_ROOT = resolve(import.meta.dirname, '../../../..');
+// Defaults mirror App\Console\Commands\SeedE2eForeignSingle::BOOK / HYPERCITE_ID.
+const HC_BOOK = process.env.E2E_HC_BOOK || 'book_e2e_foreign_single';
+const HC_TARGET = process.env.E2E_HC_TARGET || 'hypercite_e2eforeign1';
+
+// Raw `.ts` imports must target the Vite dev origin (public/hot) — the app
+// origin 404s for them (same pattern as reader/reading-position-save.spec.js).
+const VITE_ORIGIN = (() => {
+  try { return readFileSync(resolve(APP_ROOT, 'public/hot'), 'utf8').trim(); } catch { return null; }
+})();
+
+/** Is the hypercite in this page's IndexedDB? Throws if the module can't load. */
+const inIdb = (page) => page.evaluate(async ({ book, id, origin }) => {
+  const mod = await import(`${origin}/resources/js/indexedDB/hypercites/read.ts`);
+  return !!(await mod.getHyperciteFromIndexedDB(book, id));
+}, { book: HC_BOOK, id: HC_TARGET, origin: VITE_ORIGIN });
 
 // The target may render as a plain <u id>, an overlapping segment, or a ghost tombstone.
 const targetLocator = (page, id) =>
   page.locator(`u[id="${id}"], [data-overlapping*="${id}"], a.open-icon[id="${id}"]`).first();
 
 test.describe('hypercite single deep-link fetch-on-demand', () => {
-  test.skip(!HC_BOOK || !HC_TARGET, 'E2E_HC_BOOK / E2E_HC_TARGET not set in .env.e2e (needs a foreign single — see header)');
+  test.beforeAll(() => {
+    // A failing seed is a real bug — let it throw (fail), never skip.
+    if (!process.env.E2E_HC_BOOK) {
+      execSync('php artisan e2e:seed-foreign-single', { cwd: APP_ROOT, stdio: 'pipe' });
+    }
+  });
 
   test('fresh page load with #hypercite_ hash renders + glows the gated target', async ({ page }) => {
     test.setTimeout(60_000);
@@ -46,37 +68,35 @@ test.describe('hypercite single deep-link fetch-on-demand', () => {
     // Open the book plain — the single is absent from IDB after this sync.
     await page.goto(`/${HC_BOOK}`);
     await page.waitForLoadState('networkidle');
-    const inIdbBefore = await page.evaluate(async ({ book, id }) => {
-      const mod = await import('/resources/js/indexedDB/hypercites/read.ts').catch(() => null);
-      if (!mod?.getHyperciteFromIndexedDB) return null; // raw-vite path unavailable → soft skip
-      return !!(await mod.getHyperciteFromIndexedDB(book, id));
-    }, { book: HC_BOOK, id: HC_TARGET }).catch(() => null);
+    expect(VITE_ORIGIN, 'public/hot missing — Vite dev server not running').toBeTruthy();
+    const inIdbBefore = await inIdb(page);
+    // The precondition IS the singles filter: a foreign single must NOT ride the
+    // bulk sync. If it did, the rest of this test would prove nothing.
+    expect(inIdbBefore, 'foreign single was delivered by the bulk sync (singles filter broken?)').toBe(false);
 
-    // Real gesture: click an injected same-page anchor (goes through the lazyLoader
-    // link handler → navigateToInternalId → fetch-on-demand).
+    // Real gestures, the path a reader actually takes: a citation arrow pointing at the
+    // foreign single (injected — an `<a href="#hypercite_…">` in a book is a citation link,
+    // which opens the hyperlit container) → "See in source text" → in-SPA nav to the target.
+    // Opening the container caches the record in the store for its status line WITHOUT
+    // pinning it or rebuilding its node — the trap where internalNav once resolved the
+    // target from the store, skipped fetch-on-demand, and landed with no underline.
     await page.evaluate((id) => {
       const a = document.createElement('a');
       a.href = `#${id}`;
-      a.textContent = 'deep link under test';
+      a.className = 'open-icon';
+      a.textContent = '↗';
       a.id = 'e2e-deeplink-probe';
-      document.querySelector('.main-content')?.prepend(a);
+      document.querySelector('.main-content p')?.append(a);
     }, HC_TARGET);
     await page.click('#e2e-deeplink-probe');
+    const seeInSource = page.locator(`.hypercite-citation-section[data-content-id="${HC_TARGET}"] a.see-in-source-btn`);
+    await expect(seeInSource).toBeVisible({ timeout: 15_000 });
+    await seeInSource.click();
 
     await expect(targetLocator(page, HC_TARGET)).toBeAttached({ timeout: 15_000 });
-    // Glow class fires after scroll (auto-removed at ~2s — assert quickly or accept attached-only)
-    // and the not-found toast must not have fired.
+    await expect(targetLocator(page, HC_TARGET)).toBeInViewport({ timeout: 10_000 });
     await expect(page.locator('.toast', { hasText: /target not found/i })).toHaveCount(0);
-
-    // Fetch-on-demand actually populated the store (only meaningful if it was absent before).
-    if (inIdbBefore === false) {
-      const inIdbAfter = await page.evaluate(async ({ book, id }) => {
-        const mod = await import('/resources/js/indexedDB/hypercites/read.ts').catch(() => null);
-        if (!mod?.getHyperciteFromIndexedDB) return null;
-        return !!(await mod.getHyperciteFromIndexedDB(book, id));
-      }, { book: HC_BOOK, id: HC_TARGET });
-      expect(inIdbAfter).toBe(true);
-    }
+    expect(await inIdb(page)).toBe(true);
   });
 
   test('gate hideAll + reload keeps the pinned target rendered (pinned= survives re-sync)', async ({ page }) => {

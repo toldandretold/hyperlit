@@ -358,6 +358,49 @@ it('dispatches on the dedicated translation queue', function () {
     \Illuminate\Support\Facades\Queue::assertPushedOn('translation', \App\Jobs\TranslateBookJob::class);
 });
 
+it('parks the job on the e2e test queue only when the test header names it, in local/testing', function () {
+    // tests/e2e/specs/stripe/translation-billing.spec.js runs while dev:all's
+    // REAL-key translation worker is up; the header keeps its job away from it.
+    \Illuminate\Support\Facades\Queue::fake();
+    $user = $this->seedUser(['status' => 'premium']);
+    $book = ($this->seedChineseBook)($user->name);
+
+    $this->actingAs($user)
+        ->withHeaders(['X-Test-Translation-Queue' => 'translation-e2e'])
+        ->postJson("/api/book-translation/{$book}")->assertStatus(202);
+
+    \Illuminate\Support\Facades\Queue::assertPushedOn('translation-e2e', \App\Jobs\TranslateBookJob::class);
+});
+
+it('ignores an arbitrary queue name in the test header', function () {
+    \Illuminate\Support\Facades\Queue::fake();
+    $user = $this->seedUser(['status' => 'premium']);
+    $book = ($this->seedChineseBook)($user->name);
+
+    $this->actingAs($user)
+        ->withHeaders(['X-Test-Translation-Queue' => 'default'])
+        ->postJson("/api/book-translation/{$book}")->assertStatus(202);
+
+    \Illuminate\Support\Facades\Queue::assertPushedOn('translation', \App\Jobs\TranslateBookJob::class);
+});
+
+it('ignores the test queue header outside local/testing', function () {
+    \Illuminate\Support\Facades\Queue::fake();
+    $user = $this->seedUser(['status' => 'premium']);
+    $book = ($this->seedChineseBook)($user->name);
+
+    app()->detectEnvironment(fn () => 'production');
+    try {
+        $this->actingAs($user)
+            ->withHeaders(['X-Test-Translation-Queue' => 'translation-e2e'])
+            ->postJson("/api/book-translation/{$book}")->assertStatus(202);
+    } finally {
+        app()->detectEnvironment(fn () => 'testing');
+    }
+
+    \Illuminate\Support\Facades\Queue::assertPushedOn('translation', \App\Jobs\TranslateBookJob::class);
+});
+
 it('translates a public book into a new PUBLIC copy for the requester, on Kimi K3, and charges them', function () {
     $answers = BOOK_TRANSLATION_ANSWERS;
     fakeFireworksBook($answers);

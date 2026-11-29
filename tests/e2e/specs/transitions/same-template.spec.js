@@ -1,4 +1,5 @@
 import { test, expect } from '../../fixtures/navigation.fixture.js';
+import { plantSpaSentinel, spaSentinelSurvived } from '../../helpers/spaTour.js';
 
 test.describe('Same-template transitions', () => {
   test('reader → reader (book to book via hypercite)', async ({ page, spa }) => {
@@ -11,15 +12,20 @@ test.describe('Same-template transitions', () => {
     await page.waitForLoadState('networkidle');
     expect(await spa.getStructure(page)).toBe('reader');
 
-    // Snapshot listeners
-    const before = await spa.getListenerSnapshot(page);
+    // A full page load wipes this token; an SPA transition keeps it. Without it,
+    // a silent fallback to a full reload would pass every check below.
+    await plantSpaSentinel(page);
 
     // Navigate to second book via hypercite → hyperlit container → See in source text
     await spa.navigateViaHypercite(page);
     await spa.waitForTransition(page);
+    expect(await spaSentinelSurvived(page), 'transition fell back to a full page load').toBe(true);
 
-    // Still on reader (different book)
+    // Still on reader — and on the SECOND book, not a re-render of the first.
     expect(await spa.getStructure(page)).toBe('reader');
+    const landed = await page.evaluate(() => ({ url: location.pathname, mainId: document.querySelector('.main-content')?.id || '' }));
+    expect(`${landed.url} ${landed.mainId}`, 'hypercite nav did not land on E2E_READER_BOOK_2').toContain(book2);
+    expect(landed.mainId).not.toBe(book1);
 
     // Health check
     const health = await spa.healthCheck(page);
@@ -38,8 +44,9 @@ test.describe('Same-template transitions', () => {
     await page.waitForLoadState('networkidle');
     expect(await spa.getStructure(page)).toBe('home');
 
-    // Snapshot listeners
+    // Snapshot listeners (compared after the round trip)
     const before = await spa.getListenerSnapshot(page);
+    await plantSpaSentinel(page);
 
     // Go to reader and back to home
     await spa.clickFirstBookLink(page);
@@ -48,6 +55,7 @@ test.describe('Same-template transitions', () => {
 
     await spa.navigateToHome(page);
     await spa.waitForTransition(page);
+    expect(await spaSentinelSurvived(page), 'transition fell back to a full page load').toBe(true);
 
     // Back on home
     expect(await spa.getStructure(page)).toBe('home');
@@ -76,12 +84,14 @@ test.describe('Same-template transitions', () => {
     await page.waitForLoadState('networkidle');
     expect(await spa.getStructure(page)).toBe('user');
 
-    // Snapshot listeners
-    const before = await spa.getListenerSnapshot(page);
+    // A full page load wipes this token; an SPA transition keeps it. Without it,
+    // a silent fallback to a full reload would pass every check below.
+    await plantSpaSentinel(page);
 
     // Navigate to own user page again via userButton → My Books
     await spa.navigateToUserPage(page);
     await spa.waitForTransition(page);
+    expect(await spaSentinelSurvived(page), 'transition fell back to a full page load').toBe(true);
 
     // Still on user
     expect(await spa.getStructure(page)).toBe('user');

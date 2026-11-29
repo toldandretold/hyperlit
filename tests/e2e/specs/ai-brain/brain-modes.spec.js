@@ -1,6 +1,8 @@
 import { test, expect } from '../../fixtures/navigation.fixture.js';
 import { startBrainNetworkCapture } from '../../helpers/networkCapture.js';
 import {
+  BRAIN_BOOK,
+  seedBrainBook,
   findSelectableParagraph,
   openBrainQueryFromSelection,
   setBrainMode,
@@ -9,10 +11,12 @@ import {
   waitForBrainResult,
 } from '../../helpers/brainQuery.js';
 
-const READER_BOOK = process.env.E2E_READER_BOOK || 'book_1777271888985';
+const READER_BOOK = BRAIN_BOOK;
 const LIVE = process.env.RUN_AI_BRAIN_LIVE === '1';
 
 test.describe('AI Brain modes', () => {
+  test.beforeAll(() => seedBrainBook());
+
   test.beforeEach(async ({ page }) => {
     await page.goto(`/${READER_BOOK}`);
     // Clear persisted preferences so each test starts from first-time defaults
@@ -26,7 +30,7 @@ test.describe('AI Brain modes', () => {
     await page.waitForLoadState('networkidle').catch(() => {});
     await page.waitForSelector('.main-content', { timeout: 20_000 });
     const selector = await findSelectableParagraph(page, 80);
-    if (!selector) test.skip(true, 'No usable paragraph in test book');
+    expect(selector, `no paragraph of 80+ chars in ${READER_BOOK}`).toBeTruthy();
     await openBrainQueryFromSelection(page, selector, 80);
   });
 

@@ -334,8 +334,10 @@ Route::prefix('archive-export')->middleware('throttle:archive-export')
             ->middleware('throttle:10,1,archive-export-build');
     });
 
-// Book audio reads — no auth (RLS decides what's visible), throttled
-Route::middleware('throttle:120,1')->where(['book' => '[a-zA-Z0-9_-]+'])->group(function () {
+// Source-panel reads (audio, translation, versions) — no auth (RLS decides what's
+// visible). Their OWN named bucket: on the shared inline bucket, ordinary page traffic
+// starved them (see AppServiceProvider 'source-panel-read').
+Route::middleware('throttle:source-panel-read')->where(['book' => '[a-zA-Z0-9_-]+'])->group(function () {
     Route::get('/book-audio/{book}/status', [\App\Http\Controllers\BookAudioController::class, 'status']);
     Route::get('/book-audio/{book}/progress', [\App\Http\Controllers\BookAudioController::class, 'progress']);
     Route::get('/book-audio/{book}/manifest', [\App\Http\Controllers\BookAudioController::class, 'manifest']);

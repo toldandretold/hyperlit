@@ -1,56 +1,60 @@
 /**
  * Resize edge works after a user → reader SPA navigation — REAL mouse drag.
  *
- * Coverage gap this fills: the grand tour's resize phase only exercises
- * reader → home → reader. The user → reader pathway (DifferentTemplate, full
- * body swap) was never resize-tested. And unlike probeResizeHandle (which falls
- * back to dispatching a synthetic mousedown ON the edge element — bypassing
- * hit-testing — and would PASS even if a real drag is blocked), this test does
- * ONLY a real press-hold-drag, so it fails if anything covers/eats the edge,
- * which is exactly the "I can't drag it" symptom a user reports.
+ * The grand tour's resize phase covers reader → home → reader; this covers
+ * the user → reader pathway (DifferentTemplate, full body swap). Unlike
+ * probeResizeHandle (which falls back to a synthetic mousedown ON the edge —
+ * bypassing hit-testing — and would pass even if a real drag were blocked),
+ * this does ONLY a real press-hold-drag, so it fails if anything covers or
+ * eats the edge: the "I can't drag it" symptom a user reports.
+ *
+ * Self-contained: it authors its own book with a footnote, so the card it
+ * clicks on the user page is guaranteed to exist and to open a container.
+ * (It used to depend on E2E_READER_BOOK — an anonymous book that never shows
+ * in the user's library — and skipped on essentially every run.)
  */
 import { test, expect } from '../../fixtures/navigation.fixture.js';
 
-const READER_BOOK = process.env.E2E_READER_BOOK;
-
 test('resize edge works after user → reader SPA nav (real mouse only)', async ({ page, spa }) => {
-  test.setTimeout(90_000);
-  test.skip(!READER_BOOK, 'E2E_READER_BOOK not set in .env.e2e');
+  test.setTimeout(120_000);
 
-  // Land on the user page via the real SPA path.
-  await page.goto('/');
-  await page.waitForLoadState('networkidle');
+  // ── Author a book the e2e user owns, with a footnote to open a container ──
+  const { bookId } = await spa.createNewBook(page, spa);
+  await page.click('h1[id="100"]');
+  await page.keyboard.type('Resize After User Nav');
+  await page.keyboard.press('Enter');
+  await page.keyboard.type('A paragraph carrying a footnote so the reader can open a hyperlit container.');
+  await page.waitForTimeout(300);
+  await spa.insertFootnoteAtCaret(page);
+  expect(await spa.getStackDepth(page)).toBe(1);
+  await spa.typeAtEndOfActiveEditor(page, 'Footnote body text.');
+  await page.waitForTimeout(300);
+  await spa.closeAllContainers(page);
+  await page.evaluate(() => document.getElementById('editButton')?.click());
+  await page.waitForFunction(() => window.isEditing === false, null, { timeout: 5000 }).catch(() => {});
+  // Durable on the server before the library feed is asked for it.
+  await page.waitForFunction(() => {
+    const btn = document.getElementById('cloudRef');
+    return !!btn && btn.getAttribute('data-last-sync') === 'success' && btn.getAttribute('data-save-state') !== 'saving';
+  }, null, { timeout: 20000 });
+
+  // ── User page via the real SPA path, then its Library feed ──
   await spa.navigateToUserPage(page);
   await spa.waitForTransition(page);
   expect(await spa.getStructure(page)).toBe('user');
-
-  // The user page boots to its hero with the feed deferred — press the Library
-  // tab so there are cards to click.
   await spa.openHomeFeed(page);
 
-  // SPA into the reader by clicking the book's library card (user → reader).
-  // NOTE: E2E_READER_BOOK is an ANONYMOUS book (library.user_id IS NULL), so it
-  // is never in the test user's library feed and this always takes the fallback.
-  // The fallback lands on whatever is newest, which usually has no footnote —
-  // hence the skip below. Pointing E2E_READER_BOOK at a book OWNED by
-  // E2E_TEST_USERNAME that has a footnote is what turns this back into coverage.
-  const card = page.locator(`.libraryCard a[href$="/${READER_BOOK}"]`).first();
-  if (await card.count()) {
-    await card.click();
-  } else {
-    await page.locator('.libraryCard a[href^="/book_"]').first().click();
-  }
+  // ── SPA into the reader by clicking THIS book's card (user → reader) ──
+  const card = page.locator(`.libraryCard a[href$="/${bookId}"]`).first();
+  await expect(card, `no library card for the freshly authored ${bookId}`).toHaveCount(1, { timeout: 15_000 });
+  await card.click();
   await spa.waitForTransition(page);
   await page.waitForFunction(() => document.body.getAttribute('data-page') === 'reader', null, { timeout: 8000 });
+  expect(await spa.getCurrentBookId(page)).toBe(bookId);
 
   // Open a hyperlit-container (footnote / hypercite) so the resize edge exists.
-  const trigger = page.locator('sup.footnote-ref, sup[fn-count-id], u.couple[id^="hypercite_"], a.open-icon[id^="hypercite_"]').first();
-  const landedBook = await spa.getCurrentBookId(page).catch(() => 'unknown');
-  test.skip(
-    !(await trigger.count()),
-    `landed book ${landedBook} has no footnote/hypercite to open a container — ` +
-    `the real-drag assertion below did NOT run`,
-  );
+  const trigger = page.locator('sup.footnote-ref, sup[fn-count-id]').first();
+  await expect(trigger, 'the authored footnote marker should render in the reader').toHaveCount(1, { timeout: 10_000 });
   await trigger.click();
   // Wait until the container has slid fully in — the panel is right-docked and
   // animates via transform: translateX(100%)→translateX(0), so for the first few

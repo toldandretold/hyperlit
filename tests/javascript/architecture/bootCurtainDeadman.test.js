@@ -168,4 +168,18 @@ describe('a failed boot cannot leave the curtain up', () => {
     expect(Number(timer[1])).toBeGreaterThanOrEqual(10000);
     expect(Number(timer[1])).toBeLessThanOrEqual(30000);
   });
+
+  it('arms the dead-man at FIRST PAINT only — never when an SPA nav re-runs the script', () => {
+    // A template-switching SPA nav re-executes the body's inline scripts
+    // (contentSwapHelpers.replaceBodyContent). Ungated, that re-armed the timer
+    // mid-session with "Loading… N%" as its untouched-text baseline, and the
+    // fixed per-stage percentages made a later nav look untouched 20s on — a
+    // healthy curtain torn down (cross-book-navigation-stress, 2026-11-29).
+    const escalation = layout.slice(layout.indexOf("overlay.dataset.hlHold = '1'"));
+    const armSite = escalation.slice(0, escalation.indexOf('boot never finished'));
+    // The guard must sit directly on the IIFE that owns the dead-man's timer.
+    expect(armSite).toMatch(
+      /if \(document\.readyState === 'loading'\) \(function \(\) \{(?:(?!\}\)\(\);)[\s\S])*setTimeout\(function \(\) \{(?:(?!\}\)\(\);)[\s\S])*$/,
+    );
+  });
 });

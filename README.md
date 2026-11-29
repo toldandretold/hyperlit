@@ -312,59 +312,17 @@ npm run viz:idb     # regenerate the map from the current code
 
 ### Regression Tests
 
-End-to-end tests use [Playwright](https://playwright.dev/) to drive a real browser against a running local instance of Hyperlit.
+**The pre-deploy button is `npm run verify:full`** (with `npm run dev:all` running in another terminal). It preflights the dev environment, seeds every e2e fixture, then runs every automated suite in order — viz/no-cycle gate, `tsc`, vitest, the bundle TDZ probe, `php artisan test`, the Python conversion unit tests, the full Playwright e2e suite (including the billing and security projects) and the a11y report merge — and prints one ✓/✗ summary. `npm run verify` is the quick no-server subset (viz, tsc, vitest, TDZ).
 
-#### Prerequisites
+End-to-end tests use [Playwright](https://playwright.dev/) to drive a real browser against the running local instance, on its real dev database:
 
-- Local dev server running (`npm run dev:all`)
-- A test user account (the auth setup project in the Playwright config handles login via `.auth-state.json`)
-
-#### Running Tests
-
-Run all E2E tests:
 ```sh
-npx playwright test --config tests/e2e/playwright.config.js
+npm run test:e2e                                         # everything
+npm run test:e2e -- specs/workflows/spa-grand-tour.spec.js   # one file
+npm run test:e2e:headed                                  # watch it
 ```
 
-Run a specific test file:
-```sh
-npx playwright test tests/e2e/specs/workflows/authoring-workflow.spec.js --config tests/e2e/playwright.config.js
-```
-
-Watch the tests run in a visible browser (useful for debugging and demos):
-```sh
-npx playwright test tests/e2e/specs/workflows/authoring-workflow.spec.js --headed --config tests/e2e/playwright.config.js
-```
-
-#### What the Tests Cover
-
-Full per-spec breakdown lives in [`tests/e2e/README.md`](tests/e2e/README.md). Bird's-eye view:
-
-**Smoke** (`tests/e2e/specs/smoke/`) — fast sanity check. Cold-load home / reader / user, assert correct `data-page`, `buttonRegistry` healthy, no console errors. First thing to run when something feels broken.
-
-**SPA Transitions** (`tests/e2e/specs/transitions/`) — every cross-template SPA navigation path (home↔reader, reader↔reader, home↔user, reader↔user, etc.). Each test clicks the realistic UI affordance (logo, book card, hypercite, "My Books"), waits for the transition, and asserts the destination structure + registry health.
-
-**Regression Tests** (`tests/e2e/specs/regression/`) — guards against bug classes that have bitten before:
-- `globals-after-spa.spec.js`: page-scoped globals (`window.isUserPage`, etc.) reflect the *current* page after SPA navigation, not the page we came from.
-- `listener-accumulation.spec.js`: `document` event listeners stay stable across home→reader→home cycles (cleanup-leak detection).
-- `registry-after-spa.spec.js`: `buttonRegistry` has exactly the components the new page needs — no leftovers, no missing entries.
-- `toc-deep-nav.spec.js`: TOC entries scroll their target heading into viewport, don't open hyperlit containers as a side-effect, and the TOC closes after each click.
-
-**Workflows** (`tests/e2e/specs/workflows/`) — multi-phase user journeys end-to-end:
-- `authoring-workflow.spec.js`: the flagship test — create book 1, type & format, create hyperlight + hypercite, navigate home, create book 2, paste hypercite, follow the citation back to book 1 via "See in source text", browser back/forward.
-- `file-import-drag-drop.spec.js`: drop a `.md` on home → import form auto-opens → submit → SPA-transition to the imported book → edit → exit edit mode (integrity verifier) → navigate home → drop target re-initializes cleanly. Plus negative cases for drop suppression when the form is already open and on reader pages.
-- `spa-grand-tour.spec.js`: catch-all 8-phase SPA correctness test — every transition path, three-lap state-accumulation runs, back/forward replay, post-authoring tour to confirm authoring didn't poison subsequent SPA cycles.
-- `nested-authoring-stress.spec.js`: build a 4-level nest (footnote → hyperlight → footnote → hyperlight), typing a known phrase at each level with a tight wait that races the debounced write against save-on-close. Navigate away and back, re-open every level, verify every phrase round-tripped through DOM → IndexedDB → Postgres.
-- `nested-hypercite-chain.spec.js`: two tests. (1) Build a 3-deep nest, copy hypercites from each level, paste at the level above so every level cites the level below. Verify the chain via clicks and the popstate cycle. (2) Cross-book back-restore — regression guard for the "press back from another book and the deep stack collapses" bug. Builds depth-3 stack in book A, navigates home → book B → pastes a hypercite → clicks it back to A → walks back through history. Strict assertions at the cross-book popstate boundary (state preserved, not nulled) and at the cs=3 entry (all 3 layers restored, all 4 typed phrases visible).
-- `cross-book-hypercite-tour.spec.js`: "nightmare scenario" stress — imports real long books (rockhill.epub), creates a hypercite mid-book post-lazy-load in Book A, pastes it on a deep paragraph in B reached via TOC. Then loops: TOC nav → footnote-stress → click hypercite → SPA back → rapid back/forward bursts. A restoration spy logs every hyperlit-container lifecycle event; on test end three forensic artifacts (timeline.json, summary, anomalies) are attached for diagnosis.
-- `cross-book-navigation-stress.spec.js`: chaos test guarding against cross-book container leaks. Builds two books with stacks, runs a fixed 30-step sequence of mixed back/forward/SPA-nav/hypercite-click actions, and at every step asserts no orphan `.hyperlit-container-stacked` zombies remain and visible-container-count matches saved history-stack-depth. Caught the 2026-05-16 "stacked container from book B's citation panel persists into book A after SPA nav" bug at step 20 (fixed by a defensive DOM sweep after stack unwind in `hyperlitContainer/core.js`).
-
-**Editor** (`tests/e2e/specs/divEditor/`) — `id-collision.spec.js` pins the 2026-05-12 incident where `generateIdBetween` could mint a duplicate node ID and trip the integrity verifier.
-
-#### Still not covered
-- Frontend assertions only — the tests verify the DOM and IndexedDB reflect the right state, but do not currently SELECT from Postgres after a write to confirm it really landed. Adding post-test SQL queries would close this loop.
-- No PHP/API auth test coverage (e.g. that authenticated routes reject anonymous requests, that user A can't write to user B's data). *(The document-conversion **pipeline** does have its own Python test suite — see below.)*
-- No mobile-touch event coverage (long-press, swipe gestures on the reader / containers).
+Always use the npm scripts (they pass `--config tests/e2e/playwright.config.js`). Every run ends with a skip summary listing any test that didn't run and why. The full inventory of what each spec covers, the `.env.e2e` keys and the fixture seeders live in [`tests/e2e/README.md`](tests/e2e/README.md).
 
 ### Conversion pipeline tests & "vibe conversion"
 

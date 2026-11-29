@@ -11,7 +11,7 @@
  *     history", "📚 Restoring container stack (N layers)...", and
  *     "📚 Stacked layer N restored successfully" via console.log
  *   - createStackedContainerDOM appends new `.hyperlit-container-stacked`
- *     nodes (and matching `.ref-overlay-stacked` overlays) to document.body
+ *     nodes (and matching `.hyperlit-overlay-stacked` overlays) to document.body
  *   - body.classList toggles 'hyperlit-container-open' when any container opens
  *
  * Each event is pushed to window.__restorationLog as { ts, kind, ... }.
@@ -80,7 +80,7 @@ export const restorationSpyScript = () => {
               depth: node.getAttribute('data-layer') || node.dataset?.layer || null,
             });
           }
-          if (node.id === 'ref-overlay' || node.classList?.contains('ref-overlay-stacked')) {
+          if (node.id === 'ref-overlay' || node.classList?.contains('hyperlit-overlay-stacked')) {
             log({ kind: 'overlayAdded', id: node.id || null });
           }
         }

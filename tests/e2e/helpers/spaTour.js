@@ -19,7 +19,7 @@
  *
  * Used by:
  *   - specs/workflows/spa-grand-tour.spec.js
- *   - specs/workflows/spa-pathways-heavy.spec.js (import-book)
+ *   (import-book is driven by specs/workflows/file-import-drag-drop.spec.js)
  */
 
 import { expect } from '@playwright/test';
@@ -64,11 +64,11 @@ function markCovered(pathway) { if (pathway) _covered.add(pathway); }
 
 /** Plant a token on window. A full page load wipes it; any SPA transition
  *  keeps it. Call right before triggering a navigation. */
-async function plantSpaSentinel(page) {
+export async function plantSpaSentinel(page) {
   await page.evaluate(() => { window.__tourSpaSentinel = 'live'; });
 }
 /** True if the sentinel survived (i.e. the last navigation was an SPA transition). */
-async function spaSentinelSurvived(page) {
+export async function spaSentinelSurvived(page) {
   return page.evaluate(() => window.__tourSpaSentinel === 'live');
 }
 

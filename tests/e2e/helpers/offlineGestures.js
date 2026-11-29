@@ -128,7 +128,7 @@ export async function createBaselineBook(page, spa, { paraCount = 30 } = {}) {
 async function overlayIsClear(page) {
   return page.evaluate(() => {
     const ov = document.getElementById('ref-overlay');
-    const stacked = document.querySelector('.ref-overlay-stacked.active');
+    const stacked = document.querySelector('.hyperlit-overlay-stacked');
     return (!ov || !ov.classList.contains('active')) && !stacked;
   });
 }
@@ -151,7 +151,7 @@ async function dismissContainer(page, spa) {
     await spa.closeHyperlitContainer(page).catch(() => {});
     await page.evaluate(() => {
       document.querySelectorAll('.hyperlit-container-stacked').forEach((c) => c.classList.remove('open'));
-      document.querySelectorAll('.ref-overlay-stacked').forEach((o) => { o.classList.remove('active'); o.remove?.(); });
+      document.querySelectorAll('.hyperlit-overlay-stacked').forEach((o) => o.remove());
       document.querySelectorAll('#hyperlit-container').forEach((c) => { c.classList.remove('open'); c.classList.add('hidden'); });
       const ov = document.getElementById('ref-overlay');
       if (ov) ov.classList.remove('active');

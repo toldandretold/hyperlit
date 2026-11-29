@@ -30,7 +30,13 @@ export default defineConfig({
   forbidOnly: !!process.env.CI,
   retries: process.env.CI ? 1 : 0,
   workers: 1,                  // Serial execution
-  reporter: [['html', { outputFolder: 'report', open: 'never' }]],
+  reporter: [
+    ['html', { outputFolder: 'report', open: 'never' }],
+    // Prints every skipped test grouped by reason at the end of the run, plus
+    // what deliberately ISN'T in this run. A green run with silent skips was
+    // indistinguishable from full coverage — this makes the holes visible.
+    ['./reporters/skipSummary.js'],
+  ],
   outputDir: 'test-results',
 
   use: {
@@ -76,7 +82,12 @@ export default defineConfig({
     // All non-mobile specs use the authenticated session.
     {
       name: 'chromium',
-      testIgnore: /specs\/mobile\//, // mobile specs run only under mobile-chromium
+      // mobile/ runs under mobile-chromium; stripe/ and security/ get their own
+      // projects below (own accounts, no stored session). setup/ is a seeding
+      // script (npm run test:e2e:seed-crossbook) and performance/ measures a
+      // PRODUCTION build (npm run test:perf) — neither is a regression test
+      // against the Vite dev server, so neither is in the default run.
+      testIgnore: /specs\/(mobile|stripe|security|setup|performance)\//,
       use: {
         browserName: 'chromium',
         storageState: resolve(import.meta.dirname, 'fixtures/.auth-state.json'),
@@ -100,6 +111,26 @@ export default defineConfig({
       },
       dependencies: ['setup'],
     },
+    // Billing: Stripe webhook/checkout + spend gates + translation billing.
+    // Every spec provisions throwaway accounts via browser.newContext(), so no
+    // stored session and no dependency on the auth setup. checkout-ui drives
+    // Stripe's real TEST-mode hosted page; translation-billing drains its job
+    // on a private queue (translation-e2e) that the dev:all TRAN worker never
+    // listens to. spend-live stays gated behind RUN_LIVE_SPEND (real spend).
+    {
+      name: 'billing',
+      testDir: './specs/stripe',
+      timeout: 90_000,
+      use: { browserName: 'chromium' },
+    },
+    // Security PoCs (stored XSS): attacker + anonymous victim contexts, own
+    // accounts. (playwright.security.config.js still runs it standalone.)
+    {
+      name: 'security',
+      testDir: './specs/security',
+      timeout: 60_000,
+      use: { browserName: 'chromium' },
+    },
     // The scroll-restore suite additionally runs under phone emulation — the
     // reported glitch class is mobile return-to-page. Desktop coverage comes
     // from the plain 'chromium' project (the folder is not excluded there).
@@ -115,5 +146,18 @@ export default defineConfig({
       },
       dependencies: ['setup'],
     },
+    // Side tools, NOT regression tests: the cross-book fixture seeder
+    // (specs/setup) and production-build measurements (specs/performance).
+    // Present only when E2E_TOOLS=1 so a plain `npm run test:e2e` never runs
+    // them. Entry points: npm run test:e2e:seed-crossbook / test:perf.
+    ...(process.env.E2E_TOOLS ? [{
+      name: 'tools',
+      testMatch: /specs\/(setup|performance)\/.*\.spec\.js/,
+      use: {
+        browserName: /** @type {const} */ ('chromium'),
+        storageState: resolve(import.meta.dirname, 'fixtures/.auth-state.json'),
+      },
+      dependencies: ['setup'],
+    }] : []),
   ],
 });

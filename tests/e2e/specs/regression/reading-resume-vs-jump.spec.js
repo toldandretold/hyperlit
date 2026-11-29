@@ -117,6 +117,14 @@ test.describe('reading position: resume vs jump', () => {
     const deepScroll = await readerScrollTop(page);
     expect(deepScroll, 'precondition: scrolled well past the target').toBeGreaterThan(400);
 
+    // The hash must SURVIVE the scroll-away. Scrolling away once stripped it via
+    // history.replaceState, which mutates the history ENTRY — back/forward to it
+    // then lost the target and landed at the top ("can't go forwards"). The
+    // reload below only resumes correctly BECAUSE resume-vs-jump no longer needs
+    // the hash gone. (Folded in from the former hash-survives-scrollaway.spec.js.)
+    expect(await page.evaluate(() => location.hash),
+      'scroll-away must NOT strip the hash from the URL (would break back/forward)').toBe(`#${earlyId}`);
+
     // Return (reload keeps /book#early in the URL).
     await page.reload();
     await page.waitForLoadState('networkidle');

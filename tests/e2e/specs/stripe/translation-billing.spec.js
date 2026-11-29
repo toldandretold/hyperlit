@@ -19,13 +19,17 @@
 //     (and pays for) ONLY the un-cached remainder — never the whole book.
 //   - the reference-list node never reaches the model at all.
 //
-// SAFETY: skipped when a long-lived translation worker is already running
-// (npm run dev:all) — that worker would grab our job with the REAL Fireworks
-// key and bill real money. Stop the TRAN pane first. Also skipped when the
-// Laravel config is cached (the spawned worker's LLM_BASE_URL override would
-// be ignored — run `php artisan config:clear`).
+// SAFETY — runs alongside `npm run dev:all`. The start POST carries
+// `X-Test-Translation-Queue: translation-e2e`, which (local/testing env only)
+// routes the job onto a PRIVATE queue that the dev:all TRAN worker never
+// listens to; only the one-shot worker this spec spawns — aimed at the fake —
+// drains it. So the long-lived worker with the REAL Fireworks key can never
+// grab our job. (BookTranslationController::TEST_QUEUE; pinned in
+// tests/Feature/Translation/BookTranslationTest.php.) Still skipped when the
+// Laravel config is cached, because the spawned worker's LLM_BASE_URL override
+// would be ignored — run `php artisan config:clear` (verify:full preflights it).
 //
-// Run: npx playwright test --config tests/e2e/playwright.stripe.config.js translation-billing
+// Run: npm run test:e2e -- --project=billing translation-billing
 
 import { test, expect } from '@playwright/test';
 import { spawn, execSync } from 'node:child_process';
@@ -47,14 +51,12 @@ const MULTIPLIER = 1.5;
 const round4 = (x) => Math.round((x + Number.EPSILON) * 1e4) / 1e4;
 const chargeFor = (requests) => round4(requests * PER_REQUEST_RAW * MULTIPLIER);
 
-let devWorkerRunning = false;
+// Must match BookTranslationController::TEST_QUEUE.
+const TEST_QUEUE = 'translation-e2e';
+
 let configCached = false;
 
 test.beforeAll(() => {
-  try {
-    const ps = execSync('ps ax -o command', { stdio: 'pipe' }).toString();
-    devWorkerRunning = /queue:work[^\n]*translation/.test(ps);
-  } catch { devWorkerRunning = false; }
   configCached = existsSync(resolve(APP_ROOT, 'bootstrap/cache/config.php'));
 });
 
@@ -63,7 +65,6 @@ test.beforeAll(() => {
 test.setTimeout(240_000);
 
 test.beforeEach(() => {
-  test.skip(devWorkerRunning, 'a translation worker is already running (dev:all TRAN pane) — it would grab the job with the REAL Fireworks key and bill real money; stop it first');
   test.skip(configCached, 'Laravel config is cached — the spawned worker would ignore LLM_BASE_URL; run `php artisan config:clear`');
   // Fresh fixture every test: re-seeding purges prior translation copies, so
   // the commons dedupe can't 409 and balances start from a clean slate.
@@ -79,7 +80,7 @@ test.beforeEach(() => {
  */
 function runWorkerOnce(fakePort) {
   return new Promise((resolve, reject) => {
-    const child = spawn('php', ['artisan', 'queue:work', '--queue=translation', '--once', '--sleep=1', '--timeout=300'], {
+    const child = spawn('php', ['artisan', 'queue:work', `--queue=${TEST_QUEUE}`, '--once', '--sleep=1', '--timeout=300'], {
       cwd: APP_ROOT,
       stdio: ['ignore', 'pipe', 'pipe'],
       env: {
@@ -104,8 +105,12 @@ function runWorkerOnce(fakePort) {
   });
 }
 
-async function rawPost(page, path, data = {}) {
-  return page.request.post(BASE + path, { headers: apiHeaders(await xsrf(page)), data });
+/** Start a translation on the PRIVATE test queue (see SAFETY in the header). */
+async function startTranslation(page) {
+  return page.request.post(BASE + `/api/book-translation/${BOOK}`, {
+    headers: { ...apiHeaders(await xsrf(page)), 'X-Test-Translation-Queue': TEST_QUEUE },
+    data: {},
+  });
 }
 
 async function translationStatus(page) {
@@ -116,7 +121,7 @@ async function translationStatus(page) {
 test('empty balance: 402 before any paid work, nothing debited, nothing queued', async ({ browser }) => {
   const { context, page } = await provisionUser(browser);
   try {
-    const resp = await rawPost(page, `/api/book-translation/${BOOK}`);
+    const resp = await startTranslation(page);
     expect(resp.status()).toBe(402);
 
     const after = await getBalance(page);
@@ -134,7 +139,7 @@ test('happy path: exact token charge, hold released, public copy in the versions
     await creditViaWebhook(page, { userId, amount: 10 });
     expect((await getBalance(page)).balance).toBe(10);
 
-    const start = await rawPost(page, `/api/book-translation/${BOOK}`);
+    const start = await startTranslation(page);
     expect(start.status()).toBe(202);
 
     await runWorkerOnce(fake.port);
@@ -185,7 +190,7 @@ test('failed run charges only the tokens used; the retry pays only for the remai
     // Fault: the model never answers the footnote → the run fails after
     // paying for what it DID translate (those paragraphs are now cached).
     fake.setOmit(['注释内容。']);
-    expect((await rawPost(page, `/api/book-translation/${BOOK}`)).status()).toBe(202);
+    expect((await startTranslation(page)).status()).toBe(202);
     await runWorkerOnce(fake.port);
 
     const failed = await translationStatus(page);
@@ -200,7 +205,7 @@ test('failed run charges only the tokens used; the retry pays only for the remai
 
     // The model recovers; the retry re-sends ONLY the missing footnote.
     fake.setOmit([]);
-    expect((await rawPost(page, `/api/book-translation/${BOOK}`)).status()).toBe(202);
+    expect((await startTranslation(page)).status()).toBe(202);
     await runWorkerOnce(fake.port);
 
     const retryRequests = fake.requests.slice(run1Requests);

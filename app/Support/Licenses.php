@@ -234,6 +234,33 @@ final class Licenses
         return $v === '' ? "CC-{$code}" : "CC-{$code}-{$v}";
     }
 
+    /**
+     * A positive open grant: a Creative Commons licence or a public-domain dedication/mark.
+     * Narrower than openAccessCodes() — "Open-Unspecified" / "Publisher-Open" say the work is
+     * free to read, not that anyone granted redistribution.
+     */
+    public static function isOpenGrant(?string $code): bool
+    {
+        $code = self::canonicalCode($code);
+
+        return $code !== null && in_array(self::all()[$code]['group'] ?? null, ['cc', 'public-domain'], true);
+    }
+
+    /**
+     * "All rights reserved" as a bare PHRASE (no terms URL). Repositories stamp it on their
+     * records as boilerplate — a university repository's CORE record of a CC BY-NC-ND diamond
+     * article said it (tripleC f4c22e42, held private 2026-11). It is a weaker claim than an
+     * open licence recorded for the same work, because a CC grant on a published work cannot
+     * be withdrawn by whoever re-hosts it. A publisher's terms URL (Elsevier/Springer TDM…)
+     * carries its link in license_url and is NOT boilerplate.
+     *
+     * @param  array{license: string, license_url?: ?string}  $hit
+     */
+    public static function isBoilerplateReserved(array $hit): bool
+    {
+        return ($hit['license'] ?? null) === 'All-Rights-Reserved' && empty($hit['license_url']);
+    }
+
     /** True for a CC code that states its version (CC-BY-4.0), false for a family code (CC-BY). */
     public static function statesVersion(string $code): bool
     {

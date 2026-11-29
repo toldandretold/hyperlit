@@ -105,7 +105,11 @@ class TranslateBookJob implements ShouldQueue
                     'stage' => $stage, 'status' => 'progress',
                     'detail' => 'Handing off to a fresh worker — everything translated so far is kept',
                 ]);
-                self::dispatch($this->bookId, $this->userId, $this->target);
+                // Stay on THIS job's queue: an e2e run parked on the test queue
+                // (BookTranslationController::TEST_QUEUE) must not hand off onto
+                // the real `translation` queue mid-book.
+                self::dispatch($this->bookId, $this->userId, $this->target)
+                    ->onQueue($this->queue ?? 'translation');
             }
         } finally {
             $this->charge($user, $llm->getUsageStats());

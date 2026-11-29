@@ -4,17 +4,18 @@ import { test, expect } from '../../fixtures/navigation.fixture.js';
  * Container RESTORE-scroll in a BIG (multi-chunk) book — the user's "back/forward opens the
  * container but the page is stuck at the top" bug.
  *
- * container-restore-scroll.spec.js passes because its book is a single chunk: the anchor element
- * is ALWAYS already in the DOM, so navigateToInternalId finds it instantly. The real failure is a
- * multi-chunk book where the anchored hyperlight/hypercite lives in a chunk that is NOT loaded
- * after a back/forward restore — navigateToInternalId can't find it and the reader is left at the
- * top with the container hovering over unrelated content.
+ * A single-chunk book can't catch this: the anchor element is ALWAYS already in the DOM, so
+ * navigateToInternalId finds it instantly (the former single-chunk container-restore-scroll spec
+ * passed for exactly that reason, and was folded in here). The real failure is a multi-chunk book
+ * where the anchored hyperlight/hypercite lives in a chunk that is NOT loaded after a back/forward
+ * restore — navigateToInternalId can't find it and the reader is left at the top with the
+ * container hovering over unrelated content.
  *
  * Journey (same book, container stays OPEN — distinct from the cross-book "see in source" path):
  *   import a ~200-node book → TOC to a deep chapter → hyperlight a deep phrase → read mode →
  *   click the deep mark (container opens over main, main scrolled to the mark) →
- *   goBack (close) → goForward (restore).
- * ASSERTION: after goForward the container is open AND the deep mark is in the viewport, NOT top.
+ *   goBack (close) → goForward (restore) → hash-stripped, saved-position-cleared RELOAD (restore).
+ * ASSERTION: after each restore the container is open AND the deep mark is in the viewport, NOT top.
  */
 
 const NAV_LINE = /\[NAV\]|Resolver result|resolved=|CONTAINER CLEAR|Navigation target ready|Failed to wait|target not|No block found|Resolved chunk .* not found|restoreContainerStack|Fast-path|Initiating navigation to internal ID|scrolling main to anchor/;
@@ -72,15 +73,7 @@ test.describe('container restore scroll — big book, deep anchor', () => {
     expect(await spa.getStackDepth(page)).toBeGreaterThan(0);
 
     // Close authoring container(s) + leave edit mode → read mode.
-    let safety = 6;
-    while ((await spa.getStackDepth(page)) > 0 && safety-- > 0) {
-      await page.evaluate(() => {
-        const top = [...document.querySelectorAll('.hyperlit-container-stacked.open')].pop();
-        const ov = top?.querySelector('.container-overlay') || document.querySelector('#hyperlit-container.open .container-overlay') || document.getElementById('ref-overlay');
-        ov?.click();
-      });
-      await page.waitForTimeout(400);
-    }
+    await spa.closeAllContainers(page);
     await page.evaluate(() => document.getElementById('editButton')?.click());
     await page.waitForFunction(() => window.isEditing === false, null, { timeout: 5000 }).catch(() => {});
     await page.waitForTimeout(400);
@@ -94,7 +87,10 @@ test.describe('container restore scroll — big book, deep anchor', () => {
       const m = document.querySelector(`.main-content ${sel}`);
       return m?.closest('[data-chunk-id]')?.getAttribute('data-chunk-id') ?? null;
     }, markSel);
-    console.log(`hyperlight mark is in chunk ${markChunk}`);
+    // The whole point is an anchor OUTSIDE the first chunk — in chunk 0 it is always in the DOM
+    // and the restore can't fail the way this spec exists to catch.
+    expect(markChunk, 'hyperlight mark should be inside a chunk').not.toBeNull();
+    expect(Number(markChunk), `hyperlight mark must be DEEP (not chunk 0) — got chunk ${markChunk}`).toBeGreaterThan(0);
 
     // ── Position so the mark is on-screen with scroll room above, then OPEN the container ──
     await page.evaluate((sel) => document.querySelector(`.main-content ${sel}`)?.scrollIntoView({ block: 'center' }), markSel);
@@ -137,7 +133,23 @@ test.describe('container restore scroll — big book, deep anchor', () => {
     // A reload rebuilds the container from history.state.containerStack AND re-renders the reader
     // from scratch — so the deep anchor's chunk is NOT in the DOM. restoreContainerStack must
     // resolve+load that chunk before scrolling. This is where a big book lands at the top.
+    //
+    // Isolate the container-restore scroll from the two OTHER things that could coincidentally
+    // scroll main to the anchor (the user's confirmed-failing case had hash:"" — only ?cs=N):
+    //   - strip the URL hash, so the fresh-load hash-nav can't drive the scroll;
+    //   - clear the saved reading position, so resume-scroll can't land on the anchor either.
+    // After this the ONLY mechanism that can put the reader on the anchor is the container
+    // restoration scrolling main to its metadata anchor.
     navLog.length = 0;
+    await page.evaluate((bid) => {
+      const u = new URL(location.href);
+      u.hash = '';
+      history.replaceState(history.state, '', u.pathname + u.search); // keep ?cs=N + containerStack
+      for (const store of [sessionStorage, localStorage]) {
+        store.removeItem(`scrollPosition_${bid}`);
+        store.removeItem('scrollPosition_latest');
+      }
+    }, bookId);
     await page.reload();
     await page.waitForFunction(() => document.getElementById('hyperlit-container')?.classList.contains('open'), null, { timeout: 20000 }).catch(() => {});
     await page.waitForTimeout(2000); // let chunk resolve/load + reposition settle
@@ -145,7 +157,7 @@ test.describe('container restore scroll — big book, deep anchor', () => {
     const stack2 = await visibleStack(page);
     const view2 = await markInView();
     const top2 = await readerScrollTop(page);
-    dumpNav('after FRESH-LOAD restore (big book, deep anchor not preloaded)');
+    dumpNav('after FRESH-LOAD restore (hash-stripped, no saved position, deep anchor not preloaded)');
     console.log('RELOAD probe:', JSON.stringify(view2), 'scrollTop=', top2, 'stack=', stack2);
 
     expect(stack2, 'container should be open after fresh-load restore').toBeGreaterThanOrEqual(1);

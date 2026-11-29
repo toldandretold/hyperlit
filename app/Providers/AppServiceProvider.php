@@ -326,6 +326,19 @@ class AppServiceProvider extends ServiceProvider
                 ->by('timemachine-read|'.($request->user()?->id ?: $request->ip()));
         });
 
+        // The source panel's own READS (book-audio status/progress/manifest/audiobook,
+        // book-translation status/estimate/map, book-versions) — fired as a burst on
+        // every panel open, plus progress polling. They used to share the bare
+        // `throttle:120,1` bucket with every other inline-throttled route, so ordinary
+        // page traffic 429'd the panel (translation status, caught by licenses.spec.js
+        // after it moved onto the console-error gate, 2026-11-29).
+        // One panel open is FOUR reads from this group (translation status + estimate,
+        // versions, audio status), so the ceiling is 240 = 60 panel opens a minute.
+        \Illuminate\Support\Facades\RateLimiter::for('source-panel-read', function ($request) {
+            return \Illuminate\Cache\RateLimiting\Limit::perMinute(240)
+                ->by('source-panel-read|'.($request->user()?->id ?: $request->ip()));
+        });
+
         // Public licence-book lookup from the reader's source panel.
         \Illuminate\Support\Facades\RateLimiter::for('license-book-info', function ($request) {
             return \Illuminate\Cache\RateLimiting\Limit::perMinute(120)

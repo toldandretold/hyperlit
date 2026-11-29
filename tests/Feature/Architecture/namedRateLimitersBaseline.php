@@ -8,14 +8,6 @@
 // NOTE: captured under APP_ENV=testing (what the suite runs).
 return [
     'throttle:120,1 DELETE /api/books/{book}',
-    'throttle:120,1 GET|HEAD /api/book-audio/{book}/audiobook',
-    'throttle:120,1 GET|HEAD /api/book-audio/{book}/manifest',
-    'throttle:120,1 GET|HEAD /api/book-audio/{book}/progress',
-    'throttle:120,1 GET|HEAD /api/book-audio/{book}/status',
-    'throttle:120,1 GET|HEAD /api/book-translation/map',
-    'throttle:120,1 GET|HEAD /api/book-translation/{book}',
-    'throttle:120,1 GET|HEAD /api/book-translation/{book}/estimate',
-    'throttle:120,1 GET|HEAD /api/book-versions/{book}',
     'throttle:120,1 GET|HEAD /api/books/{book}/at/{timestamp}',
     'throttle:120,1 GET|HEAD /api/books/{book}/changes',
     'throttle:120,1 GET|HEAD /api/books/{book}/reconvert-info',

@@ -40,6 +40,8 @@ import {
   navigateUserToUser,
   getCoveredPathways,
   ALL_SPA_PATHWAYS,
+  plantSpaSentinel,
+  spaSentinelSurvived,
 } from '../../helpers/spaTour.js';
 
 const READER_BOOK = process.env.E2E_READER_BOOK;
@@ -50,12 +52,11 @@ const READER_BOOK = process.env.E2E_READER_BOOK;
 // sub-book plus `AIreview:` hyperlights. This can't be fixtured cheaply (a review
 // takes ~10-15 min + the DeepSeek API), so we hard-code a reference book.
 //
-// `book_1782863856780` is ONE developer's local AI-reviewed book. If you're another
-// dev (or this book got deleted): run an AI citation review on a book you own, then
-// set E2E_AIREVIEW_BOOK (in tests/e2e/.env.e2e) — or change this default — to that
-// book id. The phase FAILS LOUDLY (not skips) when the referenced book/report is
-// missing, precisely so a deleted book surfaces its cause instead of going quiet.
-const AIREVIEW_BOOK = process.env.E2E_AIREVIEW_BOOK || 'book_1782863856780';
+// Set E2E_AIREVIEW_BOOK (tests/e2e/.env.e2e; verify:full preflights it) to a book you
+// own that has had an AI citation review run on it. The phase FAILS LOUDLY (not
+// skips) when it is unset or the referenced book/report is missing, precisely so a
+// deleted book surfaces its cause instead of going quiet.
+const AIREVIEW_BOOK = process.env.E2E_AIREVIEW_BOOK;
 
 /** Book segment of a reader pathname: `/book_x/AIreview` → `book_x/AIreview`, `/book_x` → `book_x`. */
 function aireviewUrlBook(pathname) {
@@ -153,15 +154,6 @@ test.describe.serial('SPA Grand Tour', () => {
     await verifyReaderPage(page, spa);
   });
 
-  /* ── Phase 2: single tour lap ───────────────────────────────────── */
-
-  test('single tour lap', async ({ page, spa }) => {
-    test.setTimeout(120_000);
-    await setupTourAnchor(page, spa);
-    const history = await runTour(page, spa, { loops: 1 });
-    expect(history.length).toBeGreaterThan(0);
-  });
-
   /* ── Phase 3: three-lap tour (accumulation test) ────────────────── */
 
   test('three-lap tour (state accumulation)', async ({ page, spa }) => {
@@ -170,38 +162,6 @@ test.describe.serial('SPA Grand Tour', () => {
     const history = await runTour(page, spa, { loops: 3 });
     // Sanity: history should have 3 × TOUR_STEPS.length entries
     expect(history.length).toBeGreaterThan(20);
-  });
-
-  /* ── Phase 4: back-button replay to start ───────────────────────── */
-
-  test('back-button replay to start', async ({ page, spa }) => {
-    test.setTimeout(240_000);
-    await setupTourAnchor(page, spa);
-    const history = await runTour(page, spa, { loops: 1 });
-    await replayBackToStart(page, spa, history);
-  });
-
-  /* ── Phase 5: forward-button replay to end ──────────────────────── */
-
-  test('forward-button replay to end', async ({ page, spa }) => {
-    test.setTimeout(300_000);
-    await setupTourAnchor(page, spa);
-    const history = await runTour(page, spa, { loops: 1 });
-    await replayBackToStart(page, spa, history);
-    await replayForwardToEnd(page, spa, history);
-  });
-
-  /* ── Phase 5b: book-to-book (hypercite) pathway ─────────────────── */
-  /*
-   * reader→reader via a hypercite link — the BookToBookTransition pathway,
-   * which the goto-based / +-based reader entries never exercise. Needs a
-   * book whose reader contains a hypercite (E2E_READER_BOOK).
-   */
-  test('book-to-book via hypercite', async ({ page, spa }) => {
-    test.setTimeout(60_000);
-    test.skip(!READER_BOOK, 'E2E_READER_BOOK not set in .env.e2e');
-    const navigated = await navigateBookToBook(page, spa, READER_BOOK);
-    test.skip(!navigated, `${READER_BOOK} has no hypercite to drive book-to-book`);
   });
 
   /* ── Phase 5b-ii: resize handle survives SPA nav ────────────────── */
@@ -222,21 +182,21 @@ test.describe.serial('SPA Grand Tour', () => {
     const baseline = await probeResizeHandle(page, spa, { require: true });
     expect(baseline.skipped, 'baseline resize should run (book needs a footnote/hypercite)').toBeFalsy();
 
-    // SPA away to home, then SPA back to the same book via its card.
+    // SPA away to home, then SPA back to the same book via history back —
+    // deterministic (the home feed's first page depends on whatever books
+    // other specs just created, so a card for READER_BOOK is not guaranteed)
+    // and still an in-SPA return that keeps the containerDragger singleton.
+    await plantSpaSentinel(page);
     await page.evaluate(() => document.getElementById('homeButtonNav')?.click());
     await spa.waitForTransition(page);
     expect(await spa.getStructure(page)).toBe('home');
-    // Home defers its feed — without this there is no card to SPA back through
-    // and the post-nav resize assertion is silently skipped.
-    await spa.openHomeFeed(page).catch(() => {});
-    const card = page.locator(`.libraryCard a[href$="${READER_BOOK}"]`).first();
-    if (await card.count()) {
-      await card.click();
-      await spa.waitForTransition(page);
-      expect(await spa.getStructure(page)).toBe('reader');
-      const afterNav = await probeResizeHandle(page, spa, { require: true });
-      expect(afterNav.skipped).toBeFalsy();
-    }
+    await page.goBack();
+    await spa.waitForTransition(page);
+    expect(await spa.getStructure(page)).toBe('reader');
+    expect(page.url(), 'back must return to the same book').toContain(READER_BOOK);
+    expect(await spaSentinelSurvived(page), 'home → back must be an SPA transition, not a reload').toBe(true);
+    const afterNav = await probeResizeHandle(page, spa, { require: true });
+    expect(afterNav.skipped).toBeFalsy();
   });
 
   /* ── Phase 5b-iii: toc-container resize (full-height right edge) ──── */
@@ -356,11 +316,13 @@ test.describe.serial('SPA Grand Tour', () => {
 
   /* ── Phase 5c: every SPA pathway is covered ─────────────────────── */
   /*
-   * Guard against silent coverage gaps. Run a full lap + book-to-book +
-   * back/forward replay, then assert the union of pathways exercised equals
-   * the canonical ALL_SPA_PATHWAYS set. If a future refactor drops a pathway
-   * from the tour (or a new pathway is added), this fails loudly.
-   * (import-book is asserted by spa-pathways-heavy.spec.js.)
+   * Guard against silent coverage gaps. Run a full lap + back/forward replay +
+   * same-template + user-to-user + book-to-book, then assert the union of
+   * pathways exercised equals the canonical ALL_SPA_PATHWAYS set. If a future
+   * refactor drops a pathway from the tour (or a new pathway is added), this
+   * fails loudly. This phase SUBSUMES the former single-lap, back-replay,
+   * forward-replay and book-to-book phases (each was a strict subset of it).
+   * (import-book is asserted by file-import-drag-drop.spec.js.)
    */
   test('all SPA pathways covered', async ({ page, spa }) => {
     test.setTimeout(300_000);
@@ -376,12 +338,12 @@ test.describe.serial('SPA Grand Tour', () => {
 
     await homeToHomeArranger(page, spa);             // same-template (stays home)
     await navigateUserToUser(page, spa);             // user-to-user
-    if (READER_BOOK) await navigateBookToBook(page, spa, READER_BOOK); // book-to-book
+    expect(READER_BOOK, 'E2E_READER_BOOK must be set (book-to-book pathway)').toBeTruthy();
+    const navigated = await navigateBookToBook(page, spa, READER_BOOK); // book-to-book
+    expect(navigated, `${READER_BOOK} has no hypercite to drive book-to-book (re-seed: npm run test:e2e:seed-crossbook)`).toBe(true);
 
     const covered = getCoveredPathways();
-    const expected = READER_BOOK
-      ? ALL_SPA_PATHWAYS
-      : ALL_SPA_PATHWAYS.filter((p) => p !== 'book-to-book');
+    const expected = ALL_SPA_PATHWAYS;
     const missing = expected.filter((p) => !covered.includes(p));
     expect(missing, `uncovered SPA pathways: ${missing.join(', ')} (covered: ${covered.join(', ')})`).toEqual([]);
   });
@@ -837,6 +799,7 @@ test.describe.serial('SPA Grand Tour', () => {
 test.describe('AI-review report round-trip', () => {
   test('open citation-review highlight → See within full report → Back (no freeze)', async ({ page, spa }) => {
     test.setTimeout(240_000);
+    expect(AIREVIEW_BOOK, 'E2E_AIREVIEW_BOOK is not set in tests/e2e/.env.e2e (see the comment atop this file)').toBeTruthy();
 
     await page.goto(`/${AIREVIEW_BOOK}`, { waitUntil: 'domcontentloaded' });
     const ready = await page.waitForSelector(`.main-content[id="${AIREVIEW_BOOK}"]`, { timeout: 20000 })

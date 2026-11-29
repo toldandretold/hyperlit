@@ -31,7 +31,10 @@ import { test, expect } from '../../fixtures/navigation.fixture.js';
  */
 
 const CHANNEL = 'hyperlit-tab-coordination';
-const SEED_BOOK = 'book_1755338940';
+// A real, seeded book the e2e user owns (`php artisan e2e:seed-fixtures`; verify:full seeds it).
+// It used to hard-code book_1755338940, which nothing seeds — the reader shell rendered for a
+// book that didn't exist and the behavioural tests passed against an empty page.
+const SEED_BOOK = process.env.E2E_A11Y_BOOK || 'book_e2e_a11y_fixture';
 
 // Precisely count 'message' listeners attached to the coordination channel,
 // independent of the shared listener monitor's lumped bucket. Must run before
@@ -81,6 +84,9 @@ async function openReaderFullLoad(page) {
     { timeout: 15000 }
   );
   await page.waitForTimeout(600); // let initializePage() run registerBookOpen()
+  // The book must actually have loaded — a missing book still renders the reader shell.
+  await expect(page.locator(`.main-content[id="${SEED_BOOK}"] [data-chunk-id]`).first(),
+    `${SEED_BOOK} did not render any content (run: php artisan e2e:seed-fixtures)`).toBeAttached({ timeout: 15000 });
 }
 
 // Resolve the book id the reader registered with registerBookOpen().
@@ -137,7 +143,7 @@ test.describe('Coordination-channel overlay (multi-tab warning)', () => {
   test('a foreign edit while EDITING this book raises the overlay (control)', async ({ page }) => {
     await openReaderFullLoad(page);
     const book = await currentBookId(page);
-    expect(book, 'reader must expose a book id').toBeTruthy();
+    expect(book, 'reader must expose the seeded book id').toBe(SEED_BOOK);
 
     // Only a tab that is itself editing has edits at risk — put this tab in
     // edit state, exactly the flag BroadcastListener's BOOK_EDITED branch reads.
@@ -151,7 +157,7 @@ test.describe('Coordination-channel overlay (multi-tab warning)', () => {
   test('a foreign edit while merely READING marks the book stale instead of blocking', async ({ page }) => {
     await openReaderFullLoad(page);
     const book = await currentBookId(page);
-    expect(book, 'reader must expose a book id').toBeTruthy();
+    expect(book, 'reader must expose the seeded book id').toBe(SEED_BOOK);
 
     await postForeignEdit(page, book);
 
@@ -171,7 +177,7 @@ test.describe('Coordination-channel overlay (multi-tab warning)', () => {
   test('an echo of this tab\'s own edit does NOT interrupt the editor', async ({ page }) => {
     await openReaderFullLoad(page);
     const book = await currentBookId(page);
-    expect(book, 'reader must expose a book id').toBeTruthy();
+    expect(book, 'reader must expose the seeded book id').toBe(SEED_BOOK);
 
     // The echo case only has teeth for an EDITING tab — a reading tab never
     // shows the overlay at all since the 2026-09 stale-gate change.

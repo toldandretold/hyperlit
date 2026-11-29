@@ -2,7 +2,27 @@
  * Helpers for driving the AI Brain query UI inside #hyperlit-container.
  */
 
+import { execSync } from 'node:child_process';
+import { resolve } from 'node:path';
 import { selectTextInElement, waitForHyperlightButtons } from './pageHelpers.js';
+
+/**
+ * The book the AI-brain specs select text in. It needs paragraphs of 80+
+ * chars; E2E_READER_BOOK ("Test book 1.") has none, so every brain spec used
+ * to skip itself on every run. Default: the self-seeded public fixture from
+ * `php artisan e2e:seed-foreign-single` (deterministic long filler paragraphs).
+ * Override with E2E_BRAIN_BOOK.
+ */
+export const BRAIN_BOOK = process.env.E2E_BRAIN_BOOK || 'book_e2e_foreign_single';
+
+/** Idempotently seed BRAIN_BOOK (no-op when E2E_BRAIN_BOOK points elsewhere). Throws on failure. */
+export function seedBrainBook() {
+  if (process.env.E2E_BRAIN_BOOK) return;
+  execSync('php artisan e2e:seed-foreign-single', {
+    cwd: resolve(import.meta.dirname, '../../..'),
+    stdio: 'pipe',
+  });
+}
 
 /**
  * Find a CSS selector for the first paragraph in .main-content whose text

@@ -7,8 +7,9 @@
  *     (source_id for canonical-with-version / library, canonical_source_id
  *      for canonical results)
  *
- * Gated by E2E_READER_BOOK because the test needs an editable book where the
- * inserter can actually rewrite a node.
+ * Each test writes into a FRESH book it creates (a book the e2e user owns, in
+ * edit mode). It used to insert into the shared E2E_READER_BOOK, which grew
+ * another citation + bibliography row on every run.
  */
 
 import { test, expect } from '../../fixtures/navigation.fixture.js';
@@ -19,22 +20,25 @@ import {
   waitForCitationResults,
 } from '../../helpers/citationModal.js';
 
-const READER_BOOK = process.env.E2E_READER_BOOK || 'book_1777271888985';
-
 test.describe('Citation modal — insertion', () => {
-  test.beforeEach(async ({ page }) => {
-    await page.goto(`/${READER_BOOK}`);
+  test.beforeEach(async ({ page, spa }) => {
+    await page.goto('/');
     await page.evaluate(() => {
       try {
         localStorage.removeItem('hyperlit:citation:scope');
         localStorage.removeItem('hyperlit:citation:shelfId');
       } catch {}
     });
-    await page.waitForLoadState('networkidle').catch(() => {});
-    await page.waitForSelector('.main-content', { timeout: 20_000 });
+    // A throwaway book of our own to cite into (lands in edit mode).
+    await spa.createNewBook(page, spa);
+    await page.click('h1[id="100"]');
+    await page.keyboard.type('Citation insertion fixture');
+    await page.keyboard.press('Enter');
+    await page.keyboard.type('This paragraph exists so the citation inserter has a real node to rewrite with a marker.');
+    await page.waitForTimeout(400);
 
     const sel = await findCitableParagraph(page, 40);
-    if (!sel) test.skip(true, 'no citable paragraph in test book');
+    expect(sel, 'the fresh book should carry a citable paragraph').toBeTruthy();
     await openCitationModal(page, sel, 10);
   });
 

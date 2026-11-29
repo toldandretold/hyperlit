@@ -123,7 +123,16 @@ async function fetchStatus(bookId: string, attempt = 0): Promise<BookTranslation
 
     return attempt === 0 ? await retryStatus(bookId) : null;
   } catch (e) {
-    log.error(`translation status request failed for ${bookId}`, PATH, e);
+    // A network-level failure (TypeError "Failed to fetch") is the request
+    // being abandoned — the reader navigated away mid-request, or went
+    // offline — so it warns (and still gets its one retry); anything else is
+    // a real failure. Same rule as fetchEstimate below: logged as an error,
+    // an abandoned status read failed the licenses.spec.js console gate.
+    if (e instanceof TypeError) {
+      log.warn(`translation status request abandoned for ${bookId}`, PATH, e);
+    } else {
+      log.error(`translation status request failed for ${bookId}`, PATH, e);
+    }
 
     return attempt === 0 ? await retryStatus(bookId) : null;
   }
@@ -159,7 +168,17 @@ async function fetchEstimate(bookId: string): Promise<BookTranslationEstimate | 
 
     return null;
   } catch (e) {
-    log.error(`translation estimate request failed for ${bookId}`, PATH, e);
+    // A network-level failure (TypeError "Failed to fetch") is the request
+    // being abandoned — the reader navigated away or closed the panel while
+    // the estimate was in flight, or went offline. The price is optional, so
+    // that is a warning, not an error (an unreadable RESPONSE above still is).
+    // Logged as an error it failed every e2e console gate that navigated
+    // mid-estimate (licenses.spec.js, 2026-11-29).
+    if (e instanceof TypeError) {
+      log.warn(`translation estimate request abandoned for ${bookId}`, PATH, e);
+    } else {
+      log.error(`translation estimate request failed for ${bookId}`, PATH, e);
+    }
 
     return null;
   }

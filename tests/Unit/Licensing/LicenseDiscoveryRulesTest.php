@@ -160,3 +160,13 @@ test('a decision never counts as a change on a row a person chose', function () 
     $row = (object) ['license' => 'Unknown', 'license_url' => null, 'custom_license_text' => null, 'license_source' => 'user'];
     expect(LicenseDiscovery::changes($row, ['license' => 'CC-BY-4.0', 'license_url' => null, 'custom_license_text' => null, 'source' => 'crossref']))->toBeFalse();
 });
+
+test('a hosted copy\'s bare "all rights reserved" yields to an open grant for the work', function () {
+    $d = LicenseDiscovery::decide([ev('fetch_trace', 'All rights reserved'), ev('openalex', 'cc-by-nc-nd')]);
+    expect($d['license'])->toBe('CC-BY-NC-ND');
+    // A publisher terms URL keeps its authority.
+    $d = LicenseDiscovery::decide([ev('crossref', 'https://www.elsevier.com/tdm/userlicense/1.0/'), ev('openalex', 'cc-by')]);
+    expect($d['license'])->toBe('All-Rights-Reserved');
+    // Nothing open recorded: the phrase stands.
+    expect(LicenseDiscovery::decide([ev('fetch_trace', 'All rights reserved'), ev('openalex', 'other-oa')])['license'])->toBe('All-Rights-Reserved');
+});

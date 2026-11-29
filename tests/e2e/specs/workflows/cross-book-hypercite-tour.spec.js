@@ -14,7 +14,7 @@ const EPUB_PATH = path.join(REPO_ROOT, 'tests/conversion/import-samples/dropbox/
  *   1. Long Book A is imported. A hypercite is created on a deep paragraph
  *      (mid-book, post-lazy-load), capturing the underline `<u>` target.
  *   2. Long Book B is imported. The hypercite is pasted on a deep paragraph
- *      reached via the TOC (table-of-contents) — TOC is otherwise uncovered.
+ *      reached via the TOC (table-of-contents).
  *   3. The tour then runs N loops of: TOC nav → footnote-stress (prime the
  *      hyperlit-container lifecycle) → click pasted hypercite → SPA nav to
  *      Book A → assert the scroll-to-target landed in viewport and the

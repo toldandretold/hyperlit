@@ -7,6 +7,8 @@ import {
 } from '../../helpers/laravelLog.js';
 import { startBrainNetworkCapture } from '../../helpers/networkCapture.js';
 import {
+  BRAIN_BOOK,
+  seedBrainBook,
   findSelectableParagraph,
   openBrainQueryFromSelection,
   setBrainMode,
@@ -15,10 +17,18 @@ import {
   waitForBrainResult,
 } from '../../helpers/brainQuery.js';
 
-const READER_BOOK = process.env.E2E_READER_BOOK || 'book_1778118568525';
+const READER_BOOK = BRAIN_BOOK;
+const LIVE = process.env.RUN_AI_BRAIN_LIVE === '1';
 
+// A REAL paid Archivist round-trip (the LLM bills per query), so it runs only
+// with RUN_AI_BRAIN_LIVE=1 — like brain-modes' live round-trips. When it does
+// run, a failed query FAILS the test (it used to end in expect(true) and pass
+// whatever happened).
 test.describe('AI Brain diagnostic', () => {
+  test.beforeAll(() => { if (LIVE) seedBrainBook(); });
+
   test('end-to-end probe — captures console / network / laravel.log', async ({ page, spa }, testInfo) => {
+    test.skip(!LIVE, 'set RUN_AI_BRAIN_LIVE=1 to run the real (paid) Archivist probe');
     test.setTimeout(180_000);
 
     const logOffset = snapshotLaravelLog();
@@ -129,9 +139,6 @@ test.describe('AI Brain diagnostic', () => {
       }
     }
 
-    if (process.env.AI_BRAIN_DIAGNOSTIC_FAIL_ON_ERROR === '1' && phaseError) {
-      throw phaseError;
-    }
-    expect(true).toBe(true);
+    if (phaseError) throw phaseError;
   });
 });

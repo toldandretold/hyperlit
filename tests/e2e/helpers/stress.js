@@ -118,20 +118,40 @@ export async function openFootnoteStack(page, n = 3) {
  * Used to clean up between stress phases without losing track of state.
  */
 export async function closeAllContainers(page) {
+  const depth = () => page.evaluate(() =>
+    (document.querySelector('#hyperlit-container.open') ? 1 : 0)
+    + document.querySelectorAll('.hyperlit-container-stacked.open').length);
   let safety = 10;
   while (safety-- > 0) {
-    const anyOpen = await page.evaluate(() => {
-      return !!document.querySelector('#hyperlit-container.open')
-        || !!document.querySelector('.hyperlit-container-stacked.open');
-    });
-    if (!anyOpen) return;
+    const before = await depth();
+    if (!before) return;
 
     await page.evaluate(() => {
       // Click the topmost overlay (stacked overlay if any, else #ref-overlay)
-      const stackedOverlay = [...document.querySelectorAll('.ref-overlay-stacked')].pop();
+      const stackedOverlay = [...document.querySelectorAll('.hyperlit-overlay-stacked')].pop();
       const overlay = stackedOverlay || document.getElementById('ref-overlay');
       if (overlay) overlay.click();
     });
-    await page.waitForTimeout(300);
+    // Wait on the CONDITION, not a fixed sleep: an edit-mode close awaits
+    // flushPendingEdits before it pops, which under CPU load outlasts any
+    // fixed budget (the old 10×300ms threw with the close still in flight).
+    await page.waitForFunction((b) =>
+      (document.querySelector('#hyperlit-container.open') ? 1 : 0)
+      + document.querySelectorAll('.hyperlit-container-stacked.open').length < b,
+    before, { timeout: 5000 }).catch(() => {});
+  }
+  const stillOpen = await page.evaluate(() =>
+    (document.querySelector('#hyperlit-container.open') ? 1 : 0)
+    + document.querySelectorAll('.hyperlit-container-stacked.open').length);
+  if (stillOpen) {
+    const diag = await page.evaluate(() => ({
+      url: location.pathname + location.hash,
+      state: history.state && { containerStackBookId: history.state.containerStackBookId, depth: (history.state.containerStack || []).length },
+      rendered: document.querySelector('.main-content')?.id || null,
+      overlayActive: document.getElementById('ref-overlay')?.className || null,
+      stackedOverlays: document.querySelectorAll('.hyperlit-overlay-stacked').length,
+      editMode: document.body.classList.contains('edit-mode') || !!document.querySelector('.main-content[contenteditable="true"]'),
+    }));
+    throw new Error(`closeAllContainers: ${stillOpen} container layer(s) still open after 10 overlay clicks — ${JSON.stringify(diag)}`);
   }
 }
