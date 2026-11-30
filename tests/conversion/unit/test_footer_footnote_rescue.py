@@ -540,3 +540,40 @@ def test_one_witnessed_page_is_not_enough_to_fold_a_book():
     pages = ([_fw_page('A claim.7 More.', '7. See Haider (2008).')]
              + [_fw_page('Smith (2010) argues.', '1. Smith, J. A Book.')] * 5)
     assert fold_witnessed_footer_defs({'pages': pages}) == 0
+
+
+# ── A contents page's numbered lines are not an earlier paper (d1cca0af) ────────────────────
+def test_numbered_contents_lines_before_the_first_marker_do_not_trigger_a_renumber():
+    from ingestion.pdf.ocrFetch import renumber_chunk_footnotes
+    resp = {'pages': [
+        {'markdown': '1. Introduction\n2. Developing countries initiatives\n3. Open Access\n'
+                     '4. Recommendations\n5. Conclusion'},
+        {'markdown': 'A commons is no longer a utopia (Global Knowledge Partnership 1997[^1]). '
+                     'Goals[^2] and the Declaration[^3] agree.'},
+        {'markdown': 'More text.[^4]'}]}
+    renumber_chunk_footnotes(resp)
+    assert '[^1]' in resp['pages'][1]['markdown'] and '[^4]' in resp['pages'][2]['markdown']
+    assert resp['pages'][0]['markdown'].startswith('1. Introduction')
+
+
+# ── A contents entry never becomes a note (e09ba210) ─────────────────────────────────────────
+def test_contents_entries_do_not_claim_the_notes_numbers():
+    from ingestion.pdf.assembly import _recover_orphan_plain_defs
+    md = ('# Table of Contents\n\n1. Open Science and the pandemic ... 2\n\n'
+          '2. Openness to publications and data ... 4\n\n3. Openness to society ... 6\n\n'
+          'Body by Leroy Little Bear[^1] on openness[^2] and society[^3].\n\n'
+          '1. Little Bear, L. (2000). Jagged worldviews colliding.\n\n'
+          '2. Our use of the plural form is significant.\n\n'
+          '3. We distinguish between Indigenous knowledges and others.')
+    out = _recover_orphan_plain_defs(md)
+    assert '[^1]: Little Bear, L. (2000)' in out
+    assert '[^1]: Open Science' not in out
+    assert '1. Open Science and the pandemic ... 2' in out
+
+
+def test_a_real_ref_restart_still_renumbers():
+    from ingestion.pdf.ocrFetch import renumber_chunk_footnotes
+    resp = {'pages': [{'markdown': 'A.[^1] B.[^2] C.[^3] D.[^4] E.[^5] F.[^6]'},
+                      {'markdown': 'Second paper.[^1] Then.[^2]'}]}
+    renumber_chunk_footnotes(resp)
+    assert '[^7]' in resp['pages'][1]['markdown'] and '[^8]' in resp['pages'][1]['markdown']

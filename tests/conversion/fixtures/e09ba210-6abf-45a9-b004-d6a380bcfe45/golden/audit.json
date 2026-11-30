@@ -1,0 +1,35 @@
+{
+    "total_refs": 72,
+    "total_defs": 72,
+    "gaps": [
+        {
+            "missing": 13,
+            "after_ref": 12,
+            "before_ref": 14,
+            "section": 1,
+            "after_ref_context": "The disruption of \"normal\" life caused by COVID-19 is transforming science's place in society, even its standard practic",
+            "after_ref_section_id": "1",
+            "after_ref_heading": "Examining science's place in society",
+            "before_ref_context": "The disruption of \"normal\" life caused by COVID-19 is transforming science's place in society, even its standard practic",
+            "before_ref_section_id": "1",
+            "before_ref_heading": "Examining science's place in society"
+        },
+        {
+            "missing": 68,
+            "after_ref": 67,
+            "before_ref": 69,
+            "section": 1,
+            "after_ref_context": "Conversely, scholars from the Global South are fighting the invisibility of their scientific work within dominant scienc",
+            "after_ref_section_id": "1",
+            "after_ref_heading": "Western science vs. Indigenous ways of knowing: a fundamenta",
+            "before_ref_context": "Why is it important for mainstream science to open itself to these excluded families of knowledge? It is not only a soci",
+            "before_ref_section_id": "1",
+            "before_ref_heading": "Urgency of openness to excluded knowledge"
+        }
+    ],
+    "duplicates": [],
+    "unmatched_refs": [],
+    "unmatched_defs": [],
+    "font_encoding_warnings": [],
+    "segment_boundaries": []
+}

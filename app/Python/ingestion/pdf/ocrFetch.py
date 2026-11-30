@@ -535,6 +535,9 @@ def _collect_page_refs_and_defs(md):
     return sorted(r for r in refs if r >= 1), sorted(defs)
 
 
+_RAW_SUPERSCRIPT_MARK_RE = re.compile(r'[A-Za-z.,;:)\]’”"]\$?\^\{?\d{1,3}\}?|[A-Za-z.,;:)’”"][¹²³⁴⁵⁶⁷⁸⁹⁰]+')
+
+
 def renumber_chunk_footnotes(response_dict, chunk_boundary_indices=None):
     """Renumber footnote IDs across chunk boundaries so they stay globally unique.
 
@@ -565,10 +568,17 @@ def renumber_chunk_footnotes(response_dict, chunk_boundary_indices=None):
 
     boundary_hint = set(chunk_boundary_indices or [])
     running_max = 0
+    seen_ref = False       # has any in-text REF appeared yet?
     total_offset = 0
     reset_boundaries = []  # list of (page_idx, offset_to_add)
 
     for i, (refs, defs) in enumerate(per_page):
+        # Has the document shown a marker BEFORE this page? The collector does not read every
+        # marker shape — adf7b3e2 prints its citations as a bare "^{10}" — so a raw superscript
+        # counts too: that paper's real restart at page 13 must stay a restart.
+        seen_ref_before = seen_ref
+        if refs or _RAW_SUPERSCRIPT_MARK_RE.search(pages[i].get("markdown", "")):
+            seen_ref = True
         if not refs and not defs:
             continue
         page_max = max(refs + defs) if (refs or defs) else 0
@@ -582,7 +592,16 @@ def renumber_chunk_footnotes(response_dict, chunk_boundary_indices=None):
         # its real definition.) Known chunk boundaries (from the >50MB OCR split) still reset
         # unconditionally; the heuristic path now requires a genuine REF restart.
         ref_restart = bool(refs) and min(refs) == 1
-        is_reset = running_max >= 5 and (i in boundary_hint or ref_restart)
+        # The FIRST markers in a document never restart anything: there is nothing before them to
+        # restart from. Numbered lines ahead of them (a contents page's "2. Developing countries
+        # initiatives", "3. Open Access…") read as defs up to 5, and the first real markers 1–3
+        # then looked like a new paper: every later marker was shifted +5 onto the PRINTED notes
+        # 6, 7… (d1cca0af: "Global Knowledge Partnership 1997" opened a numbered list item while
+        # its own note sat unshifted in the last page's footer). Deliberately only that: a later
+        # restart keeps the old rule, because in a page-bottom book each page's markers are small
+        # numbers and a stricter test reclassified architecture-ofcomputer-hardware and cost 13
+        # notes.
+        is_reset = running_max >= 5 and (i in boundary_hint or (ref_restart and seen_ref_before))
         if is_reset:
             total_offset += running_max
             reset_boundaries.append((i, total_offset))

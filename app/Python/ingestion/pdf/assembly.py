@@ -343,6 +343,10 @@ def _looks_like_bibliography_entry(text):
     return bool(_BIB_OPENER_RE.match(text) or re.search(r'\(\d{4}[a-z]?\)', head))
 
 
+# A contents-page line's tail: dot leaders (". . ." / "...") or a tab, then the page number.
+_TOC_ENTRY_TAIL_RE = re.compile(r'(?:\s?\.){3,}\s*\d{1,4}\s*$|\t\s*\d{1,4}\s*$')
+
+
 def _recover_orphan_plain_defs(combined, footer_candidates=None):
     """Recover footnote defs for ORPHANED in-text markers [^N] (a ref with no [^N]: definition).
 
@@ -405,6 +409,12 @@ def _recover_orphan_plain_defs(combined, footer_candidates=None):
             if not ln.strip():
                 continue                            # blank lines neither extend nor break a run
             m = re.match(r'^(\d{1,3})[.)]?\s+(\S.*)', ln)
+            if m and _TOC_ENTRY_TAIL_RE.search(ln):
+                # A contents entry ("1. Open Science and the pandemic ... 2") is never a note: a
+                # contents page is the FIRST consecutive numbered run in the book, so it claimed
+                # notes 1–5 and the real notes ("1. Little Bear, L. (2000)…") found their numbers
+                # taken (e09ba210).
+                m = None
             if m and (not run or int(m.group(1)) == run[-1][1] + 1):
                 run.append((i, int(m.group(1)), m.group(2)))
             else:

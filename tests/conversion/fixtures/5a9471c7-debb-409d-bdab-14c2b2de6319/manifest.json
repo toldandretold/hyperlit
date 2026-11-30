@@ -1,0 +1,17 @@
+{
+    "name": "5a9471c7-debb-409d-bdab-14c2b2de6319",
+    "description": "pulled prod case: 5a9471c7-debb-409d-bdab-14c2b2de6319",
+    "license": "is_oa=true oa_status=green work_license=cc-by — license cc-by -> committable",
+    "book_id": "5a9471c7-debb-409d-bdab-14c2b2de6319",
+    "citation_style": "author-year-bracket",
+    "footnote_strategy": "sequential",
+    "pipeline": "full",
+    "stage_pdf": true,
+    "expected": {
+        "references_count": 8,
+        "citations_linked": 1,
+        "citations_total": 61,
+        "footnotes_count": 195,
+        "audit_gaps": 8
+    }
+}

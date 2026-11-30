@@ -1,0 +1,116 @@
+{
+    "total_refs": 194,
+    "total_defs": 195,
+    "gaps": [
+        {
+            "missing": 24,
+            "after_ref": 23,
+            "before_ref": 27,
+            "section": 1,
+            "after_ref_context": "3.16. Publishers, libraries, aggregators and others, including the general search engines such as Google, have also inve",
+            "after_ref_section_id": "1",
+            "after_ref_heading": "Technological issues",
+            "before_ref_context": "3.19. Related to such moves has been a growth of interest in exploiting the potential of text-mining tools to analyse an",
+            "before_ref_section_id": "1",
+            "before_ref_heading": "Technological issues"
+        },
+        {
+            "missing": 25,
+            "after_ref": 23,
+            "before_ref": 27,
+            "section": 1,
+            "after_ref_context": "3.16. Publishers, libraries, aggregators and others, including the general search engines such as Google, have also inve",
+            "after_ref_section_id": "1",
+            "after_ref_heading": "Technological issues",
+            "before_ref_context": "3.19. Related to such moves has been a growth of interest in exploiting the potential of text-mining tools to analyse an",
+            "before_ref_section_id": "1",
+            "before_ref_heading": "Technological issues"
+        },
+        {
+            "missing": 26,
+            "after_ref": 23,
+            "before_ref": 27,
+            "section": 1,
+            "after_ref_context": "3.16. Publishers, libraries, aggregators and others, including the general search engines such as Google, have also inve",
+            "after_ref_section_id": "1",
+            "after_ref_heading": "Technological issues",
+            "before_ref_context": "3.19. Related to such moves has been a growth of interest in exploiting the potential of text-mining tools to analyse an",
+            "before_ref_section_id": "1",
+            "before_ref_heading": "Technological issues"
+        },
+        {
+            "missing": 80,
+            "after_ref": 79,
+            "before_ref": 81,
+            "section": 1,
+            "after_ref_context": "4.19. It is difficult at present to get consolidated or detailed information on levels of usage of the material in insti",
+            "after_ref_section_id": "1",
+            "after_ref_heading": "Repositories",
+            "before_ref_context": "ArXiv81 is a preprint repository, for papers before they are submitted to a journal for peer review and publication. It",
+            "before_ref_section_id": "1",
+            "before_ref_heading": "Repositories"
+        },
+        {
+            "missing": 82,
+            "after_ref": 81,
+            "before_ref": 83,
+            "section": 1,
+            "after_ref_context": "ArXiv81 is a preprint repository, for papers before they are submitted to a journal for peer review and publication. It",
+            "after_ref_section_id": "1",
+            "after_ref_heading": "Repositories",
+            "before_ref_context": "Research Papers in Economics (RePEc)83 is a collaborative service at the heart of which is a database of working papers,",
+            "before_ref_section_id": "1",
+            "before_ref_heading": "Repositories"
+        },
+        {
+            "missing": 85,
+            "after_ref": 84,
+            "before_ref": 86,
+            "section": 1,
+            "after_ref_context": "The Social Science Research Network (SSRN)84 consists of a number of subject-based networks and encourages the early dis",
+            "after_ref_section_id": "1",
+            "after_ref_heading": "Repositories",
+            "before_ref_context": "PubMedCentral (PMC)86 is a repository for journal literature deposited by participating publishers, as well as for autho",
+            "before_ref_section_id": "1",
+            "before_ref_heading": "Repositories"
+        },
+        {
+            "missing": 195,
+            "after_ref": 194,
+            "before_ref": 196,
+            "section": 1,
+            "after_ref_context": "8.43. The costs of establishing institutional repositories in most universities in the UK have largely been met already.",
+            "after_ref_section_id": "1",
+            "after_ref_heading": "Repositories",
+            "before_ref_context": "The world produced 1,935,954 articles in 2010.196",
+            "before_ref_section_id": "1",
+            "before_ref_heading": "ASSUMPTIONS"
+        },
+        {
+            "missing": 197,
+            "after_ref": 196,
+            "before_ref": 198,
+            "section": 1,
+            "after_ref_context": "The world produced 1,935,954 articles in 2010.196",
+            "after_ref_section_id": "1",
+            "after_ref_heading": "ASSUMPTIONS",
+            "before_ref_context": "2015 Baseline198",
+            "before_ref_section_id": "1",
+            "before_ref_heading": "ASSUMPTIONS"
+        }
+    ],
+    "duplicates": [],
+    "unmatched_refs": [],
+    "unmatched_defs": [
+        {
+            "footnote_id": "seq1_Fn1796011350605_0026",
+            "number": "82",
+            "section": "1",
+            "definition_preview": "http://csxstatic.ist.psu.edu/about"
+        }
+    ],
+    "font_encoding_warnings": [],
+    "segment_boundaries": [
+        125
+    ]
+}
