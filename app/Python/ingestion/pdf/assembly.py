@@ -1857,7 +1857,18 @@ class PageBottomAssembler(FootnoteAssembler):
         # printed on THOSE pages (9de8fc16: notes 4-8 on pages 9-13, the next marker on 15).
         _since = max(ctx.page_local_to_global, default=i - 2)
         _window = range(min(_since, i - 2), i + 1)
-        if all(k == v for m in ctx.page_local_to_global.values() for k, v in m.items()):
+        # The last page that kept markers may disagree with the print only because the OCR
+        # MISREAD its note numbers: 388b893f p3 prints notes 3 and 4, the OCR read ¹ and ², and
+        # the sequential renumber correctly made them 3 and 4. That page's mapping reads as a
+        # constant offset of 2, but the layer prints the GLOBAL numbers there — the print is one
+        # continuous sequence and there is no offset. Taken as an offset, page 8's printed ⁵
+        # became 7, layer notes 3 and 4 were "kept" as a lost gap, and the layer recovery added
+        # them a second time as two duplicate notes that nothing points to.
+        _since_globals = set(ctx.page_local_to_global.get(_since, {}).values())
+        _since_layer = {n for n, _t in _all_defs.get(_since, [])}
+        _print_is_global = bool(_since_globals) and _since_globals <= _since_layer
+        if _print_is_global or all(
+                k == v for m in ctx.page_local_to_global.values() for k, v in m.items()):
             gap_nums = {n for j in _window for n, _t in _all_defs.get(j, [])}
         elif ctx.page_local_to_global:
             # …and the same holds for a stretch running at ONE constant offset from the print: a
@@ -2356,6 +2367,71 @@ def insert_before_first_heading(md, block):
     return None
 
 
+# Two def pages further apart than this are not one notes run: notes pages are printed back to back,
+# and a page whose defs the OCR missed (one long note) opens a gap of one or two, not five.
+_NOTES_RUN_MAX_GAP = 4
+# A run this small beside the main notes run is a stray "def" outside the notes, not a notes section.
+_STRAY_RUN_MAX_SHARE = 0.1
+
+
+def _notes_run_entries(page_summary, last_ref_page):
+    """The page_summary entries the chapter_endnotes NOTES walk may read: def-bearing pages after the
+    last body ref, minus any small run of them standing apart from the notes proper.
+
+    The walk counts notes sections by def-number resets, and PAIRED mode (one offset per body
+    chapter, shared by its refs and its defs) needs that count to equal the body's chapter count.
+    A single numbered line anywhere after the body reads as a def page — book_1795960789201's
+    Acknowledgments print "4 April 2005" 66 pages after its notes end — and as a reset (4 < 109×0.3)
+    it made 13 sections for 12 chapters. Pairing then failed and the running_max fallback sized the
+    def side from the notes while the refs kept the body's offsets, so the two drifted apart chapter by
+    chapter (2, then 6, … 12 notes) and every marker after chapter 1 opened another note.
+
+    Runs are split where consecutive def pages lie more than _NOTES_RUN_MAX_GAP apart; a run is dropped
+    only when it holds under _STRAY_RUN_MAX_SHARE of the largest run's defs, so a notes section that
+    really is interrupted (a plate section between chapters' notes) keeps both halves."""
+    entries = [e for e in page_summary if e['index'] > last_ref_page and e.get('defs')]
+    runs = []
+    for e in entries:
+        if runs and e['index'] - runs[-1][-1]['index'] <= _NOTES_RUN_MAX_GAP:
+            runs[-1].append(e)
+        else:
+            runs.append([e])
+    if len(runs) <= 1:
+        return entries
+    size = [sum(len(e['defs']) for e in r) for r in runs]
+    biggest = max(size)
+    kept, dropped = [], []
+    for r, n in zip(runs, size):
+        (dropped if n < biggest * _STRAY_RUN_MAX_SHARE else kept).append(r)
+    if dropped:
+        print("  notes walk ignores stray def page(s) outside the notes run: "
+              + ", ".join(str(e['index']) for r in dropped for e in r))
+    return [e for r in kept for e in r]
+
+
+def _notes_transition_cut(sd, prev_max):
+    """(is this reset page a TRUE two-chapter transition?, the first old-chapter number) for a page's
+    sorted distinct def numbers `sd`, given the highest number the current notes chapter has printed.
+
+    A transition page holds the new chapter's opening notes (low) AND the previous chapter's closing
+    notes (high), split at the page's widest internal gap. The gap test (≥30% of the old maximum) is
+    right for a long tail; but a SHORT chapter's tail is unmistakable another way — it carries straight
+    on from where the previous page stopped. book_1795960789201 p.554 prints chapter 10's notes 28–31
+    above "CHAPTER ELEVEN" 1–21: a gap of 7 against 27×0.3 = 8.1, so it was read as a pure restart and
+    notes 28–31 took chapter 11's offset — four notes the body could never reach, colliding with
+    chapter 11's own 28–31."""
+    gap, cut = 0, None
+    for k in range(len(sd) - 1):
+        if sd[k + 1] - sd[k] > gap:
+            gap, cut = sd[k + 1] - sd[k], sd[k + 1]
+    if cut is None:
+        return False, None
+    if gap >= prev_max * 0.3 and sd[-1] >= prev_max * 0.7:
+        return True, cut
+    continues_prev = abs(cut - (prev_max + 1)) <= 1
+    return (gap >= 3 and continues_prev), cut
+
+
 class ChapterEndnotesAssembler(FootnoteAssembler):
     """chapter_endnotes: per-chapter footnote numbering restarts → setup precomputes per-page chapter
     offsets (incl. notes-section transition pages) for global uniqueness; per-page converts refs and
@@ -2417,6 +2493,7 @@ class ChapterEndnotesAssembler(FootnoteAssembler):
             for entry in footnote_meta.get('page_summary', []):
                 if entry.get('refs'):
                     last_ref_page = max(last_ref_page, entry['index'])
+            notes_entries = _notes_run_entries(footnote_meta.get('page_summary', []), last_ref_page)
 
             # PAIRED MODE: when the notes walk detects the SAME number of sections as the body
             # detected chapters, section k simply takes body chapter k's offset — refs and defs
@@ -2433,12 +2510,8 @@ class ChapterEndnotesAssembler(FootnoteAssembler):
             _sections = 0
             _ndm = 0
             _section_max = []   # highest RAW def number printed in each notes section
-            for entry in footnote_meta.get('page_summary', []):
-                if entry['index'] <= last_ref_page:
-                    continue
-                defs = entry.get('defs', [])
-                if not defs:
-                    continue
+            for entry in notes_entries:
+                defs = entry['defs']
                 if _sections == 0:
                     _sections = 1
                     _section_max.append(0)
@@ -2446,11 +2519,8 @@ class ChapterEndnotesAssembler(FootnoteAssembler):
                 if _ndm > 5 and def_min < _ndm * 0.3:
                     _sections += 1
                     sd = sorted(set(defs))
-                    gap, cut = 0, None
-                    for k in range(len(sd) - 1):
-                        if sd[k + 1] - sd[k] > gap:
-                            gap, cut = sd[k + 1] - sd[k], sd[k + 1]
-                    if cut is not None and gap >= _ndm * 0.3 and max(sd) >= _ndm * 0.7:
+                    transition, cut = _notes_transition_cut(sd, _ndm)
+                    if transition:
                         _section_max[-1] = max(_section_max[-1], max(d for d in defs if d >= cut))
                         new_ch_defs = [d for d in defs if d < cut]
                         _ndm = max(new_ch_defs) if new_ch_defs else def_min
@@ -2485,12 +2555,8 @@ class ChapterEndnotesAssembler(FootnoteAssembler):
             notes_offset = 0    # offset applied to the CURRENT notes chapter
             running_max = 0     # highest GLOBAL footnote number emitted in the notes so far
             notes_def_max = 0   # max RAW def number seen so far in the current chapter
-            for entry in footnote_meta.get('page_summary', []):
-                if entry['index'] <= last_ref_page:
-                    continue
-                defs = entry.get('defs', [])
-                if not defs:
-                    continue
+            for entry in notes_entries:
+                defs = entry['defs']
                 def_max = max(defs)
                 def_min = min(defs)
                 if notes_def_max > 5 and def_min < notes_def_max * 0.3:
@@ -2501,12 +2567,7 @@ class ChapterEndnotesAssembler(FootnoteAssembler):
                     #  • PURE new-chapter page — a clean ascending restart (one contiguous run, no
                     #    high old-chapter tail) → apply ONE offset to the whole page.
                     sd = sorted(set(defs))
-                    gap, cut = 0, None
-                    for k in range(len(sd) - 1):
-                        if sd[k + 1] - sd[k] > gap:
-                            gap, cut = sd[k + 1] - sd[k], sd[k + 1]
-                    is_true_transition = (cut is not None and gap >= notes_def_max * 0.3
-                                          and max(sd) >= notes_def_max * 0.7)
+                    is_true_transition, cut = _notes_transition_cut(sd, notes_def_max)
                     notes_ch_idx += 1
                     if is_true_transition:
                         # old-chapter tail (>= cut) keeps the old offset; bank it into running_max

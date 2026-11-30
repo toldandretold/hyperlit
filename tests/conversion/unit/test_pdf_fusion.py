@@ -71,3 +71,70 @@ def test_fusion_definition_numbers_should_be_globally_unique():
     def_nums = [int(n) for n in re.findall(r'^\[\^(\d+)\]\s*:', md, re.MULTILINE)]
     dupes = sorted(n for n, c in Counter(def_nums).items() if c > 1)
     assert not dupes, f"definition numbers collided across chapters: {dupes}"
+
+
+# ── Notes-walk boundaries (book_1795960789201, Clark's *Academic Charisma*, closed access) ──────────
+
+def _offsets_from(page_summary, n_pages):
+    import types
+    from ingestion.pdf.assembly import ChapterEndnotesAssembler
+    ctx = types.SimpleNamespace(footnote_meta={'page_summary': page_summary}, pages=[{}] * n_pages,
+                                def_heavy_pages=set(), notes_transition_pages={},
+                                chapter_fn_offsets=None)
+    ChapterEndnotesAssembler().setup(ctx)
+    return ctx.chapter_fn_offsets, ctx.notes_transition_pages
+
+
+def _two_chapter_summary():
+    """Body: ch1 prints 1..44 but the page scan only SAW up to 42 (its last two markers unread);
+    ch2 restarts at 1. Notes: ch1 1..44 on pages 20-21, then a transition page (ch1 tail 41-44 +
+    ch2 1-10), then ch2 11-30."""
+    return [
+        {'index': 2, 'refs': list(range(1, 22)), 'defs': []},
+        {'index': 3, 'refs': list(range(22, 43)), 'defs': []},
+        {'index': 5, 'refs': list(range(1, 16)), 'defs': []},
+        {'index': 6, 'refs': list(range(16, 31)), 'defs': []},
+        {'index': 20, 'refs': [], 'defs': list(range(1, 21))},
+        {'index': 21, 'refs': [], 'defs': list(range(21, 41))},
+        {'index': 22, 'refs': [], 'defs': [41, 42, 43, 44] + list(range(1, 11))},
+        {'index': 23, 'refs': [], 'defs': list(range(11, 31))},
+    ]
+
+
+def test_body_and_notes_share_each_chapters_offset():
+    offs, _ = _offsets_from(_two_chapter_summary(), 40)
+    # chapter 2's body takes the offset its notes do — widened to the notes' 44, not the body's 42
+    assert offs[5] == 44 and offs[23] == 44
+
+
+def test_a_stray_numbered_line_after_the_notes_does_not_unpair_the_chapters():
+    """Clark's Acknowledgments print "4 April 2005" 66 pages after the notes. Read as a def page and a
+    reset, it made 13 notes sections for 12 body chapters, pairing failed, and every marker after
+    chapter 1 opened a note 2..12 places away (the reported "society.44" opened the previous
+    chapter's last note instead of Gockel)."""
+    summary = _two_chapter_summary() + [{'index': 38, 'refs': [], 'defs': [4]}]
+    offs, _ = _offsets_from(summary, 40)
+    assert offs[5] == offs[23] == 44
+
+
+def test_a_genuinely_split_notes_run_keeps_both_halves():
+    """Only a run that is a sliver of the notes is ignored: a notes section interrupted by plates
+    keeps its second half, whose chapter still needs its section."""
+    summary = _two_chapter_summary()
+    summary[-1] = {'index': 30, 'refs': [], 'defs': list(range(11, 31))}   # ch2 notes after a gap
+    offs, _ = _offsets_from(summary, 40)
+    assert offs[30] == 44
+
+
+def test_a_short_chapter_tail_that_continues_the_previous_page_is_a_transition():
+    """Clark p.554: chapter 10's notes 28-31 above "CHAPTER ELEVEN" 1-21. The gap (7) is under 30% of
+    27, but 28 carries straight on from the previous page's 27 — the tail keeps chapter 10's offset."""
+    summary = [
+        {'index': 2, 'refs': list(range(1, 28)), 'defs': []},
+        {'index': 3, 'refs': [1, 2, 3], 'defs': []},
+        {'index': 4, 'refs': list(range(4, 22)), 'defs': []},
+        {'index': 10, 'refs': [], 'defs': list(range(1, 28))},
+        {'index': 11, 'refs': [], 'defs': [28, 29, 30, 31] + list(range(1, 22))},
+    ]
+    _, transitions = _offsets_from(summary, 20)
+    assert transitions.get(11) == (28, 0, 31)
