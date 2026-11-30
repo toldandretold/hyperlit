@@ -1,7 +1,7 @@
 {
   "version": 1,
-  "classification": "chapter_endnotes",
-  "confidence": 0.5,
+  "classification": "wackSTEMbibliographyNotes",
+  "confidence": 1.0,
   "signals": {
     "total_pages": 48,
     "pages_with_refs": 19,
@@ -449,7 +449,7 @@
       "trailing_number": null
     }
   ],
-  "rationale": "definitions gathered in per-chapter Notes sections, separate from their refs",
+  "rationale": "low ref-numbers recur across many pages (numbered bibliography-style citations)",
   "considered": [
     {
       "option": "none",
@@ -462,14 +462,14 @@
       "would_need": "refs and their definitions sharing the same pages (high co-location)"
     },
     {
+      "option": "chapter_endnotes",
+      "rejected_because": "no Notes-header page and co-location 0.00/reset-freq 0.47 miss the endnote rules",
+      "would_need": "a \"Notes\" page header, OR per-chapter resets with separated definition pages (co-location < 0.3)"
+    },
+    {
       "option": "document_endnotes",
       "rejected_because": "co-location 0.00 (need <0.15) and def-clustering 0.29 (need <0.1)",
       "would_need": "definitions clustered on very few trailing pages with near-zero co-location"
-    },
-    {
-      "option": "wackSTEMbibliographyNotes",
-      "rejected_because": "ref-number page-spread 5 (need >=3) and co-location 0.00 (need <0.2)",
-      "would_need": "the same low ref-numbers reappearing across many pages (bibliography citations)"
     },
     {
       "option": "unknown",
@@ -477,7 +477,7 @@
       "would_need": "signals that fail every specific classifier"
     }
   ],
-  "margin": "co-location 0.00 (<0.3 gate), notes-pages 0, reset-freq 0.47",
+  "margin": "ref-spread 5 (>=3 gate), co-location 0.00 (<0.2 gate), resets 9 vs max-ref 129 (>50 excuses resets)",
   "segment_boundaries": [],
   "footnote_warnings": []
 }

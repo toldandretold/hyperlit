@@ -682,6 +682,24 @@ def test_body_twin_of_a_recovered_note_is_absorbed_and_completes_a_truncated_def
     assert f'[^7]: {full}' in out                                       # complete OCR copy wins
 
 
+def test_body_sentence_glued_onto_a_twin_across_a_page_break_survives_the_absorb():
+    # 6fea839e p15→16: the page ends "If so," + two page-foot notes; the joiner glued page 16's
+    # first line onto the last note, and dropping the twin dropped the sentence with it.
+    from ingestion.pdf.assembly import _absorb_numbered_body_twins
+    note = ('It can be argued that if there is an ethical imperative for humanities scholarship '
+            'to engage with publics, open access can directly support this engagement.')
+    md = ("Perhaps they are correct to argue that it starts from a set of beliefs. If so,\n\n"
+          f'12 {note} <a class="pageNumber" data-page="16"></a> open access is now established '
+          'enough for rigorous research to critique those beliefs.\n\n'
+          'Unsurprisingly, some of the more nuanced critiques came from the global South.\n\n'
+          f'[^12]: {note}')
+    out = _absorb_numbered_body_twins(md, [(12, note)])
+    assert '\n12 It can be argued' not in out
+    assert ('If so, <a class="pageNumber" data-page="16"></a> open access is now established '
+            'enough') in out
+    assert out.count('open access is now established') == 1
+
+
 def test_numbered_paragraph_with_different_text_is_left_alone():
     from ingestion.pdf.assembly import _absorb_numbered_body_twins
     md = ('7 Reasons dominate the discussion of this question in the literature today.\n\n'

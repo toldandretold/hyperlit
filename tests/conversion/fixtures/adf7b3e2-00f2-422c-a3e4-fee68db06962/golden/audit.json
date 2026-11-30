@@ -1,0 +1,29 @@
+{
+    "total_refs": 1,
+    "total_defs": 4,
+    "gaps": [],
+    "duplicates": [],
+    "unmatched_refs": [],
+    "unmatched_defs": [
+        {
+            "footnote_id": "seq1_Fn1796003999880_0002",
+            "number": "2",
+            "section": "1",
+            "definition_preview": "Gabriel Gardner, California State University, Long Beach, USA Stephen McLaughlin, University of Texas at Austin, Austin, USA"
+        },
+        {
+            "footnote_id": "seq1_Fn1796003999880_0003",
+            "number": "3",
+            "section": "1",
+            "definition_preview": "Jill Emery, Portland State University, Portland, USA"
+        },
+        {
+            "footnote_id": "seq1_Fn1796003999880_0004",
+            "number": "4",
+            "section": "1",
+            "definition_preview": "Balázs Bodó, University of Amsterdam, Amsterdam, The Netherlands"
+        }
+    ],
+    "font_encoding_warnings": [],
+    "segment_boundaries": []
+}

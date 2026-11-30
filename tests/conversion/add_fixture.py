@@ -181,14 +181,29 @@ def main():
 
             # Stage 1: mistral_ocr.py — the staged PDF when we have one (recovery paths),
             # /dev/null otherwise (cached-OCR-only replay).
+            # Seeded like run_regression.py, or the expectations recorded here are one roll of
+            # set-iteration order the replay may never reproduce. The re-read cache comes along.
+            fixture_repairs = os.path.join(fixture_dir, 'ocr_repairs.json')
+            if os.path.isfile(fixture_repairs):
+                shutil.copy2(fixture_repairs, os.path.join(tmp_dir, 'ocr_repairs.json'))
             result = subprocess.run(
                 [sys.executable, MISTRAL_OCR_SCRIPT, staged_pdf or '/dev/null', tmp_dir],
-                capture_output=True, text=True, timeout=120,
+                capture_output=True, text=True, timeout=600,
+                env={**os.environ, 'PYTHONHASHSEED': '0'},
             )
             if result.returncode != 0:
                 print(f'mistral_ocr.py failed: {result.stderr[-500:]}')
                 shutil.rmtree(fixture_dir)
                 sys.exit(1)
+            # With an API key present this run may RE-READ bands the OCR skipped (page_repair)
+            # and the expectations below then include that text — so the fixture must carry
+            # the cache, or the replay (which strips the key) converts a different book.
+            # 2026-11-30: six archive cases recorded counts no replay could reach (reshaping-nam
+            # "5 footnotes" vs 0) because the re-reads were made here and thrown away.
+            tmp_repairs = os.path.join(tmp_dir, 'ocr_repairs.json')
+            if os.path.isfile(tmp_repairs) and not os.path.isfile(fixture_repairs):
+                shutil.copy2(tmp_repairs, fixture_repairs)
+                print('Kept ocr_repairs.json from this run (bands re-read during capture)')
 
             # Stage 2: simple_md_to_html.py
             md_path = os.path.join(tmp_dir, 'main-text.md')

@@ -118,6 +118,60 @@ def fold_footer_defs_into_markdown(response_dict):
     return folded
 
 
+_FOOTER_NOTE_NUM_RE = re.compile(r'(?m)^[ \t]*(\d{1,3})(?:\.[ \t]+|[ \t]+)(?=[A-Z‘“"\'*(])')
+_SUPERSCRIPT_DIGITS = str.maketrans('⁰¹²³⁴⁵⁶⁷⁸⁹', '0123456789')
+
+
+def _page_marker_witnesses(md, num):
+    """Does page markdown carry note number `num` as a MARKER — [^N], $^{N}$, a superscript run,
+    or the bare digits the OCR glues onto the word or punctuation before them ("domain.112 Then")?"""
+    n = str(num)
+    if re.search(r'\[\^' + n + r'\](?!:)', md) or re.search(r'\$\^\{?' + n + r'\}?\$', md):
+        return True
+    if any(run.translate(_SUPERSCRIPT_DIGITS) == n for run in re.findall(r'[⁰¹²³⁴⁵⁶⁷⁸⁹]+', md)):
+        return True
+    return re.search(r'(?<=[A-Za-z.,;:)”’"\'])\s?' + n + r'(?![\d.,]\d)(?=[\s,.;:)]|$)', md) is not None
+
+
+def fold_witnessed_footer_defs(response_dict):
+    """Fold page `footer` notes into the page when that page's OWN text carries their markers —
+    for books the classifier did not call page_bottom. Returns the number of pages folded.
+
+    fold_footer_defs_into_markdown is gated to page_bottom because, in other layouts, a populated
+    footer is a reference list or a numbered list, and folding those corrupted them. But a book
+    whose notes ALL sit in the footer cannot classify as page_bottom: the classifier sees markers
+    and no definitions. world2000world (an anthology, notes printed per page) lost 260 of 342
+    notes that way, and a law review lost 47 of 58. The per-page witness separates the two: a
+    page's footer notes 112–115 under body text that prints 112, 113, 114 and 115 as markers are
+    that page's footnotes; a reference list is not numbered by the page's markers. A page folds
+    when at least 80% of its footer note numbers are witnessed on it, and only in a book where
+    that holds on at least three pages and on at least half of its footer-note pages — on the
+    2026-11-30 fixture corpus that is these two books and nothing else."""
+    if response_dict.get("_footer_folded") or response_dict.get("_footer_witness_folded"):
+        return 0
+    pages = response_dict.get("pages", [])
+    witnessed, candidates = [], 0
+    for i, page in enumerate(pages):
+        footer = page.get("footer") or ""
+        nums = [int(x) for x in _FOOTER_NOTE_NUM_RE.findall(footer)]
+        if not nums:
+            continue
+        candidates += 1
+        md = page.get("markdown", "") or ""
+        hits = sum(1 for n in nums if _page_marker_witnesses(md, n))
+        if hits >= 0.8 * len(nums):
+            witnessed.append(i)
+    response_dict["_footer_witness_folded"] = 1
+    if len(witnessed) < 3 or len(witnessed) < 0.5 * candidates:
+        return 0
+    for i in witnessed:
+        page = pages[i]
+        md = page.get("markdown", "") or ""
+        page["markdown"] = f"{md}\n\n{page['footer'].strip()}" if md.strip() else page["footer"].strip()
+        page["footer"] = ""
+    return len(witnessed)
+
+
 def _footer_bare_num_defs(footer):
     """Extract page-bottom footnote defs Mistral emitted as a BARE number ("27 I am ignoring…")
     as {num: text}. A bare number is ambiguous (list item / page number / citation), so — unlike
@@ -863,6 +917,9 @@ def _drop_section_heading_defs(recovered, combined):
 _NOTE_BLOCK_LINE_RE = re.compile(r'^\s*(\d{1,3})\s+\S')
 
 
+_PAGE_ANCHOR_IN_PARA_RE = re.compile(r'<a class="pageNumber"[^>]*></a>')
+
+
 def _absorb_numbered_body_twins(combined, recovered):
     """A recovered note whose OCR copy was left in the BODY as a plain paragraph
     ("7 Marx formulated the general law…") — the layout classifier said `unknown`, so the OCR's
@@ -889,6 +946,7 @@ def _absorb_numbered_body_twins(combined, recovered):
             paras.append(para)
     replacements = {}
     drop = set()
+    body_tails = {}     # twin index -> the body text glued onto it across a page break
     for num, text in recovered:
         # The layer gives "&" where the OCR's markdown has "&amp;", and a note the layer cut
         # short of forty characters is compared over the length it has (df532d32 note 13).
@@ -917,6 +975,19 @@ def _absorb_numbered_body_twins(combined, recovered):
             continue
         i = hits[0]
         body = opener.sub('', paras[i].strip(), count=1).strip()
+        # The page joiner glues the next page's first line onto a page's LAST paragraph — here a
+        # page-foot note the OCR left as plain prose — so the twin can end in body text the note
+        # never had: "…devalued through their exclusion'. <a pageNumber 16> open access is now
+        # established enough…" (6fea839e). The layer's copy says where the note stops; what
+        # follows the page anchor and is not in it is the body sentence the page break split,
+        # and dropping the twin dropped it with the note.
+        anchor = list(_PAGE_ANCHOR_IN_PARA_RE.finditer(body))
+        if anchor:
+            tail = body[anchor[-1].start():].strip()
+            tail_text = _norm_note_text(_PAGE_ANCHOR_IN_PARA_RE.sub(' ', tail))
+            if len(tail_text) >= 20 and tail_text[:40] not in _norm_note_text(text or ''):
+                body_tails[i] = tail
+                body = body[:anchor[-1].start()].strip()
         rec = _norm_note_text(re.sub(r'[-‐‑]\s*$', '', text or ''))
         if len(_norm_note_text(body)) > len(rec) and _norm_note_text(body).startswith(rec):
             replacements[num] = body
@@ -931,6 +1002,22 @@ def _absorb_numbered_body_twins(combined, recovered):
     kept = []
     for i, p in enumerate(paras):
         if i in drop:
+            tail = body_tails.get(i)
+            if tail:
+                # Back onto the unfinished sentence above the page-foot notes ("If so," + "open
+                # access is now…"); with no such sentence it stays where it was, as its own
+                # paragraph — never dropped.
+                j = len(kept) - 1
+                while j >= 0 and (kept[j].lstrip().startswith('[^')
+                                  or re.match(r'\s*\d{1,3}\s+\S', kept[j])):
+                    j -= 1
+                words = _PAGE_ANCHOR_IN_PARA_RE.sub(' ', tail).strip()
+                if (j >= 0 and kept[j].strip()
+                        and not kept[j].lstrip().startswith(('#', '>', '|'))
+                        and continues_across_break(kept[j].split('\n')[-1], words)):
+                    kept[j] = kept[j].rstrip() + ' ' + tail
+                else:
+                    kept.append(tail)
             continue
         if (i - 1 in drop and kept and kept[-1].strip()
                 and not kept[-1].lstrip().startswith(('[^', '#', '>', '|'))
@@ -2244,6 +2331,8 @@ class ChapterEndnotesAssembler(FootnoteAssembler):
             ch_max = 0          # max footnote number in current chapter (refs + defs)
             ref_ch_max = 0      # max ref number in current chapter (for detecting resets)
             body_chapter_offsets = [0]   # the offset each BODY chapter received, in order
+            body_chapter_starts = [0]    # page index where each body chapter begins
+            body_chapter_max = []        # each body chapter's highest number (refs + defs)
 
             for entry in footnote_meta.get('page_summary', []):
                 refs = entry.get('refs', [])
@@ -2256,6 +2345,8 @@ class ChapterEndnotesAssembler(FootnoteAssembler):
                     ref_max = max(refs)
                     if ref_ch_max > 10 and ref_max < ref_ch_max * 0.5:
                         # Number reset — new chapter
+                        body_chapter_max.append(ch_max)
+                        body_chapter_starts.append(entry['index'])
                         cumulative += ch_max
                         ch_max = ref_max
                         ref_ch_max = ref_max
@@ -2265,6 +2356,7 @@ class ChapterEndnotesAssembler(FootnoteAssembler):
                     else:
                         ch_max = max(ch_max, ref_max)
                         ref_ch_max = max(ref_ch_max, ref_max)
+            body_chapter_max.append(ch_max)
 
             # --- Extend offsets into the notes section ---
             # Find last page with refs (notes section starts after this)
@@ -2287,6 +2379,7 @@ class ChapterEndnotesAssembler(FootnoteAssembler):
             # choices depend only on the raw def numbers, never on the offsets).
             _sections = 0
             _ndm = 0
+            _section_max = []   # highest RAW def number printed in each notes section
             for entry in footnote_meta.get('page_summary', []):
                 if entry['index'] <= last_ref_page:
                     continue
@@ -2295,6 +2388,7 @@ class ChapterEndnotesAssembler(FootnoteAssembler):
                     continue
                 if _sections == 0:
                     _sections = 1
+                    _section_max.append(0)
                 def_max, def_min = max(defs), min(defs)
                 if _ndm > 5 and def_min < _ndm * 0.3:
                     _sections += 1
@@ -2304,13 +2398,35 @@ class ChapterEndnotesAssembler(FootnoteAssembler):
                         if sd[k + 1] - sd[k] > gap:
                             gap, cut = sd[k + 1] - sd[k], sd[k + 1]
                     if cut is not None and gap >= _ndm * 0.3 and max(sd) >= _ndm * 0.7:
+                        _section_max[-1] = max(_section_max[-1], max(d for d in defs if d >= cut))
                         new_ch_defs = [d for d in defs if d < cut]
                         _ndm = max(new_ch_defs) if new_ch_defs else def_min
                     else:
                         _ndm = def_max
+                    _section_max.append(_ndm)
                 else:
                     _ndm = max(_ndm, def_max)
+                    _section_max[-1] = max(_section_max[-1], def_max)
             paired = _sections == len(body_chapter_offsets)
+            if paired and len(body_chapter_max) == len(_section_max):
+                # A chapter is as long as the HIGHER of what its body markers and its notes print.
+                # Sized from the body alone, a chapter whose last marker the OCR dropped is one
+                # short, and the next chapter's note 1 lands on this chapter's last note — every
+                # link after it then opens its neighbour's note (f07b7fff: chapter 2's marker 32
+                # missing, note 32 printed, chapter 3 note 1 → global 87, Hayek's number).
+                # Both sides take the widened offsets, so refs and defs still agree.
+                widened, run = [], 0
+                for b_max, n_max in zip(body_chapter_max, _section_max):
+                    widened.append(run)
+                    run += max(b_max, n_max)
+                if widened != body_chapter_offsets:
+                    print("  chapter offsets widened to the notes' own numbering: "
+                          + ", ".join(str(o) for o in widened))
+                    body_chapter_offsets = widened
+                    for k, start in enumerate(body_chapter_starts):
+                        end = body_chapter_starts[k + 1] if k + 1 < len(body_chapter_starts) else len(pages)
+                        for j in range(start, end):
+                            chapter_fn_offsets[j] = widened[k]
             notes_ch_idx = 0
 
             notes_offset = 0    # offset applied to the CURRENT notes chapter

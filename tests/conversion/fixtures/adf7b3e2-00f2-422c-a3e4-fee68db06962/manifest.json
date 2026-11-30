@@ -1,0 +1,17 @@
+{
+    "name": "adf7b3e2-00f2-422c-a3e4-fee68db06962",
+    "description": "pulled prod case: adf7b3e2-00f2-422c-a3e4-fee68db06962",
+    "license": "is_oa=true oa_status=green work_license=cc-by — license cc-by -> committable",
+    "book_id": "adf7b3e2-00f2-422c-a3e4-fee68db06962",
+    "citation_style": "author-year-bracket",
+    "footnote_strategy": "sequential",
+    "pipeline": "full",
+    "stage_pdf": true,
+    "expected": {
+        "references_count": 26,
+        "citations_linked": 32,
+        "citations_total": 42,
+        "footnotes_count": 4,
+        "audit_gaps": 0
+    }
+}

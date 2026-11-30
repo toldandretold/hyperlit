@@ -113,6 +113,35 @@ def test_chapter_assembler_setup_uses_the_qualifier():
     assert ctx.def_heavy_pages == set()
 
 
+def _chapter_offsets(summary):
+    ctx = M.AssemblyContext({"pages": [{"markdown": ""}] * len(summary)}, 'chapter_endnotes',
+                            {'page_summary': summary})
+    M.ChapterEndnotesAssembler().setup(ctx)
+    return ctx.chapter_fn_offsets
+
+
+def test_a_chapter_whose_last_marker_was_lost_is_sized_by_its_notes():
+    # f07b7fff: the OCR dropped chapter 1's last marker (12), the Notes still print note 12.
+    # Sized from the body alone, chapter 2 started at 11 and its note 1 took note 12's number —
+    # every chapter-2 link then opened its neighbour's note.
+    summary = _pages(([1, 2, 3, 4, 5, 6], []), ([7, 8, 9, 10, 11], []),    # chapter 1 body
+                     ([1, 2, 3], []), ([4, 5], []),                       # chapter 2 body
+                     ([], [1, 2, 3, 4, 5, 6]), ([], [7, 8, 9, 10, 11, 12]),  # Notes: chapter 1
+                     ([], [1, 2, 3, 4, 5]))                               #        chapter 2
+    off = _chapter_offsets(summary)
+    assert off[2] == off[3] == 12        # chapter 2's body markers
+    assert off[6] == 12                  # and its notes — the same offset, so they still pair
+    assert off[4] == off[5] == 0
+
+
+def test_chapter_offsets_unchanged_when_body_and_notes_agree():
+    summary = _pages(([1, 2, 3, 4, 5, 6], []), ([7, 8, 9, 10, 11, 12], []),
+                     ([1, 2, 3], []), ([4, 5], []),
+                     ([], [1, 2, 3, 4, 5, 6]), ([], [7, 8, 9, 10, 11, 12]),
+                     ([], [1, 2, 3, 4, 5]))
+    assert _chapter_offsets(summary) == [0, 0, 12, 12, 0, 0, 12]
+
+
 # ---------------------------------------------------------------------------
 # harvest_page_bottom_notes — the glued and bare shapes of a page-bottom note
 # ---------------------------------------------------------------------------

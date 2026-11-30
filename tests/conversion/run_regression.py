@@ -87,7 +87,15 @@ def _run(cmd, timeout=300):
     # with one in the shell a regression run would spend money and stop being reproducible.
     # Fixtures carry the convert-time re-reads in ocr_repairs.json instead.
     env.pop('MISTRAL_OCR_API_KEY', None)
-    return subprocess.run(cmd, capture_output=True, text=True, timeout=timeout, env=env)
+    try:
+        return subprocess.run(cmd, capture_output=True, text=True, timeout=timeout, env=env)
+    except subprocess.TimeoutExpired:
+        # One slow fixture is that fixture's FAILURE, not the run's: raised, it killed the whole
+        # report and every fixture after it went unreported (2026-11-30, cb7aef7e).
+        return subprocess.CompletedProcess(
+            cmd, returncode=124, stdout='',
+            stderr=f'TIMEOUT: {os.path.basename(cmd[1]) if len(cmd) > 1 else cmd[0]} ran longer '
+                   f'than {timeout}s')
 
 
 def _err(stage, result):

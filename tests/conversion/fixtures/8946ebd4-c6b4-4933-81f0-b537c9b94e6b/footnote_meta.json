@@ -1,0 +1,450 @@
+{
+  "version": 1,
+  "classification": "page_bottom",
+  "confidence": 0.6,
+  "signals": {
+    "total_pages": 42,
+    "pages_with_refs": 24,
+    "pages_with_defs": 12,
+    "pages_with_both": 12,
+    "co_location_ratio": 0.5,
+    "def_clustering_ratio": 0.2857,
+    "reset_count": 0,
+    "reset_frequency": 0.0,
+    "notes_page_count": 0,
+    "notes_page_indices": [],
+    "trailing_page_number_offset": null,
+    "trailing_page_number_consistency": 0.0,
+    "trailing_def_page_ratio": 0.0,
+    "ref_number_max_page_spread": 1,
+    "numbers_on_multiple_pages": 0,
+    "max_ref_number": 61,
+    "citation_group_ratio": 0.0,
+    "back_citation_count": 0,
+    "back_citation_ratio": 0.0
+  },
+  "page_summary": [
+    {
+      "index": 2,
+      "refs": [
+        1,
+        2
+      ],
+      "defs": [],
+      "trailing_number": null
+    },
+    {
+      "index": 3,
+      "refs": [
+        3,
+        4,
+        5,
+        6
+      ],
+      "defs": [
+        3,
+        4,
+        5,
+        6
+      ],
+      "trailing_number": null
+    },
+    {
+      "index": 4,
+      "refs": [
+        7,
+        8,
+        9,
+        10
+      ],
+      "defs": [
+        7,
+        8,
+        9,
+        10
+      ],
+      "trailing_number": null
+    },
+    {
+      "index": 7,
+      "refs": [
+        12
+      ],
+      "defs": [],
+      "trailing_number": null
+    },
+    {
+      "index": 8,
+      "refs": [
+        13
+      ],
+      "defs": [
+        13
+      ],
+      "trailing_number": null
+    },
+    {
+      "index": 9,
+      "refs": [
+        14,
+        15,
+        16,
+        17,
+        18
+      ],
+      "defs": [
+        14,
+        15,
+        16,
+        17,
+        18
+      ],
+      "trailing_number": null
+    },
+    {
+      "index": 11,
+      "refs": [
+        19,
+        20
+      ],
+      "defs": [
+        19,
+        20
+      ],
+      "trailing_number": null
+    },
+    {
+      "index": 12,
+      "refs": [
+        21
+      ],
+      "defs": [],
+      "trailing_number": null
+    },
+    {
+      "index": 13,
+      "refs": [
+        22
+      ],
+      "defs": [
+        22
+      ],
+      "trailing_number": null
+    },
+    {
+      "index": 17,
+      "refs": [
+        23,
+        24
+      ],
+      "defs": [
+        23,
+        24
+      ],
+      "trailing_number": null
+    },
+    {
+      "index": 19,
+      "refs": [
+        25,
+        26,
+        27
+      ],
+      "defs": [
+        25,
+        26,
+        27
+      ],
+      "trailing_number": null
+    },
+    {
+      "index": 20,
+      "refs": [
+        28,
+        30
+      ],
+      "defs": [],
+      "trailing_number": null
+    },
+    {
+      "index": 22,
+      "refs": [
+        32,
+        33
+      ],
+      "defs": [],
+      "trailing_number": null
+    },
+    {
+      "index": 23,
+      "refs": [
+        34,
+        35
+      ],
+      "defs": [],
+      "trailing_number": null
+    },
+    {
+      "index": 24,
+      "refs": [
+        36
+      ],
+      "defs": [],
+      "trailing_number": null
+    },
+    {
+      "index": 26,
+      "refs": [
+        37,
+        38
+      ],
+      "defs": [],
+      "trailing_number": null
+    },
+    {
+      "index": 27,
+      "refs": [
+        39
+      ],
+      "defs": [],
+      "trailing_number": null
+    },
+    {
+      "index": 29,
+      "refs": [
+        41
+      ],
+      "defs": [],
+      "trailing_number": null
+    },
+    {
+      "index": 30,
+      "refs": [
+        42
+      ],
+      "defs": [],
+      "trailing_number": null
+    },
+    {
+      "index": 32,
+      "refs": [
+        43,
+        44
+      ],
+      "defs": [
+        43
+      ],
+      "trailing_number": null
+    },
+    {
+      "index": 33,
+      "refs": [
+        45,
+        46,
+        47,
+        48,
+        49,
+        50
+      ],
+      "defs": [
+        44,
+        45,
+        46,
+        47,
+        48,
+        49,
+        50
+      ],
+      "trailing_number": null
+    },
+    {
+      "index": 34,
+      "refs": [
+        51,
+        52
+      ],
+      "defs": [
+        51,
+        52
+      ],
+      "trailing_number": null
+    },
+    {
+      "index": 38,
+      "refs": [
+        59,
+        60
+      ],
+      "defs": [
+        59,
+        60
+      ],
+      "trailing_number": null
+    },
+    {
+      "index": 40,
+      "refs": [
+        61
+      ],
+      "defs": [],
+      "trailing_number": null
+    }
+  ],
+  "rationale": "refs and their definitions co-locate on the same pages (footnotes at page bottom)",
+  "considered": [
+    {
+      "option": "none",
+      "rejected_because": "24 page(s) carry in-text references",
+      "would_need": "zero pages with in-text footnote references"
+    },
+    {
+      "option": "chapter_endnotes",
+      "rejected_because": "no Notes-header page and co-location 0.50/reset-freq 0.00 miss the endnote rules",
+      "would_need": "a \"Notes\" page header, OR per-chapter resets with separated definition pages (co-location < 0.3)"
+    },
+    {
+      "option": "document_endnotes",
+      "rejected_because": "co-location 0.50 (need <0.15) and def-clustering 0.29 (need <0.1; or 1-2 def pages with zero co-location on a short doc \u2014 here 12 def page(s), 12 shared)",
+      "would_need": "definitions clustered on very few trailing pages with near-zero co-location"
+    },
+    {
+      "option": "wackSTEMbibliographyNotes",
+      "rejected_because": "ref page-spread 1 (need >=3) and 0 back-citation(s) (need >=3 at ratio <=0.3) and co-location 0.50 (need <0.2)",
+      "would_need": "the same low ref-numbers reappearing across many pages (bibliography citations)"
+    },
+    {
+      "option": "unknown",
+      "rejected_because": "a specific classifier matched",
+      "would_need": "signals that fail every specific classifier"
+    }
+  ],
+  "margin": "co-location 0.50 (gate 0.4/0.5), reset-freq 0.00, max-ref 61",
+  "segment_boundaries": [],
+  "footnote_warnings": [],
+  "ocr_degeneration": [],
+  "def_content_fidelity": {
+    "seq": 1,
+    "module": "pdf_footnote_content_fidelity",
+    "code_ref": "recovery.py:assess_def_content_fidelity",
+    "node_help": "AFTER assembly, the CONTENT self-check: is each footnote definition we are shipping something the PDF actually says? Where OCR cannot read the print it does not leave a hole \u2014 it produces a plausible, well-formed citation that is not in the document, and every count-based check calls that clean. Each definition is matched against the PDF's own text layer, document-wide. A layer that corroborates almost nothing is reported as an unusable WITNESS, never as a damaged book.",
+    "decision": "def_content=content_unwitnessed",
+    "question": "Does the PDF's own text layer corroborate the TEXT of each footnote definition we are shipping? (counts cannot see a fabricated citation)",
+    "rationale": "24 of 51 definitions are NOT corroborated by the PDF's own text layer (the other 27 are): [^4] (0.443) James Bessen, *Open Source Software: Free Provision of Compl; [^5] (0.374) Eric Raymond, *Homesteading the Noosphere*, (1998); [^6] (0.354) Eben Moglen, *Anarchism Triumphant* (1999); [^8] (0.384) Lawrence Lessig, The Future of Ideas: The Fate of the Common. Whatever the layer does not carry is our conversion's, not the author's. A low agreement means the words were invented where OCR could not read the print; one just under the bar means the note is recognisable but still says something the document does not.",
+    "evidence": {
+      "defs_judged": 51,
+      "witnessed": 27,
+      "witnessed_fraction": 0.529,
+      "too_short_to_judge": 1,
+      "layer_defs_in_pool": 30,
+      "unwitnessed_defs": [
+        {
+          "number": 4,
+          "ratio": 0.443,
+          "text": "James Bessen, *Open Source Software: Free Provision of Complex Public Goods*"
+        },
+        {
+          "number": 5,
+          "ratio": 0.374,
+          "text": "Eric Raymond, *Homesteading the Noosphere*, (1998)"
+        },
+        {
+          "number": 6,
+          "ratio": 0.354,
+          "text": "Eben Moglen, *Anarchism Triumphant* (1999)"
+        },
+        {
+          "number": 8,
+          "ratio": 0.384,
+          "text": "Lawrence Lessig, The Future of Ideas: The Fate of the Commons in a Connected World (forthcoming Random House 2001)."
+        },
+        {
+          "number": 9,
+          "ratio": 0.294,
+          "text": "Eric Raymond, The Cathedral and the Bazaar (1998) http://www.tuxedo.org/~esr/writings/cathedral-bazaar/cathedral-bazaar/"
+        },
+        {
+          "number": 14,
+          "ratio": 0.829,
+          "text": "http://clickworkers.arc.nasa.gov/top"
+        },
+        {
+          "number": 15,
+          "ratio": 0.709,
+          "text": "http://clickworkers.arc.nasa.gov/contact"
+        },
+        {
+          "number": 16,
+          "ratio": 0.491,
+          "text": "Clickworkers Results: Crater Marking Activity, July 3, 2001, http://clickworkers.arc.nasa.gov/documents/crater-marking.p"
+        },
+        {
+          "number": 17,
+          "ratio": 0.425,
+          "text": "B. Kanefsky, N.G. Barlow, and V.C. Gulick, Can Distributed Volunteers Accomplish Massive Data Analysis Tasks? http://cli"
+        },
+        {
+          "number": 18,
+          "ratio": 0.411,
+          "text": "Clickworkers results, supra, para. 2.2."
+        },
+        {
+          "number": 20,
+          "ratio": 0.393,
+          "text": "See description http://www.google.com/technology/index.html."
+        },
+        {
+          "number": 23,
+          "ratio": 0.718,
+          "text": "http://promo.net/pg/"
+        },
+        {
+          "number": 24,
+          "ratio": 0.697,
+          "text": "http://charlz.dynip.com/gutenberg/"
+        },
+        {
+          "number": 26,
+          "ratio": 0.507,
+          "text": "See Margit Osterloh and Bruno S. Frey, Motivation, Knowledge Transfer, and Organizational Form, Motivation, Knowledge Tr"
+        },
+        {
+          "number": 27,
+          "ratio": 0.375,
+          "text": "Harold Demsetz, Toward a Theory of Property Rights, 57 Am. Econ. Rev. 347-357 (1967)."
+        },
+        {
+          "number": 44,
+          "ratio": 0.667,
+          "text": "See Ostrom, supra."
+        },
+        {
+          "number": 45,
+          "ratio": 0.408,
+          "text": "Carol M. Rose, The Several Futures of Property: Of Cyberspace and Folk Tales, Emission Trades and Ecosystems, 83 Minn. L"
+        },
+        {
+          "number": 46,
+          "ratio": 0.577,
+          "text": "Michael A. Heller, The Tragedy of the Anticommons: Property in the Transition from Marx to Markets, 111 Harv. L. Rev. 62"
+        },
+        {
+          "number": 47,
+          "ratio": 0.361,
+          "text": "Carol M. Rose, Left Brain, Right Brain and History in the New Law and Economics of Property, 79 Org. L. Rev. 479 (2000)."
+        },
+        {
+          "number": 48,
+          "ratio": 0.313,
+          "text": "Ostrom, Governing the Commons, is the most comprehensive survey. Another seminal study was James M. Acheson, The Lobster"
+        }
+      ]
+    },
+    "considered": [
+      "content_witnessed",
+      "content_unwitnessed",
+      "not_witnessable"
+    ],
+    "confidence": 0.4,
+    "margin": null
+  }
+}

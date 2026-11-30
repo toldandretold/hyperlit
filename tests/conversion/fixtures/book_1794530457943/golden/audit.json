@@ -1,0 +1,66 @@
+{
+    "total_refs": 15,
+    "total_defs": 18,
+    "gaps": [
+        {
+            "missing": 7,
+            "after_ref": 6,
+            "before_ref": 8,
+            "section": 1,
+            "after_ref_context": "The second point I want to make relates to the cross-border dimension of solidarity. Janet Conway (2017) has convincingl",
+            "after_ref_section_id": "1",
+            "after_ref_heading": "Feminist revisionings of solidarity",
+            "before_ref_context": "The texts in this archive change in form over the years. The self-described 'bulletin' was initially a hefty, hand-decor",
+            "before_ref_section_id": "1",
+            "before_ref_heading": "Archival research into feminist anti-nuclear solidarity"
+        },
+        {
+            "missing": 10,
+            "after_ref": 9,
+            "before_ref": 12,
+            "section": 1,
+            "after_ref_context": "The texts in this archive change in form over the years. The self-described 'bulletin' was initially a hefty, hand-decor",
+            "after_ref_section_id": "1",
+            "after_ref_heading": "Archival research into feminist anti-nuclear solidarity",
+            "before_ref_context": "It is from the intersection of these identities as Indigenous and as women that the Pacific Islander, Māori and Aborigin",
+            "before_ref_section_id": "1",
+            "before_ref_heading": "4.1 Constructing activist identity"
+        },
+        {
+            "missing": 11,
+            "after_ref": 9,
+            "before_ref": 12,
+            "section": 1,
+            "after_ref_context": "The texts in this archive change in form over the years. The self-described 'bulletin' was initially a hefty, hand-decor",
+            "after_ref_section_id": "1",
+            "after_ref_heading": "Archival research into feminist anti-nuclear solidarity",
+            "before_ref_context": "It is from the intersection of these identities as Indigenous and as women that the Pacific Islander, Māori and Aborigin",
+            "before_ref_section_id": "1",
+            "before_ref_heading": "4.1 Constructing activist identity"
+        }
+    ],
+    "duplicates": [],
+    "unmatched_refs": [],
+    "unmatched_defs": [
+        {
+            "footnote_id": "seq1_Fn1796004042484_0007",
+            "number": "7",
+            "section": "1",
+            "definition_preview": "Finally, studying the textual traces of this network may not allow me to see how the bulletins and pamphlets were produced or what impact they had on their readership, but it does illuminate how the w"
+        },
+        {
+            "footnote_id": "seq1_Fn1796004042484_000a",
+            "number": "10",
+            "section": "1",
+            "definition_preview": "I have updated some of these place names and identiﬁ ers from the original texts in line with my under- standing of what is now preferred spelling. K"
+        },
+        {
+            "footnote_id": "seq1_Fn1796004042484_000b",
+            "number": "11",
+            "section": "1",
+            "definition_preview": "See, e.g., discussions in Bartlett ( 2011) and Kerrow et al. ( 2023). K"
+        }
+    ],
+    "font_encoding_warnings": [],
+    "segment_boundaries": []
+}

@@ -1,0 +1,17 @@
+{
+    "name": "ca5d3665-332f-4dc8-bb3e-4679dda161cf",
+    "description": "pulled prod case: ca5d3665-332f-4dc8-bb3e-4679dda161cf",
+    "license": "is_oa=true oa_status=hybrid work_license=cc-by — license cc-by -> committable",
+    "book_id": "ca5d3665-332f-4dc8-bb3e-4679dda161cf",
+    "citation_style": "author-year-bracket",
+    "footnote_strategy": "sectioned",
+    "pipeline": "full",
+    "stage_pdf": true,
+    "expected": {
+        "references_count": 177,
+        "citations_linked": 213,
+        "citations_total": 238,
+        "footnotes_count": 3,
+        "audit_gaps": 0
+    }
+}

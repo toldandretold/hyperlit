@@ -1,0 +1,17 @@
+{
+    "name": "book_1794530457943",
+    "description": "pulled prod case: book_1794530457943",
+    "license": "is_oa=true oa_status=hybrid work_license=cc-by — license cc-by -> committable",
+    "book_id": "book_1794530457943",
+    "citation_style": "author-year-bracket",
+    "footnote_strategy": "sequential",
+    "pipeline": "full",
+    "stage_pdf": true,
+    "expected": {
+        "references_count": 49,
+        "citations_linked": 105,
+        "citations_total": 137,
+        "footnotes_count": 18,
+        "audit_gaps": 3
+    }
+}

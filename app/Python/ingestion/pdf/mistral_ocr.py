@@ -151,6 +151,10 @@ def main():
         print(f"Using cached OCR response: {json_cache}")
         emit_progress(45, "ocr", "Using cached OCR result — skipping the page scan")
         response_dict = json.loads(json_cache.read_text(encoding="utf-8"))
+        _restored = _ocrFetch.restore_persisted_renumber(response_dict)
+        if _restored:
+            print(f"  Restored the OCR's own note numbering on {_restored} page(s) (an old "
+                  f"converter had saved its renumbering into this cache)")
     else:
         # Strip absurdly oversized image XObjects (see ocrFetch.MAX_IMAGE_PIXELS) BEFORE the
         # size branch below — normalising changes the file size, and that size is what picks
@@ -273,6 +277,13 @@ def main():
     # DEFINITIONS. For other layouts a populated `footer` is references / numbered lists / chrome, and
     # folding it corrupts them (measured regressions: author-year-bracket refs 16→3, a 'none' book
     # 86→138). Re-classify on the richer markdown after folding.
+    if footnote_meta['classification'] != "page_bottom":
+        _wfolded = _assembly.fold_witnessed_footer_defs(response_dict)
+        if _wfolded:
+            footnote_meta = classify_footnotes(response_dict)
+            print(f"Folded footer notes on {_wfolded} page(s) whose own text carries their markers; "
+                  f"re-classified: {footnote_meta['classification']} "
+                  f"(confidence: {footnote_meta['confidence']:.2f})")
     if footnote_meta['classification'] == "page_bottom":
         folded = fold_footer_defs_into_markdown(response_dict)
         if folded:

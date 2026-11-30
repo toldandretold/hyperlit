@@ -1,0 +1,17 @@
+{
+    "name": "8946ebd4-c6b4-4933-81f0-b537c9b94e6b",
+    "description": "pulled prod case: 8946ebd4-c6b4-4933-81f0-b537c9b94e6b",
+    "license": "is_oa=true oa_status=green work_license=public-domain — license public-domain -> committable",
+    "book_id": "8946ebd4-c6b4-4933-81f0-b537c9b94e6b",
+    "citation_style": "none",
+    "footnote_strategy": "sequential",
+    "pipeline": "full",
+    "stage_pdf": true,
+    "expected": {
+        "references_count": 0,
+        "citations_linked": 0,
+        "citations_total": 0,
+        "footnotes_count": 54,
+        "audit_gaps": 7
+    }
+}

@@ -1,0 +1,102 @@
+{
+    "total_refs": 53,
+    "total_defs": 54,
+    "gaps": [
+        {
+            "missing": 2,
+            "after_ref": 1,
+            "before_ref": 3,
+            "section": 1,
+            "after_ref_context": "Imagine that back in the days when what was good for GM was good for the country an advisory committee of economists had",
+            "after_ref_section_id": "1",
+            "after_ref_heading": "Introduction",
+            "before_ref_context": "The emergence of free software, and the phenomenal success of its flagships—the GNU/Linux operating system, the Apache w",
+            "before_ref_section_id": "1",
+            "before_ref_heading": "Introduction"
+        },
+        {
+            "missing": 33,
+            "after_ref": 32,
+            "before_ref": 34,
+            "section": 1,
+            "after_ref_context": "What, however, makes contributors to peer production enterprises tick? Why do they contribute? Current explanations of t",
+            "after_ref_section_id": "1",
+            "after_ref_heading": "2. Peer production of information in a pervasively networked",
+            "before_ref_context": "Peer production has a relative advantage over firm or market-based production along two dimensions, both a function of t",
+            "before_ref_section_id": "1",
+            "before_ref_heading": "3. Markets, hierarchies, and peer production as information"
+        },
+        {
+            "missing": 38,
+            "after_ref": 37,
+            "before_ref": 39,
+            "section": 1,
+            "after_ref_context": "Markets solve the problem of interdependence in two ways. First, agents can evaluate the risk that others will act in a",
+            "after_ref_section_id": "1",
+            "after_ref_heading": "3. Markets, hierarchies, and peer production as information",
+            "before_ref_context": "So, where the physical capital costs of information production are low and information itself is freely accessible (that",
+            "before_ref_section_id": "1",
+            "before_ref_heading": "3. Markets, hierarchies, and peer production as information"
+        },
+        {
+            "missing": 42,
+            "after_ref": 41,
+            "before_ref": 44,
+            "section": 1,
+            "after_ref_context": "Assume that the productivity  of a set of agents/resources is a function of the Agents  available to invest effort on re",
+            "after_ref_section_id": "1",
+            "after_ref_heading": "3. Markets, hierarchies, and peer production as information",
+            "before_ref_context": "What kind of commons is it, then, that peer production of information relies upon? Commons are most importantly defined",
+            "before_ref_section_id": "1",
+            "before_ref_heading": "4. Integration: Problem and opportunity"
+        },
+        {
+            "missing": 43,
+            "after_ref": 41,
+            "before_ref": 44,
+            "section": 1,
+            "after_ref_context": "Assume that the productivity  of a set of agents/resources is a function of the Agents  available to invest effort on re",
+            "after_ref_section_id": "1",
+            "after_ref_heading": "3. Markets, hierarchies, and peer production as information",
+            "before_ref_context": "What kind of commons is it, then, that peer production of information relies upon? Commons are most importantly defined",
+            "before_ref_section_id": "1",
+            "before_ref_heading": "4. Integration: Problem and opportunity"
+        },
+        {
+            "missing": 53,
+            "after_ref": 52,
+            "before_ref": 55,
+            "section": 1,
+            "after_ref_context": "The second, and most important potential \"defection\" from commons-based peer production, is unilateral 52  appropriation",
+            "after_ref_section_id": "1",
+            "after_ref_heading": "4. Integration: Problem and opportunity",
+            "before_ref_context": "Another form of appropriation that could affect valuation of participation is simple commercialization for private gain.",
+            "before_ref_section_id": "1",
+            "before_ref_heading": "4. Integration: Problem and opportunity"
+        },
+        {
+            "missing": 54,
+            "after_ref": 52,
+            "before_ref": 55,
+            "section": 1,
+            "after_ref_context": "The second, and most important potential \"defection\" from commons-based peer production, is unilateral 52  appropriation",
+            "after_ref_section_id": "1",
+            "after_ref_heading": "4. Integration: Problem and opportunity",
+            "before_ref_context": "Another form of appropriation that could affect valuation of participation is simple commercialization for private gain.",
+            "before_ref_section_id": "1",
+            "before_ref_heading": "4. Integration: Problem and opportunity"
+        }
+    ],
+    "duplicates": [],
+    "unmatched_refs": [],
+    "unmatched_defs": [
+        {
+            "footnote_id": "seq1_Fn1796003937406_0013",
+            "number": "43",
+            "section": "1",
+            "definition_preview": "The most extensive consideration of commons and the resolution of the collective action problems they pose is Ostrom, supra."
+        }
+    ],
+    "font_encoding_warnings": [],
+    "segment_boundaries": []
+}

@@ -1,0 +1,92 @@
+{
+  "version": 1,
+  "classification": "unknown",
+  "confidence": 0.0,
+  "signals": {
+    "total_pages": 22,
+    "pages_with_refs": 3,
+    "pages_with_defs": 2,
+    "pages_with_both": 2,
+    "co_location_ratio": 0.6667,
+    "def_clustering_ratio": 0.0909,
+    "reset_count": 0,
+    "reset_frequency": 0.0,
+    "notes_page_count": 0,
+    "notes_page_indices": [],
+    "trailing_page_number_offset": null,
+    "trailing_page_number_consistency": 0.0,
+    "trailing_def_page_ratio": 0.0,
+    "ref_number_max_page_spread": 1,
+    "numbers_on_multiple_pages": 0,
+    "max_ref_number": 18,
+    "citation_group_ratio": 0.0,
+    "back_citation_count": 0,
+    "back_citation_ratio": 0.0
+  },
+  "page_summary": [
+    {
+      "index": 2,
+      "refs": [
+        3
+      ],
+      "defs": [
+        1,
+        2,
+        3
+      ],
+      "trailing_number": null
+    },
+    {
+      "index": 3,
+      "refs": [
+        4
+      ],
+      "defs": [
+        4
+      ],
+      "trailing_number": null
+    },
+    {
+      "index": 19,
+      "refs": [
+        16,
+        17,
+        18
+      ],
+      "defs": [],
+      "trailing_number": null
+    }
+  ],
+  "rationale": "signals matched no specific classifier \u2014 fell through to unknown",
+  "considered": [
+    {
+      "option": "none",
+      "rejected_because": "3 page(s) carry in-text references",
+      "would_need": "zero pages with in-text footnote references"
+    },
+    {
+      "option": "page_bottom",
+      "rejected_because": "co-location 0.67 / def-co-location 1.00 / reset-freq 0.00 fit no page_bottom rule (continuous: co>0.4 & resets<0.1 & maxref>10; restart: co>0.5 & resets>0.4; messy-OCR: def-coloc>0.7 & resets>0.4 & notes 0; mid-reset: co>0.4 & def-coloc>0.7 & notes 0)",
+      "would_need": "refs and their definitions sharing the same pages (high co-location)"
+    },
+    {
+      "option": "chapter_endnotes",
+      "rejected_because": "no Notes-header page and co-location 0.67/reset-freq 0.00 miss the endnote rules",
+      "would_need": "a \"Notes\" page header, OR per-chapter resets with separated definition pages (co-location < 0.3)"
+    },
+    {
+      "option": "document_endnotes",
+      "rejected_because": "co-location 0.67 (need <0.15) and def-clustering 0.09 (need <0.1; or 1-2 def pages with zero co-location on a short doc \u2014 here 2 def page(s), 2 shared)",
+      "would_need": "definitions clustered on very few trailing pages with near-zero co-location"
+    },
+    {
+      "option": "wackSTEMbibliographyNotes",
+      "rejected_because": "ref page-spread 1 (need >=3) and 0 back-citation(s) (need >=3 at ratio <=0.3) and co-location 0.67 (need <0.2)",
+      "would_need": "the same low ref-numbers reappearing across many pages (bibliography citations)"
+    }
+  ],
+  "margin": "FALL-THROUGH: no classifier matched (co 0.67, reset-freq 0.00, notes-pages 0, def-clustering 0.09). LOW confidence \u2014 prime review candidate.",
+  "segment_boundaries": [],
+  "footnote_warnings": [],
+  "ocr_degeneration": []
+}

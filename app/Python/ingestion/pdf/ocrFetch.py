@@ -698,6 +698,34 @@ def revert_partial_renumber(response_dict):
     return touched
 
 
+def restore_persisted_renumber(response_dict):
+    """Undo a renumber an OLD converter wrote INTO the cached ocr_response.json, so the cache is
+    Mistral's own output again before anything reads it. Returns the number of pages restored.
+
+    Until the "never written back" invariant, renumber_chunk_footnotes saved its shifted
+    markdown over the cache and stamped `_footnote_renumber_version`, which makes every later
+    renumber a no-op — so those books have been converted from shifted numbers ever since. The
+    `footer` field was never shifted, and folding it only pairs on the printed numbers: a law
+    review whose notes sit in the footer printed 27–33 under markers rewritten to [^48]–[^55],
+    and 47 of its 58 notes never reached the book (information-wants-to-be-free); an anthology
+    lost 260 of 342 (world2000world). revert_partial_renumber subtracts exactly the per-page
+    offsets the cache recorded; dropping the stale markers then lets this run classify, fold
+    and renumber (in memory) exactly as it does for a cache that was never touched.
+    revert_partial_renumber's own page_bottom gate predates this: it was written for caches
+    that carried the shift, which no layout should now be handed."""
+    if not response_dict.get("_footnote_renumber_version"):
+        return 0
+    if not any(o > 0 for o in (response_dict.get("_footnote_renumber_page_offsets") or [])):
+        return 0
+    if response_dict.get("_footnote_renumber_reverted"):
+        return 0
+    touched = revert_partial_renumber(response_dict)
+    for key in ("_footnote_renumber_version", "_footnote_renumber_boundaries",
+                "_footnote_renumber_page_offsets", "_footnote_renumber_reverted"):
+        response_dict.pop(key, None)
+    return touched
+
+
 def detect_segment_boundaries(response_dict, footnote_meta):
     """Identify multi-paper boundaries from footnote-number resets, anchored to headings.
 

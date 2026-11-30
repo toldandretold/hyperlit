@@ -20,6 +20,39 @@ _BRACKETED_URL_RE = re.compile(r'<(https?://[^<>]{4,300})>')
 _WS_RE = re.compile(r'\s+')
 
 
+
+# ONE extraction per page per PDF per run. Several passes read the whole text layer — mangled-URL
+# repair, the footnote-def recovery, the page texts for marker resurrection, the PUA digit scan —
+# and each used to re-extract every page: a ~1,000-page book ran pypdf's extract_text 7,406 times
+# (845 of 1,027 profiled seconds, cb7aef7e), past the regression harness's timeout and a long
+# stall in prod's serial import worker. pypdf's plain extraction is deterministic, so the cached
+# string is exactly what a fresh call returns. Keyed by path + size + mtime so a replaced file is
+# never served stale.
+_LAYER_TEXT_CACHE = {}
+
+
+def layer_page_texts(pdf_path, reader=None):
+    """Plain extract_text() of every page of `pdf_path`, as a list (None where pypdf raised)."""
+    import os as _os
+    try:
+        st = _os.stat(pdf_path)
+        key = (_os.path.realpath(pdf_path), st.st_size, st.st_mtime_ns)
+    except (OSError, TypeError):
+        key = None
+    if key is not None and key in _LAYER_TEXT_CACHE:
+        return _LAYER_TEXT_CACHE[key]
+    reader = reader or PdfReader(pdf_path)
+    texts = []
+    for page in reader.pages:
+        try:
+            texts.append(page.extract_text())
+        except Exception:
+            texts.append(None)
+    if key is not None:
+        _LAYER_TEXT_CACHE.clear()          # one book per process; never hold two
+        _LAYER_TEXT_CACHE[key] = texts
+    return texts
+
 def _url_segments(url):
     """The path segments of a URL as the bag an HTML parser leaves of them: lower-cased, unique."""
     rest = re.sub(r'^https?://[^/]+', '', url)
@@ -41,10 +74,9 @@ def fix_mangled_urls(text, pdf_path):
         return text
 
     # Extract real URLs from pypdf (all pages)
-    reader = PdfReader(pdf_path)
     real_urls = []
-    for page in reader.pages:
-        page_text = page.extract_text() or ''
+    for page_text in layer_page_texts(pdf_path):
+        page_text = page_text or ''
         # pypdf URLs may span lines; capture generously
         for m in re.finditer(r'https?://[^\s>)\]]+', page_text):
             real_urls.append(m.group().rstrip('.,;:'))
@@ -395,8 +427,9 @@ def extract_pypdf_footnote_defs(pdf_path, running_headers=None):
 
     result = {}
     lone_by_page = {}
+    _texts = layer_page_texts(pdf_path, reader)
     for page_idx in range(len(reader.pages)):
-        text = reader.pages[page_idx].extract_text()
+        text = _texts[page_idx]
         if not text:
             continue
         if not pypdf_text_is_usable(text):
@@ -607,10 +640,8 @@ def _unglue_page_numbers(defs_by_page):
 def extract_pypdf_page_texts(pdf_path):
     """Raw per-page text from the PDF's own text layer: {page_index: text}. Companion to
     extract_pypdf_footnote_defs for consumers that need the BODY text (marker resurrection)."""
-    reader = PdfReader(pdf_path)
     out = {}
-    for i in range(len(reader.pages)):
-        text = reader.pages[i].extract_text()
+    for i, text in enumerate(layer_page_texts(pdf_path)):
         if text and pypdf_text_is_usable(text):
             out[i] = text
     return out
@@ -797,11 +828,10 @@ def derive_pua_digit_map(pdf_path):
         return None
 
     seen = set()
-    for page in reader.pages:
-        try:
-            text = page.extract_text() or ''
-        except Exception:
+    for text in layer_page_texts(pdf_path, reader):
+        if text is None:
             continue
+        text = text or ''
         for ch in text:
             if _PUA_RANGE[0] <= ord(ch) <= _PUA_RANGE[1]:
                 seen.add(ord(ch))

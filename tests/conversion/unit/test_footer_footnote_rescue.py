@@ -483,3 +483,60 @@ def test_a_bracketed_label_is_not_a_marker_witness():
     # the same shape on a real word, after a label elsewhere on the page, is still found
     hits = list(_marker_seam_witnesses('codes [IT12]. Then the rebellion12). The next part', 12))
     assert hits and hits[0][1][0].endswith('rebellion')
+
+
+# ── A cache an old converter renumbered in place (information-wants-to-be-free) ───────────────
+def test_a_renumber_persisted_into_the_cache_is_undone_before_anything_reads_it():
+    from ingestion.pdf.ocrFetch import restore_persisted_renumber
+    resp = {'_footnote_renumber_version': 1, '_footnote_renumber_boundaries': [1],
+            '_footnote_renumber_page_offsets': [0, 22],
+            'pages': [{'markdown': 'Intro.[^1]\n\n1. A note.', 'footer': ''},
+                      {'markdown': 'Body text.[^49] More.[^50]\n\n[^49]: Old def.',
+                       'footer': '27. See Merges.\n28. A derivative work.'}]}
+    assert restore_persisted_renumber(resp) == 1
+    assert resp['pages'][1]['markdown'] == 'Body text.[^27] More.[^28]\n\n[^27]: Old def.'
+    assert resp['pages'][0]['markdown'] == 'Intro.[^1]\n\n1. A note.'
+    assert not any(k.startswith('_footnote_renumber') for k in resp)   # this run renumbers afresh
+    assert restore_persisted_renumber(resp) == 0
+
+
+def test_a_cache_with_no_recorded_shift_is_left_alone():
+    from ingestion.pdf.ocrFetch import restore_persisted_renumber
+    resp = {'_footnote_renumber_version': 1, '_footnote_renumber_page_offsets': [0, 0],
+            'pages': [{'markdown': 'a[^3]'}, {'markdown': 'b[^4]'}]}
+    assert restore_persisted_renumber(resp) == 0
+    assert resp['_footnote_renumber_version'] == 1
+
+
+# ── Footer notes witnessed by their own page's markers (world2000world) ──────────────────────
+def _fw_page(body, footer):
+    return {'markdown': body, 'footer': footer}
+
+
+def test_footer_notes_fold_when_their_page_prints_the_markers():
+    from ingestion.pdf.assembly import fold_witnessed_footer_defs
+    pages = [_fw_page(f'Text about trade.{n} More text, and policy.{n + 1} End.',
+                      f'{n}. Ibid., pp. 531–32.\n{n + 1}. See Lorenz, Notes on Unequal Exchange.')
+             for n in (11, 14, 17)]
+    resp = {'pages': pages}
+    assert fold_witnessed_footer_defs(resp) == 3
+    assert '11. Ibid., pp. 531–32.' in resp['pages'][0]['markdown']
+    assert resp['pages'][0]['footer'] == ''
+
+
+def test_a_footer_reference_list_is_not_folded():
+    # The page's markers do not number the footer: a reference list or a numbered list.
+    from ingestion.pdf.assembly import fold_witnessed_footer_defs
+    pages = [_fw_page('Smith (2010) argues this, and Jones (2012) that.',
+                      '1. Smith, J. A Book. 2010.\n2. Jones, K. Another. 2012.')
+             for _ in range(4)]
+    resp = {'pages': pages}
+    assert fold_witnessed_footer_defs(resp) == 0
+    assert resp['pages'][0]['footer'].startswith('1. Smith')
+
+
+def test_one_witnessed_page_is_not_enough_to_fold_a_book():
+    from ingestion.pdf.assembly import fold_witnessed_footer_defs
+    pages = ([_fw_page('A claim.7 More.', '7. See Haider (2008).')]
+             + [_fw_page('Smith (2010) argues.', '1. Smith, J. A Book.')] * 5)
+    assert fold_witnessed_footer_defs({'pages': pages}) == 0

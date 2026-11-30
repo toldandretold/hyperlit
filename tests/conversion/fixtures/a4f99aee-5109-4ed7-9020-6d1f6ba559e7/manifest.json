@@ -1,0 +1,17 @@
+{
+    "name": "a4f99aee-5109-4ed7-9020-6d1f6ba559e7",
+    "description": "pulled prod case: a4f99aee-5109-4ed7-9020-6d1f6ba559e7",
+    "license": "is_oa=true oa_status=gold work_license=cc-by — license cc-by -> committable",
+    "book_id": "a4f99aee-5109-4ed7-9020-6d1f6ba559e7",
+    "citation_style": "numbered-bracket",
+    "footnote_strategy": "stem_bibliography",
+    "pipeline": "full",
+    "stage_pdf": true,
+    "expected": {
+        "references_count": 86,
+        "citations_linked": 107,
+        "citations_total": 107,
+        "footnotes_count": 2,
+        "audit_gaps": 0
+    }
+}

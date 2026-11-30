@@ -1,0 +1,17 @@
+{
+    "name": "a81c1909-6758-41b0-b810-c65573bf1022",
+    "description": "pulled prod case: a81c1909-6758-41b0-b810-c65573bf1022",
+    "license": "is_oa=true oa_status=hybrid work_license=cc-by — license cc-by -> committable",
+    "book_id": "a81c1909-6758-41b0-b810-c65573bf1022",
+    "citation_style": "author-year-bracket",
+    "footnote_strategy": "sequential",
+    "pipeline": "full",
+    "stage_pdf": true,
+    "expected": {
+        "references_count": 23,
+        "citations_linked": 24,
+        "citations_total": 30,
+        "footnotes_count": 4,
+        "audit_gaps": 0
+    }
+}

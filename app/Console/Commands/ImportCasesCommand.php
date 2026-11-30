@@ -73,6 +73,7 @@ class ImportCasesCommand extends Command
         $harvestCases = 0;
         $importedBooks = [];
         $lossBooks = [];
+        $linkBooks = [];
         foreach ($bundles as $tarball) {
             $manifest = $this->bundleManifest($tarball);
             $book = !empty($manifest['book']) ? (string) $manifest['book'] : null;
@@ -112,8 +113,13 @@ class ImportCasesCommand extends Command
                 // A harvested PDF was still CONVERTED by app/Python: "harvest" names how the book
                 // arrived, not where a conversion fault lives, and skipping its fixture left the
                 // 2026-11-30 archive cases (48 PDFs, most harvested) with nothing to test against.
-                if ($this->captureFixture($book) && ($loss = $this->checkProdLoss($book, $tarball)) !== null) {
-                    $lossBooks[$book] = $loss;
+                if ($this->captureFixture($book)) {
+                    [$code, $headline] = $this->checkProdLoss($book, $tarball);
+                    if ($code === 1) {
+                        $lossBooks[$book] = $headline;
+                    } elseif ($code === 3) {
+                        $linkBooks[$book] = $headline;
+                    }
                 }
             }
 
@@ -133,6 +139,17 @@ class ImportCasesCommand extends Command
             foreach ($lossBooks as $lossBook => $summary) {
                 $this->line("  {$lossBook}: {$summary}");
             }
+        }
+        if ($linkBooks !== []) {
+            // Links that open a different note than prod's: either side can be the wrong one
+            // (on the 2026-11-30 batch it was prod every time), so a person reads a couple.
+            $this->newLine();
+            $this->warn(count($linkBooks) . " book(s) whose links disagree with prod's (nothing lost — check which side is right):");
+            foreach ($linkBooks as $linkBook => $summary) {
+                $this->line("  {$linkBook}: {$summary}");
+            }
+        }
+        if ($lossBooks !== [] || $linkBooks !== []) {
             $this->line('  detail: python3 tests/conversion/prod_loss_check.py --bundle tests/conversion/cases/ingested/<bundle> --fixture <book>');
         }
         if ($ok > $harvestCases) {
@@ -512,9 +529,12 @@ class ImportCasesCommand extends Command
 
     /**
      * Compare a fresh local conversion with the copy prod served (the bundle's own
-     * main-text.md). Prints the report; returns its headline when something prod had is gone.
+     * main-text.md). Prints the report; returns [exit code, headline] — 1 = notes/text prod had
+     * are gone, 3 = only links disagree, 0/2 = clean / could not check.
+     *
+     * @return array{0:int,1:string}
      */
-    private function checkProdLoss(string $book, string $tarball): ?string
+    private function checkProdLoss(string $book, string $tarball): array
     {
         $proc = new Process([
             'python3', base_path('tests/conversion/prod_loss_check.py'),
@@ -527,7 +547,7 @@ class ImportCasesCommand extends Command
             $proc->getExitCode() === 1 ? $this->warn('  ' . $line) : $this->line('  ' . $line);
         }
 
-        return $proc->getExitCode() === 1 ? strtok($out, "\n") : null;
+        return [(int) $proc->getExitCode(), (string) strtok($out, "\n")];
     }
 
     private function captureFixture(string $book): bool
