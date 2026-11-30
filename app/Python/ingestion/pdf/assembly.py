@@ -2,6 +2,7 @@
 import sys
 import os
 import json
+import bisect
 import difflib
 import html as _html
 import re
@@ -19,6 +20,7 @@ from ingestion.pdf.pdf_shared import (  # noqa: F401
     is_label_line, is_page_chrome, tail_is_mid_sentence,
 )
 from ingestion.pdf.recovery import (  # noqa: F401
+    _marker_seams,
     fix_mangled_urls, extract_pypdf_footnote_defs, recover_missing_defs,
     SplitBornNote,
     extract_pypdf_page_texts, resurrect_dropped_markers_from_pypdf,
@@ -2432,6 +2434,98 @@ def _notes_transition_cut(sd, prev_max):
     return (gap >= 3 and continues_prev), cut
 
 
+# A gap wider than this between two surviving markers is not a run of dropped markers but a
+# misordered or misread one; nothing is planted across it.
+_GAP_FILL_MAX_SPAN = 12
+_BODY_MARKER_RE = re.compile(r'\[\^(\d+)\](?!:)')
+_DEF_LINE_RE = re.compile(r'^\[\^(\d+)\]:', re.MULTILINE)
+
+
+def fill_chapter_marker_gaps_from_layer(combined, page_texts, page_offsets, chapter_offsets,
+                                        body_pages):
+    """Re-plant chapter_endnotes markers the OCR dropped, using the PDF text layer as witness.
+
+    The page_bottom resurrection (`resurrect_dropped_markers_from_pypdf`) is licensed by the PAGE:
+    it plants N only where the page's own note block prints note N. A chapter_endnotes body page
+    carries no notes, so that licence does not exist here — and widening the seam shape without one
+    was tried twice and reverted, because each extra marker consumed a number and shifted every
+    later link. This pass is licensed by the SEQUENCE instead: N is planted only
+
+      - strictly between two surviving markers a < N < b of the SAME chapter, adjacent in reading
+        order, and searched for only in the text between them (so a planted marker cannot move any
+        other's number — the gap it fills is already there);
+      - when the notes hold [^N] and nothing links to it yet;
+      - when the text layer of one of that chapter's body pages shows chapter-local N in a
+        superscript seam (`_marker_seams`), and that seam's words occur EXACTLY ONCE in the window.
+
+    Several numbers missing from one gap go in ascending order, each searched for after the last one
+    planted. Measured on book_1795960789201 (Clark, Academic Charisma), whose OCR dropped ~100 of
+    845 markers while the layer kept them ("…the lecture catalogue.6" between surviving ⁵ and ⁹).
+
+    `page_offsets[i]` is page i's chapter offset; `chapter_offsets` the ascending offset each body
+    chapter received (global N belongs to chapter k when offsets[k] < N <= offsets[k+1]);
+    `body_pages` the page indices that are body (not notes) pages. Returns (combined, planted)."""
+    if not page_texts or not chapter_offsets:
+        return combined, 0
+    bounds = sorted(set(chapter_offsets))
+
+    def chapter_of(n):
+        k = bisect.bisect_left(bounds, n) - 1
+        return max(k, 0)
+
+    # seams per chapter: {(chapter, local n): [(word, follow), …]}
+    seams = {}
+    for i in body_pages:
+        text = page_texts.get(i)
+        if not text or i >= len(page_offsets):
+            continue
+        k = bounds.index(page_offsets[i]) if page_offsets[i] in bounds else None
+        if k is None:
+            continue
+        for word, num, _at, follow in _marker_seams(text):
+            seams.setdefault((k, num), []).append((word, follow))
+
+    def_nums = {int(n) for n in _DEF_LINE_RE.findall(combined)}
+    def_line_spans = [(m.start(), combined.find('\n', m.start())) for m in _DEF_LINE_RE.finditer(combined)]
+    first_def = def_line_spans[0][0] if def_line_spans else len(combined)
+    markers = [(m.start(), m.end(), int(m.group(1))) for m in _BODY_MARKER_RE.finditer(combined, 0, first_def)]
+    linked = {n for _s, _e, n in markers}
+    edits = []
+    for (_s1, a_end, a), (b_start, _e2, b) in zip(markers, markers[1:]):
+        if not (a < b <= a + _GAP_FILL_MAX_SPAN) or b - a < 2:
+            continue
+        k = chapter_of(a)
+        if chapter_of(b) != k:
+            continue
+        lo = a_end
+        for n in range(a + 1, b):
+            if n not in def_nums or n in linked:
+                continue
+            cands = seams.get((k, n - bounds[k]), [])
+            hits = set()
+            for word, follow in cands:
+                pattern = re.escape(word) + r"[.,;:!?)*_\s'\"‘’“”]{1,8}" + re.escape(follow)
+                for h in re.finditer(pattern, combined[lo:b_start]):
+                    at = lo + h.end() - len(follow)
+                    while at > lo + h.start() and combined[at - 1].isspace():
+                        at -= 1
+                    line_start = combined.rfind('\n', 0, at) + 1
+                    if combined[line_start:line_start + 1] == '#':
+                        continue
+                    hits.add(at)
+            if len(hits) != 1:
+                continue                 # unseen, reworded or ambiguous — never guess
+            at = hits.pop()
+            edits.append((at, n))
+            linked.add(n)
+            lo = at
+    for at, n in sorted(edits, reverse=True):
+        combined = combined[:at] + f'[^{n}]' + combined[at:]
+    if edits:
+        print(f"  chapter marker gap-fill: re-planted {len(edits)} dropped marker(s) from the text layer")
+    return combined, len(edits)
+
+
 class ChapterEndnotesAssembler(FootnoteAssembler):
     """chapter_endnotes: per-chapter footnote numbering restarts → setup precomputes per-page chapter
     offsets (incl. notes-section transition pages) for global uniqueness; per-page converts refs and
@@ -2446,6 +2540,7 @@ class ChapterEndnotesAssembler(FootnoteAssembler):
         pages = ctx.pages
         self._page_note_run = [0, -1]       # [last page-bottom note number, its page idx]
         self._pending_page_notes = []       # page-bottom notes lifted out of the body, awaiting a heading
+        self._gap_fill = None               # (body chapter offsets, body page range) for post_combine
         # Notes pages, from footnote_meta: def-heavy, ref-free pages that cluster — and, when the
         # cluster sits mid-book, that the surrounding markers actually claim (a numbered LIST is
         # def-heavy too). See qualify_def_heavy_pages.
@@ -2550,6 +2645,8 @@ class ChapterEndnotesAssembler(FootnoteAssembler):
                         end = body_chapter_starts[k + 1] if k + 1 < len(body_chapter_starts) else len(pages)
                         for j in range(start, end):
                             chapter_fn_offsets[j] = widened[k]
+            self._gap_fill = (list(body_chapter_offsets),
+                              range(0, notes_entries[0]['index'] if notes_entries else len(pages)))
             notes_ch_idx = 0
 
             notes_offset = 0    # offset applied to the CURRENT notes chapter
@@ -2656,6 +2753,11 @@ class ChapterEndnotesAssembler(FootnoteAssembler):
         # Fix def formatting and rejoin page breaks.
         combined = re.sub(r'^(\[\^\d+\])\s+(?=[A-Za-z\d"\'(*“‘„«»])', r'\1: ', combined, flags=re.MULTILINE)
         combined = rejoin_page_breaks(combined)
+        if self._gap_fill and ctx.chapter_fn_offsets:
+            offsets, body_pages = self._gap_fill
+            combined, _n = fill_chapter_marker_gaps_from_layer(
+                combined, getattr(ctx, 'layer_page_texts', None) or {}, ctx.chapter_fn_offsets,
+                offsets, body_pages)
         return combined
 
 

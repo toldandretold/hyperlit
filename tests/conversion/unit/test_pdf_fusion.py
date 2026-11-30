@@ -138,3 +138,60 @@ def test_a_short_chapter_tail_that_continues_the_previous_page_is_a_transition()
     ]
     _, transitions = _offsets_from(summary, 20)
     assert transitions.get(11) == (28, 0, 31)
+
+
+# ── Chapter marker gap-fill from the text layer ───────────────────────────────────────────────────
+
+def _gapfill(combined, page_texts, page_offsets=(0, 0, 10, 10), chapter_offsets=(0, 10),
+             body_pages=range(0, 4)):
+    from ingestion.pdf.assembly import fill_chapter_marker_gaps_from_layer
+    return fill_chapter_marker_gaps_from_layer(combined, page_texts, list(page_offsets),
+                                               list(chapter_offsets), body_pages)
+
+
+_NOTES = "\n\n# Notes\n\n" + "\n\n".join(f"[^{n}]: Note {n}." for n in range(1, 21))
+
+
+def test_a_dropped_marker_between_two_survivors_is_replanted():
+    """Clark p.41: the OCR kept ⁵ and ⁹; the layer prints "…the lecture catalogue.6 The next…"."""
+    body = ("Embodied.[^5] Then the lecture catalogue. The next thing came. "
+            "Power acquired. Above all, chairs.[^9] End.")
+    layer = {0: "the lecture catalogue.6 The next thing came. Power acquired.7 Above all"}
+    out, n = _gapfill(body + _NOTES, layer)
+    assert n == 2
+    assert "lecture catalogue.[^6] The next" in out and "acquired.[^7] Above" in out
+
+
+def test_nothing_is_planted_outside_a_gap_or_across_chapters():
+    # 6 is missing but no surviving marker follows it in chapter 1 → no gap to fill
+    body = "Embodied.[^5] Then the lecture catalogue. The next thing came."
+    out, n = _gapfill(body + _NOTES, {0: "the lecture catalogue.6 The next"})
+    assert n == 0
+    # chapter 1's [^9] and chapter 2's [^12] (local 2) do not bound a gap for 10 or 11
+    body = "Chairs.[^9] Then the lecture catalogue. The next thing.[^12]"
+    out, n = _gapfill(body + _NOTES, {2: "the lecture catalogue.1 The next"})
+    assert n == 0
+
+
+def test_an_ambiguous_seam_is_skipped():
+    body = ("Embodied.[^5] The catalogue. The rest. And the catalogue. The end. "
+            "Chairs.[^7] Done.")
+    out, n = _gapfill(body + _NOTES, {0: "the catalogue.6 The rest"})
+    assert n == 0 and out == body + _NOTES
+
+
+def test_a_number_already_linked_or_without_a_note_is_not_planted():
+    body = "Embodied.[^5] The catalogue. The rest.[^6] More. Chairs.[^9]"
+    out, n = _gapfill(body + _NOTES, {0: "The catalogue.6 The rest"})
+    assert n == 0
+    notes_without_7 = _NOTES.replace("[^7]: Note 7.", "")
+    body = "Embodied.[^6] The catalogue. The rest. Chairs.[^9]"
+    out, n = _gapfill(body + notes_without_7, {0: "The catalogue.7 The rest"})
+    assert n == 0
+
+
+def test_the_chapter_offset_is_applied_to_the_layers_local_number():
+    """Chapter 2 starts at offset 10: the layer's printed 3 is global 13."""
+    body = "Opening.[^12] The archive. Thus it went. Closing.[^14]"
+    out, n = _gapfill(body + _NOTES, {2: "The archive.3 Thus it went"})
+    assert n == 1 and "archive.[^13] Thus" in out
