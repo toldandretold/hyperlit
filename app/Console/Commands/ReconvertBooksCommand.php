@@ -12,9 +12,9 @@ use Illuminate\Support\Facades\DB;
  * cached sources — the consoles' reconvert-all, for books that are not one journal or shelf.
  *
  * Someone else's book is never touched by accident: the default is a DRY RUN that prints each
- * book's owner, visibility and title, and `--apply` only queues books whose owner is named with
- * `--owner` (`--owner=system` means the harvested/system-minted rows). Every other book is listed
- * as skipped. Same cost guard as reconvert-all: a PDF with no OCR cache is refused, never re-OCR'd.
+ * book's owner, visibility and title. `--apply` shows the same owner count and asks before queueing
+ * anything (`--force` skips the question, for scripts). `--owner` optionally narrows it to named
+ * owners (`--owner=system` = harvested/system-minted rows); every other book is listed as skipped. Same cost guard as reconvert-all: a PDF with no OCR cache is refused, never re-OCR'd.
  */
 class ReconvertBooksCommand extends Command
 {
@@ -22,7 +22,8 @@ class ReconvertBooksCommand extends Command
         {books?* : Book ids}
         {--file= : A file with one book id per line}
         {--owner=* : Only queue books owned by these usernames ("system" = harvested rows)}
-        {--apply : Actually queue them (default is a dry run that only lists)}';
+        {--apply : Actually queue them, after showing the owners and asking (default is a dry run)}
+        {--force : With --apply, skip the confirmation}';
 
     protected $description = 'Reconvert a list of books from their cached sources (dry run unless --apply; only owners named with --owner)';
 
@@ -49,16 +50,29 @@ class ReconvertBooksCommand extends Command
             $this->option('owner') ?: []
         );
         $apply = (bool) $this->option('apply');
-        if ($apply && ! $owners) {
-            $this->error('--apply needs at least one --owner (e.g. --owner=system --owner=yourname), so nobody else\'s book is reconverted by accident.');
-
-            return self::FAILURE;
-        }
 
         $rows = DB::connection('pgsql_admin')->table('library')
             ->whereIn('book', $ids)
             ->get(['book', 'creator', 'creator_token', 'visibility', 'title'])
             ->keyBy('book');
+
+        if ($apply && ! $this->option('force')) {
+            $tally = [];
+            foreach ($rows as $row) {
+                if ($owners && ! in_array($row->creator, $owners, true)) {
+                    continue;
+                }
+                $o = $row->creator === AutoVersionResolver::CREATOR ? 'system' : ($row->creator ?: '(anonymous upload)');
+                $tally[$o] = ($tally[$o] ?? 0) + 1;
+            }
+            arsort($tally);
+            $this->info('About to reconvert books owned by: ' . implode(', ', array_map(fn ($o, $n) => "{$o} ({$n})", array_keys($tally), $tally)));
+            if (! $this->confirm('Reconvert them?', false)) {
+                $this->warn('Nothing queued.');
+
+                return self::FAILURE;
+            }
+        }
 
         $counts = ['queued' => 0, 'would_queue' => 0, 'skipped' => 0];
         $byOwner = [];

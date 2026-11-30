@@ -46,10 +46,20 @@ test('the default is a dry run that names every owner and queues nothing', funct
     Queue::assertNothingPushed();
 });
 
-test('--apply refuses to run without an --owner', function () {
-    $this->artisan('book:reconvert', ['books' => ['book_rbctest_mine'], '--apply' => true])->assertFailed();
+test('--apply names the owners and queues nothing unless you say yes', function () {
+    $this->artisan('book:reconvert', ['books' => ['book_rbctest_mine', 'book_rbctest_theirs'], '--apply' => true])
+        ->expectsOutputToContain('rbcstranger (1)')
+        ->expectsConfirmation('Reconvert them?', 'no')
+        ->assertFailed();
 
     Queue::assertNothingPushed();
+
+    $this->artisan('book:reconvert', ['books' => ['book_rbctest_mine', 'book_rbctest_theirs'], '--apply' => true])
+        ->expectsConfirmation('Reconvert them?', 'yes')
+        ->expectsOutputToContain('2 queued')
+        ->assertSuccessful();
+
+    Queue::assertPushed(ProcessDocumentImportJob::class, 2);
 });
 
 test('--apply queues only the named owners, and never someone else\'s book', function () {
@@ -57,6 +67,7 @@ test('--apply queues only the named owners, and never someone else\'s book', fun
         'books' => ['book_rbctest_sys', 'book_rbctest_mine', 'book_rbctest_theirs'],
         '--owner' => ['system', 'rbcowner'],
         '--apply' => true,
+        '--force' => true,
     ])
         ->expectsOutputToContain('2 queued, 1 skipped')
         ->assertSuccessful();
