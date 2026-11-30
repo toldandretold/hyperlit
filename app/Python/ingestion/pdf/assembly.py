@@ -1177,6 +1177,32 @@ def _adopt_gap_filling_note_lines(combined):
     return _order_trailing_def_block(body), [n for n, _t in adopted]
 
 
+_LAYER_DEFS_CACHE = {}
+
+
+def _layer_printed_number(def_text, page_idx, pdf_path):
+    """The number the PDF prints in front of this note on page `page_idx`, read from the text
+    layer's own note block by the note's words — one clear match, else None."""
+    if not def_text or pdf_path is None:
+        return None
+    try:
+        if _LAYER_DEFS_CACHE.get('path') != pdf_path:
+            _LAYER_DEFS_CACHE.clear()
+            _LAYER_DEFS_CACHE.update(path=pdf_path, defs=extract_pypdf_footnote_defs(pdf_path))
+        page_defs = _LAYER_DEFS_CACHE['defs'].get(page_idx) or []
+    except Exception:
+        return None
+    mine = re.sub(r'[^a-z0-9]+', '', def_text.lower())[:40]
+    if len(mine) < 15:
+        return None
+    hits = {n for n, t in page_defs
+            if re.sub(r'[^a-z0-9]+', '', (t or '').lower()).startswith(mine[:25])}
+    return next(iter(hits)) if len(hits) == 1 else None
+
+
+_NUMBER_TAIL_SITE_RE = re.compile(r'\d:$|[A-Za-z/]\(\d{1,4}\)$')
+
+
 def _marker_seam_witnesses(ptext, num):
     """Every way footnote marker `num` can render in a pypdf text layer, tightest shape first.
 
@@ -1250,9 +1276,15 @@ def _marker_seam_witnesses(ptext, num):
         # planting a marker that opened the issue's note 12 (5195dc2b, an issue whose interview
         # codes run [IT05]…[GR21]). A word opened by "[" and closed by "]" is skipped, and the
         # next match of the same shape gets its turn.
+        # Nor is the tail of a clock time ("Date: Wed, 23 Jul 2008 22:01:44 GMT" read as "01:" +
+        # marker 44 — architecture-ofcomputer-hardware) or of a document code with a bracketed
+        # number fused to it ("working paper OCDE/GD(92)58, Paris" read as "(92)" + marker 58 —
+        # fabrizio2023the). Both planted a marker that opened an unrelated note.
         m = next((mm for mm in re.finditer(pattern, ptext)
                   if not (ptext[mm.start() - 1:mm.start()] == '['
-                          and ']' in ptext[mm.end(1):mm.end(1) + len(str(num)) + 2])), None)
+                          and ']' in ptext[mm.end(1):mm.end(1) + len(str(num)) + 2])
+                  and not _NUMBER_TAIL_SITE_RE.search(ptext[max(0, mm.end(1) - 12):mm.end(1)])),
+                 None)
         if not m:
             continue
         if groups == 3:
@@ -1349,7 +1381,9 @@ def _rescue_refless_footer_footnotes(combined, response_dict, pdf_path,
     # first hit is very often the wrong page) into a single-page one.
     page_norm = {idx: re.sub(r'[^a-z0-9]+', ' ', (t or '').lower())
                  for idx, t in page_texts.items()}
+    orphan_text = {}
     for num, def_text in orphan_defs:
+        orphan_text.setdefault(num, def_text)
         head = _norm_head(def_text)
         home = None
         if head:
@@ -1433,6 +1467,15 @@ def _rescue_refless_footer_footnotes(combined, response_dict, pdf_path,
             _printed = {p for p, g in (_maps.get(page_idx) or {}).items() if g == num}
             if not _printed:
                 _printed = {p for m in _maps.values() for p, g in m.items() if g == num}
+            if not _printed and page_idx is not None:
+                # Its marker was lost, so it never entered any page map — but the note itself is
+                # printed on its home page, under the number the marker carries. Read it there
+                # by the note's own words (fa22c593 note 33 is printed 6: hunted as "33", the
+                # layer offered "4817. Scholz" and the real "111).6 Editorial" was never tried).
+                _home_printed = _layer_printed_number(
+                    orphan_text.get(num), page_idx, pdf_path)
+                if _home_printed is not None:
+                    _printed = {_home_printed}
             if len(_printed) > 1:
                 continue                # printed under several numbers: no single seam to hunt
             if _printed:

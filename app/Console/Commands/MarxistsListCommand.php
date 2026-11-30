@@ -13,7 +13,7 @@ use Illuminate\Console\Command;
  */
 class MarxistsListCommand extends Command
 {
-    protected $signature = 'marxists:list {author? : marx | lenin | trotsky | luxemburg | clr-james}
+    protected $signature = 'marxists:list {author? : run with no author to see the list (marx, lenin, trotsky, …)}
                             {--dry-run : Report what the listing holds without recording it}';
 
     protected $description = 'List an author\'s works on marxists.org into the import ledger (imports nothing).';

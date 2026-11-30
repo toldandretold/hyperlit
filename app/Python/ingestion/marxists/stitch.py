@@ -452,7 +452,7 @@ MONTH_SEG = re.compile(r'^(jan|feb|mar|apr|may|jun|jul|aug|sep|sept|oct|nov|dec|
 INDEX_FILE = re.compile(r'^index\.html?$', re.I)
 # Path parts that are about the author or the archive, not a text by them.
 NOT_A_TEXT = re.compile(r'^(bio|biograph\w*|quotes?|img|images|photo\w*|pics|todo|note|guide|chronolog\w*|'
-                        r'by-title|by-date|sw|cw|subject|date|ebooks?|audio\w*|video\w*)$', re.I)
+                        r'by-title|by-date|sw|cw|subject|date|ebooks?|pdfs?|audio\w*|video\w*)$', re.I)
 MAX_LISTING_FETCHES = 150
 
 

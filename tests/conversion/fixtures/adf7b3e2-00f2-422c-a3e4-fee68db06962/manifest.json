@@ -12,6 +12,8 @@
         "citations_linked": 32,
         "citations_total": 42,
         "footnotes_count": 4,
-        "audit_gaps": 0
+        "audit_gaps": 0,
+        "max_unmatched_defs": 3,
+        "max_unmatched_defs_note": "declared 2026-11-30 after triage (wrong links: 0): 4 note text not in the PDF text layer. Lower this when a fix links more."
     }
 }

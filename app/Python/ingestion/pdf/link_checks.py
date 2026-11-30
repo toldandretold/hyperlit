@@ -42,6 +42,8 @@ _SITE_PREFIX_MIN = 18
 # The superscript as the layer renders it straight after those words: glued on, with at most
 # the sentence's own punctuation between…
 _GLUED_NUMBER_RE = re.compile(r'^([.,;:!?)\]"\'”’»]{0,3})(\d{1,3})(?![\d.,]?\d)')
+# …or with its digits set apart: "1 4" for 14.
+_SPLIT_DIGITS_RE = re.compile(r'^([.,;:!?)\]"\'”’»]{0,3})(\d(?: \d){1,2})(?![\d])')
 # …or standing alone at the end of its line.
 _LINE_END_NUMBER_RE = re.compile(r'^[.,;:!?)\]"\'”’»]{0,3} ?\n? ?(\d{1,3}) *\n')
 
@@ -134,7 +136,7 @@ def _marker_sites(markdown):
     return out
 
 
-def _witness_marker(prefix, streams):
+def _witness_marker(prefix, streams, expect=None):
     """Where the layer has the words before a marker, and the number it prints after them.
     (page, printed or None) — or None when those words are not there exactly once.
 
@@ -163,6 +165,15 @@ def _witness_marker(prefix, streams):
             return page_idx, None                    # the layer's text differs here: no reading
         end += 1
     tail = raw[end:end + 12]
+    # A layer that sets each digit of a superscript as its own glyph run prints marker 14 as
+    # "1 4" ('…the monetary system."1 4 Mr. Witteveen' — theinternationalmonetaryfund). Reading
+    # the "1" reported a wrong link that was not there; the digits are joined when, together,
+    # they ARE the marker's number (or, renumbered, its note's printed number) — never to make
+    # any other reading.
+    if expect:
+        split = _SPLIT_DIGITS_RE.match(tail)
+        if split and int(split.group(2).replace(' ', '')) in expect:
+            return page_idx, int(split.group(2).replace(' ', ''))
     m = _GLUED_NUMBER_RE.match(tail) or _LINE_END_NUMBER_RE.match(tail)
     return page_idx, (int(m.group(m.lastindex)) if m else None)
 
@@ -260,7 +271,8 @@ def _witnessed_pairs(sites, defs, page_texts, layer_defs):
         if number not in defs or number in repeated:
             continue
         note = _witness_note(defs[number], layer_defs)
-        marker = _witness_marker(prefix, streams)
+        marker = _witness_marker(prefix, streams,
+                                 {number} | ({note[1]} if note is not None else set()))
         if note is not None and marker is not None:
             out.append((number, context, marker, note, start, end))
     return out
@@ -304,6 +316,14 @@ def misread_marker_corrections(markdown, page_texts, layer_defs):
             continue
         meant = [n for (page, p), nums in printed_as.items()
                  if p == printed and page - marker[0] in (0, 1) for n in nums]
+        if not meant:
+            # Notes collected at the END (document endnotes) are never on the marker's page.
+            # There, the one note in the whole document the layer prints as N stands in — still
+            # only onto an orphan: unctad2019digital's "public distribution (Okediji, 2018)? 191"
+            # was OCR'd as 101 and opened a Ugandan tax story while note 191 sat unlinked.
+            anywhere = [n for (_page, p), nums in printed_as.items() if p == printed for n in nums]
+            if len(anywhere) == 1:
+                meant = anywhere
         if len(meant) == 1 and meant[0] not in linked and meant[0] not in claimed:
             out.append((start, end, number, meant[0]))
             claimed.add(meant[0])

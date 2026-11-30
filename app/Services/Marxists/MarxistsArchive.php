@@ -65,6 +65,68 @@ class MarxistsArchive
             'listing' => 'https://www.marxists.org/archive/james-clr/index.htm',
             'default_credit' => 'C.L.R. James',
         ],
+        // Added 2026-11-30. None has a Selected Works page (M. N. Roy's is three PDFs); each
+        // index page IS the author's listing, and the largest (Connolly) is about 315 works.
+        'lafargue' => [
+            'label' => 'Paul Lafargue',
+            'listing' => 'https://www.marxists.org/archive/lafargue/index.htm',
+            'default_credit' => 'Paul Lafargue',
+        ],
+        'kautsky' => [
+            'label' => 'Karl Kautsky',
+            'listing' => 'https://www.marxists.org/archive/kautsky/index.htm',
+            'default_credit' => 'Karl Kautsky',
+        ],
+        'deleon' => [
+            'label' => 'Daniel De Leon',
+            'listing' => 'https://www.marxists.org/archive/deleon/index.htm',
+            'default_credit' => 'Daniel De Leon',
+        ],
+        'zetkin' => [
+            'label' => 'Clara Zetkin',
+            'listing' => 'https://www.marxists.org/archive/zetkin/index.htm',
+            'default_credit' => 'Clara Zetkin',
+        ],
+        'plekhanov' => [
+            'label' => 'G. V. Plekhanov',
+            'listing' => 'https://www.marxists.org/archive/plekhanov/index.htm',
+            'default_credit' => 'Georgi Plekhanov',
+        ],
+        'connolly' => [
+            'label' => 'James Connolly',
+            'listing' => 'https://www.marxists.org/archive/connolly/index.htm',
+            'default_credit' => 'James Connolly',
+        ],
+        'kollontai' => [
+            'label' => 'Alexandra Kollontai',
+            'listing' => 'https://www.marxists.org/archive/kollonta/index.htm',
+            'default_credit' => 'Alexandra Kollontai',
+        ],
+        'roy' => [
+            'label' => 'M. N. Roy',
+            'listing' => 'https://www.marxists.org/archive/roy/index.htm',
+            'default_credit' => 'M. N. Roy',
+        ],
+        'padmore' => [
+            'label' => 'George Padmore',
+            'listing' => 'https://www.marxists.org/archive/padmore/index.htm',
+            'default_credit' => 'George Padmore',
+        ],
+        'draper' => [
+            'label' => 'Hal Draper',
+            'listing' => 'https://www.marxists.org/archive/draper/index.htm',
+            'default_credit' => 'Hal Draper',
+        ],
+        'lukacs' => [
+            'label' => 'Georg Lukács',
+            'listing' => 'https://www.marxists.org/archive/lukacs/index.htm',
+            'default_credit' => 'Georg Lukács',
+        ],
+        'gramsci' => [
+            'label' => 'Antonio Gramsci',
+            'listing' => 'https://www.marxists.org/archive/gramsci/index.htm',
+            'default_credit' => 'Antonio Gramsci',
+        ],
     ];
 
     private static function db()

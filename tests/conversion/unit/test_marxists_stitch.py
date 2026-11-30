@@ -417,6 +417,7 @@ def test_a_listing_becomes_one_address_per_work():
         ('img/index.htm', 'Images'),
         ('works/cw/volume22.htm', 'Collected Works 22'),                  # another listing of the same works
         ('by-title.htm', 'By title'),
+        ('works/pdf/index.htm', 'PDF'),                                   # De Leon: a folder of PDFs
         ('works/1893/oct/05.htm#top', 'To his mother (again)'),           # the same work twice
         ('/archive/other/works/1900/x/index.htm', 'Someone else'),        # another author's folder
         ('/glossary/people/t/e.htm', 'Glossary'),
@@ -433,7 +434,7 @@ def test_a_listing_becomes_one_address_per_work():
         ('works/1909/misc/x01.htm', 'folder_member', 'A short note'),
         ('works/1909/misc/x02.htm', 'folder_member', 'Another short note'),
     ]
-    assert result['skipped']['not_a_text'] == 5
+    assert result['skipped']['not_a_text'] == 6
     assert result['root'] == '/archive/tester/'
     assert result['followed'] == []
 

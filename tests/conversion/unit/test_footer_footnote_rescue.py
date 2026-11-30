@@ -577,3 +577,31 @@ def test_a_real_ref_restart_still_renumbers():
                       {'markdown': 'Second paper.[^1] Then.[^2]'}]}
     renumber_chunk_footnotes(resp)
     assert '[^7]' in resp['pages'][1]['markdown'] and '[^8]' in resp['pages'][1]['markdown']
+
+
+# ── A clock time or a document code is not a marker site ─────────────────────────────────────
+def test_clock_time_and_document_code_tails_are_not_marker_witnesses():
+    from ingestion.pdf.assembly import _marker_seam_witnesses
+    assert not list(_marker_seam_witnesses('Date: Wed, 23 Jul 2008 22:01:44 GMT User-Agent', 44))
+    assert not list(_marker_seam_witnesses('working paper OCDE/GD(92)58, Paris: OECD.', 58))
+    # the real shapes still witness
+    assert list(_marker_seam_witnesses('elsewhere as the Fifth Estate (Allegri 2013).6 The Italian', 6))
+
+
+# ── A lone-line seam must name one place (unctad2019digital) ───────────────────────────────────
+def test_a_lone_line_seam_whose_words_repeat_in_the_layer_corrects_nothing():
+    from ingestion.pdf.recovery import reconcile_markers_with_lone_line_seams
+    import ingestion.pdf.recovery as R
+    pages = {i: f'Body text page {i} about trade in\nthe United States\n{19}\nand more words here.'
+             for i in range(R.MIN_LONE_LINE_SEAMS + 2)}
+    md = ('The first company to launch an IPO in the United States.[^119] Then.\n\n'
+          '[^19]: Prosthetic limbs.\n\n[^119]: Jumia shares open on the NYSE.')
+    out, corrected, _removed, _planted = reconcile_markers_with_lone_line_seams(md, pages)
+    assert '[^119] Then' in out and not corrected
+
+
+# ── An endnote-collected document: the one note printed N anywhere (unctad2019digital) ─────────
+def test_split_superscript_digits_read_as_one_number():
+    from ingestion.pdf.link_checks import _SPLIT_DIGITS_RE
+    m = _SPLIT_DIGITS_RE.match('"1 4 Mr. Witteveen')
+    assert m and m.group(2).replace(' ', '') == '14'

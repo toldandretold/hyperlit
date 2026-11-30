@@ -332,6 +332,15 @@ def reconcile_markers_with_lone_line_seams(markdown, page_texts):
         before = re.sub(r'\[\^\d+\]', '', markdown[max(0, m.start() - 120):m.start()])
         tail = re.sub(r'[^a-z0-9]+', '', before.lower())[-LONE_SEAM_TAIL:]
         markers.append([m.start(), m.end(), int(m.group(1)), tail])
+    # The words a seam hangs on must name ONE place in the document: "…the United States⏎19⏎"
+    # on page 74 has a tail ("unitedstates") the layer repeats on dozens of pages, and matched
+    # against the markdown it found the only MARKER ending that way — page 130's "(IPO) in the
+    # United States.[^119]" — and renumbered it 19, opening another chapter's note
+    # (unctad2019digital, three such). A tail the layer prints over and over witnesses nothing.
+    # Twice is allowed: a note often repeats the phrase its marker hangs on ("ad machinam
+    # fallacy⁵" and the note on it — bcdbde15, whose correction this must keep).
+    layer_folded = re.sub(r'[^a-z0-9]+', '', ' '.join(t or '' for t in page_texts.values()).lower())
+    seams = [sm for sm in seams if layer_folded.count(sm[2]) <= 2]
     witnessed, retarget = set(), {}
     for _page, num, tail in seams:
         hits = [k for k, mk in enumerate(markers) if mk[3] and mk[3].endswith(tail[-min(len(tail), len(mk[3])):])
