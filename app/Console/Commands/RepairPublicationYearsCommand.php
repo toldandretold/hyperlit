@@ -116,6 +116,10 @@ class RepairPublicationYearsCommand extends Command
                 default                => null,
             };
 
+            if ($result['status'] === 'identity_unconfirmed') {
+                $this->line(sprintf('  unconfirmed  %s  year %s  %s', $work->doi ?: '(no doi)', $this->show($work->year), mb_substr((string) $work->title, 0, 60)));
+            }
+
             if ($result['status'] === 'corrected' || $result['status'] === 'flagged') {
                 $this->renderVerdict($work, $result, $dry);
                 $result['applied'] !== [] ? $changed++ : $agreed++;
