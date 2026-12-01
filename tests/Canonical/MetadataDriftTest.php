@@ -455,6 +455,16 @@ test('a DOI match settles identity outright, in either direction of prefix', fun
     expect($page->identityMatches($html, '10.31269/triplec.v1i1.3', 'x', $sim)['ok'])->toBeFalse();
 });
 
+test('a work deposited under two DOIs is identified by either (OpenAlex kept the old-style one)', function () {
+    $page = app(PublisherPageMetadata::class);
+    $sim = fn (string $a, string $b): float => 0.0;
+    $html = '<meta name="citation_doi" content="10.31269/triplec.v4i2.43">';
+
+    expect($page->identityMatches($html, ['10.31269/vol4iss2pp254-264', '10.31269/triplec.v4i2.43'], 'x', $sim))
+        ->toBe(['ok' => true, 'basis' => 'doi_match']);
+    expect($page->identityMatches($html, ['10.31269/vol4iss2pp254-264', null], 'x', $sim)['ok'])->toBeFalse();
+});
+
 // ---------------------------------------------------------------------------
 // The fence
 // ---------------------------------------------------------------------------

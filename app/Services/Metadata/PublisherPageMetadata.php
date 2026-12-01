@@ -269,13 +269,16 @@ class PublisherPageMetadata
      * @param  callable(string, string): float  $titleSimilarity
      * @return array{ok: bool, basis: string}
      */
-    public function identityMatches(string $html, ?string $doi, ?string $title, callable $titleSimilarity): array
+    public function identityMatches(string $html, string|array|null $doi, ?string $title, callable $titleSimilarity): array
     {
         $norm = fn (string $d): string => strtolower(trim(preg_replace('#^https?://(dx\.)?doi\.org/#i', '', $d)));
+        // Several DOIs when one work is deposited under more than one (a record OpenAlex merged
+        // another into keeps the other's DOI as an alternate identifier): the page may carry any.
+        $dois = array_values(array_filter(array_map($norm, array_filter((array) $doi, 'is_string'))));
 
         $pageDoi = $this->metaContent($html, 'citation_doi');
-        if ($pageDoi && $doi) {
-            return $norm($pageDoi) === $norm($doi)
+        if ($pageDoi && $dois) {
+            return in_array($norm($pageDoi), $dois, true)
                 ? ['ok' => true,  'basis' => 'doi_match']
                 : ['ok' => false, 'basis' => 'doi_mismatch'];
         }

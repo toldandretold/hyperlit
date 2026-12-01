@@ -78,9 +78,14 @@ class MetadataDriftDetector
         // never identity-checked by the import (that gate runs before the authenticity gate).
         // A different article's page carrying a plausible date would turn an obviously-ugly 1970
         // into a confidently wrong year — strictly worse, because nothing downstream can see it.
+        // The work's DOIs: its own plus those of records merged into it (journal:dedupe-lanes).
+        // tripleC's DOI resolver lands on the page carrying the CURRENT-style DOI, which belongs
+        // to the merged record whenever OpenAlex kept the old-style work as the survivor.
+        $dois = array_merge([$canonical->doi], DB::connection('pgsql_admin')->table('canonical_source')
+            ->where('duplicate_of', $canonicalId)->whereNotNull('doi')->pluck('doi')->all());
         $identity = $this->page->identityMatches(
             $html,
-            $canonical->doi,
+            $dois,
             $canonical->title,
             fn (string $a, string $b): float => app(OpenAlexService::class)->titleSimilarity($a, $b),
         );
