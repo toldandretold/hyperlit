@@ -674,8 +674,23 @@ def convert_markdown_to_html(markdown_content):
         # branch) so dash-prefixed bibliography entries stay <p> for the reference extractor.
         # Needs >=2 items: a lone dash line is usually a stray (an author byline "- Nick
         # Dyer-Witheford" became a one-item <ul>), so it stays a paragraph.
+        # A LABEL item ("- **Social distancing:**", ending in a colon) owns the line(s) under it
+        # up to the next blank: the paragraph the label introduces (5fc4aad4's Conclusion). Without
+        # this the run never reached a second item and every such bullet rendered as "<p>- …</p>".
+        # Only a label item: under any other item the next lines are usually SEPARATE entries the
+        # OCR printed one per line — index sub-entries, a symbol legend, a byline's affiliation —
+        # and gluing them into the item was measured to garble eight fixtures.
+        _LABEL_ITEM_RE = re.compile(r'^[-*+]\s+(?:\*\*[^*]+:\*\*|__[^_]+:__|[^.!?]{2,80}:)\s*$')
+
+        def _continues_item(s):
+            return bool(s) and not re.match(
+                r'^(?:[-*+]\s|\d{1,3}[.)]\s|#|\||>|!\[|```|\$\$|\[\^|<|---)', s)
+
         def _next_nonblank_is_item(idx):
             j = idx + 1
+            if _LABEL_ITEM_RE.match(lines[idx].strip()):
+                while j < len(lines) and _continues_item(lines[j].strip()):
+                    j += 1
             while j < len(lines) and not lines[j].strip():
                 j += 1
             return j < len(lines) and re.match(r'^[-*+]\s+\S', lines[j].strip())
@@ -689,6 +704,10 @@ def convert_markdown_to_html(markdown_content):
                 if m:
                     list_items.append(m.group(1))
                     i += 1
+                    while (_LABEL_ITEM_RE.match(s) and i < len(lines)
+                           and _continues_item(lines[i].strip())):
+                        list_items[-1] += ' ' + lines[i].strip()
+                        i += 1
                 elif not s:
                     # blank line: continue the list only if the next non-blank line is an item
                     j = i + 1

@@ -186,3 +186,21 @@ def test_inline_math_starting_with_a_digit_is_still_math():
 def test_superscript_glued_to_a_word_is_still_math():
     # bedjaoui: "XI$^{e}$ Colloque" — a letter before the "$" is not by itself currency.
     assert process_inline_formatting('Actes du XI$^{e}$ Colloque').count('<latex') == 1
+
+
+def test_bullet_with_its_label_on_its_own_line_is_still_a_list():
+    """5fc4aad4's Conclusion: "• Social distancing:" then the paragraph it introduces. The text
+    on the next line is the item's own continuation; before, the run never reached a second item
+    and each bullet rendered as a paragraph starting with a literal "- "."""
+    md = ('- **Social distancing:**\nThe social distancing practiced.\n\n'
+          '- **Rupture:**\nThe coronavirus crisis.\n')
+    html = convert_markdown_to_html(md)
+    assert '<ul><li><strong>Social distancing:</strong> The social distancing practiced.</li>' in html
+    assert '<li><strong>Rupture:</strong> The coronavirus crisis.</li></ul>' in html
+    assert '<p>- ' not in html
+
+
+def test_a_lone_dash_line_followed_by_prose_stays_a_paragraph():
+    # A stray byline dash ("- Nick Dyer-Witheford") with ordinary text under it is not a list.
+    html = convert_markdown_to_html('- Nick Dyer-Witheford\nUniversity of Western Ontario\n\nBody text.')
+    assert '<ul>' not in html

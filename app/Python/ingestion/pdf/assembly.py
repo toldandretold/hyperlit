@@ -1937,8 +1937,15 @@ class PageBottomAssembler(FootnoteAssembler):
         # Englischen." under markers 7, 8, 9 — 62170f83 pp. 9 and 24) leaves those notes in the
         # body and their markers dangling. The other assemblers already recover such runs; this
         # one never asked. Keyed on orphaned markers, so a numbered list stays a list.
-        combined = _recover_orphan_plain_defs(combined, getattr(ctx, 'footer_bare_candidates', None))
-        return combined
+        recovered = _recover_orphan_plain_defs(combined, getattr(ctx, 'footer_bare_candidates', None))
+        # The recovery lifts those notes out of the BODY — and a page's note block sits right where
+        # a sentence runs over the page turn ("…between cognition and" / "26 Cf. …" / "communication
+        # on the one hand", df532d32). The join above ran while the notes still stood between the
+        # halves, so it could not see them; join again now they are gone (only when the recovery
+        # moved something, so every other page_bottom document is untouched).
+        if recovered != combined:
+            recovered = rejoin_page_breaks(recovered)
+        return recovered
 
 
 # The heading that opens a trailing endnotes/references list. Case-insensitive, optional '#'s

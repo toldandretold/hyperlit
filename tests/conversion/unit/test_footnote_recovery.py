@@ -728,3 +728,32 @@ def test_page_bottom_recovers_a_plain_number_note_run():
     for n in (7, 8, 9):
         assert f'[^{n}]: Übersetzung aus dem Englischen.' in out
     assert '\n7 Übersetzung' not in out
+
+
+def test_page_bottom_rejoins_a_sentence_once_its_plain_note_block_is_recovered():
+    """df532d32: a page's notes printed as plain "26 Cf. …" lines sat between the two halves of a
+    sentence running over the page turn. The page-bottom join ran while they were still there,
+    then the orphan-note recovery lifted them out — leaving "…between cognition and" and
+    "communication on the one hand" as two paragraphs (split_sentence up 20 → 26 on tripleC)."""
+    from types import SimpleNamespace
+    from ingestion.pdf.assembly import PageBottomAssembler
+    ctx = SimpleNamespace(fn_defs_parts=['[^1]: Cf. an earlier note on categories.'],
+                          footer_bare_candidates=None)
+    body = ('Categories are introduced here.[^1] The structure mirrors a close relationship[^2] '
+            'between theories[^3] of cognition and\n\n'
+            '2 Cf. Dietrich Stauffer, Amnon Aharony: Introduction to Percolation Theory. Taylor and '
+            'Francis, London, 1994.\n'
+            '3 Cf. Robin Houston: Categories of Games. Master thesis, University of Manchester, 2003.\n\n'
+            'communication on the one hand, as a pair of concepts characterizing the process of reflexion.')
+    out = PageBottomAssembler().post_combine(ctx, body)
+    assert 'of cognition and communication on the one hand' in out
+    assert '[^2]: Cf. Dietrich Stauffer' in out and '[^3]: Cf. Robin Houston' in out
+
+
+def test_page_bottom_join_is_untouched_when_nothing_is_recovered():
+    from types import SimpleNamespace
+    from ingestion.pdf.assembly import PageBottomAssembler
+    ctx = SimpleNamespace(fn_defs_parts=['[^1]: A note.'], footer_bare_candidates=None)
+    body = 'A sentence with a note.[^1] It ends here.\n\nA new paragraph begins.'
+    assert PageBottomAssembler().post_combine(ctx, body).startswith(
+        'A sentence with a note.[^1] It ends here.\n\nA new paragraph begins.')
