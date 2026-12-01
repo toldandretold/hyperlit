@@ -57,6 +57,9 @@ class RepairPublicationYearsCommand extends Command
         $query = DB::connection('pgsql_admin')
             ->table('canonical_source as cs')
             ->whereNotNull('cs.journal_source_id')
+            // A record merged into another (journal:dedupe-lanes) is the same work under its retired
+            // DOI: its page now carries the survivor's DOI, so it can only ever read as unconfirmed.
+            ->whereNull('cs.duplicate_of')
             ->select('cs.id', 'cs.title', 'cs.year', 'cs.doi', 'cs.auto_version_book', 'cs.journal_source_id');
 
         if ($slug = trim((string) $this->option('journal'))) {
