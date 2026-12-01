@@ -357,7 +357,6 @@ class UserAccountDeletionService
         $this->db->table('notifications')->where('actor', $name)->update(['actor' => $tombstone]);
 
         $this->db->table('book_likes')->where('creator', $name)->delete();
-        $this->db->table('pinned_books')->where('creator', $name)->delete();
         $this->db->table('shelf_pins')->where('creator', $name)->delete();
 
         $shelfIds = $this->db->table('shelves')->where('creator', $name)->pluck('id');

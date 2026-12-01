@@ -1221,22 +1221,6 @@ ALTER SEQUENCE public.personal_access_tokens_id_seq OWNED BY public.personal_acc
 
 
 --
--- Name: pinned_books; Type: TABLE; Schema: public; Owner: -
---
-
-CREATE TABLE public.pinned_books (
-    id uuid DEFAULT gen_random_uuid() NOT NULL,
-    book character varying NOT NULL,
-    creator character varying,
-    creator_token uuid,
-    "position" integer DEFAULT 0 NOT NULL,
-    created_at timestamp without time zone DEFAULT now()
-);
-
-ALTER TABLE ONLY public.pinned_books FORCE ROW LEVEL SECURITY;
-
-
---
 -- Name: sessions; Type: TABLE; Schema: public; Owner: -
 --
 
@@ -1631,14 +1615,6 @@ ALTER TABLE ONLY public.personal_access_tokens
 
 
 --
--- Name: pinned_books pinned_books_pkey; Type: CONSTRAINT; Schema: public; Owner: -
---
-
-ALTER TABLE ONLY public.pinned_books
-    ADD CONSTRAINT pinned_books_pkey PRIMARY KEY (id);
-
-
---
 -- Name: bibliography references_pkey; Type: CONSTRAINT; Schema: public; Owner: -
 --
 
@@ -1946,34 +1922,6 @@ CREATE INDEX nodes_sys_period_idx ON public.nodes USING gist (sys_period);
 --
 
 CREATE INDEX personal_access_tokens_tokenable_type_tokenable_id_index ON public.personal_access_tokens USING btree (tokenable_type, tokenable_id);
-
-
---
--- Name: pinned_books_book_idx; Type: INDEX; Schema: public; Owner: -
---
-
-CREATE INDEX pinned_books_book_idx ON public.pinned_books USING btree (book);
-
-
---
--- Name: pinned_books_creator_book_unique; Type: INDEX; Schema: public; Owner: -
---
-
-CREATE UNIQUE INDEX pinned_books_creator_book_unique ON public.pinned_books USING btree (creator, book);
-
-
---
--- Name: pinned_books_creator_idx; Type: INDEX; Schema: public; Owner: -
---
-
-CREATE INDEX pinned_books_creator_idx ON public.pinned_books USING btree (creator);
-
-
---
--- Name: pinned_books_creator_token_book_unique; Type: INDEX; Schema: public; Owner: -
---
-
-CREATE UNIQUE INDEX pinned_books_creator_token_book_unique ON public.pinned_books USING btree (creator_token, book);
 
 
 --
@@ -2361,40 +2309,6 @@ CREATE POLICY nodes_update_policy ON public.nodes FOR UPDATE USING ((EXISTS ( SE
 ALTER TABLE public.password_reset_tokens ENABLE ROW LEVEL SECURITY;
 
 --
--- Name: pinned_books; Type: ROW SECURITY; Schema: public; Owner: -
---
-
-ALTER TABLE public.pinned_books ENABLE ROW LEVEL SECURITY;
-
---
--- Name: pinned_books pinned_books_delete_policy; Type: POLICY; Schema: public; Owner: -
---
-
-CREATE POLICY pinned_books_delete_policy ON public.pinned_books FOR DELETE USING (((creator IS NOT NULL) AND ((creator)::text = current_setting('app.current_user'::text, true)) AND (current_setting('app.current_user'::text, true) IS NOT NULL) AND (current_setting('app.current_user'::text, true) <> ''::text)));
-
-
---
--- Name: pinned_books pinned_books_insert_policy; Type: POLICY; Schema: public; Owner: -
---
-
-CREATE POLICY pinned_books_insert_policy ON public.pinned_books FOR INSERT WITH CHECK ((((creator IS NOT NULL) AND ((creator)::text = current_setting('app.current_user'::text, true))) OR ((creator_token IS NOT NULL) AND ((creator_token)::text = current_setting('app.current_token'::text, true)))));
-
-
---
--- Name: pinned_books pinned_books_select_policy; Type: POLICY; Schema: public; Owner: -
---
-
-CREATE POLICY pinned_books_select_policy ON public.pinned_books FOR SELECT USING ((((creator IS NOT NULL) AND ((creator)::text = current_setting('app.current_user'::text, true))) OR ((creator_token IS NOT NULL) AND ((creator_token)::text = current_setting('app.current_token'::text, true)))));
-
-
---
--- Name: pinned_books pinned_books_update_policy; Type: POLICY; Schema: public; Owner: -
---
-
-CREATE POLICY pinned_books_update_policy ON public.pinned_books FOR UPDATE USING ((((creator IS NOT NULL) AND ((creator)::text = current_setting('app.current_user'::text, true))) OR ((creator_token IS NOT NULL) AND ((creator_token)::text = current_setting('app.current_token'::text, true)))));
-
-
---
 -- Name: sessions; Type: ROW SECURITY; Schema: public; Owner: -
 --
 
@@ -2593,7 +2507,6 @@ COPY public.migrations (id, migration, batch) FROM stdin;
 86	2026_04_17_000001_create_vibes_table	48
 87	2026_04_17_000002_add_pull_count_to_vibes	49
 88	2026_04_17_000003_add_source_creator_to_vibes	50
-89	2026_04_17_000004_create_pinned_books_table	51
 90	2026_04_17_000005_fix_sub_book_visibility_trigger_null_type	52
 91	2026_04_18_000005_add_status_to_hypercites_table	53
 92	2026_04_18_000006_drop_status_from_hypercites_table	54

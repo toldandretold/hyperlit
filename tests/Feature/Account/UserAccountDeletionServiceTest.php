@@ -203,7 +203,7 @@ test('anonymize/anonymize keeps public work under the tombstone byline; private 
     expect($a->table('hypercites')->where('book', $s['foreign'])->first()->creator)->toBe($tombstone);
 
     // Nothing left under the original name anywhere RLS compares.
-    foreach (['library', 'hyperlights', 'hypercites', 'shelves', 'book_likes', 'pinned_books'] as $t) {
+    foreach (['library', 'hyperlights', 'hypercites', 'shelves', 'book_likes', 'shelf_pins'] as $t) {
         expect($a->table($t)->where('creator', $originalName)->exists())->toBeFalse("{$t} still holds creator={$originalName}");
     }
 });

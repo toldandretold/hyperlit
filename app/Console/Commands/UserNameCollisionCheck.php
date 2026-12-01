@@ -160,7 +160,6 @@ class UserNameCollisionCheck extends Command
             'vibes' => 'creator',
             'hyperlights' => 'creator',
             'hypercites' => 'creator',
-            'pinned_books' => 'creator',
             'notifications' => 'recipient',
             'book_reads' => 'user_name',
             'page_views' => 'user_name',

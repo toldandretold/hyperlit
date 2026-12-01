@@ -249,8 +249,7 @@ class DuplicateLaneMerger
 
     /**
      * What a merge would throw away: highlights and hypercites on any of the copy's lanes (in both
-     * directions), a place on a PERSON's shelf (the journal's own shelf is the harvest's), pins,
-     * likes. Reads are not counted — visitors read both copies, and a read survives a redirect.
+     * directions), a place on a PERSON's shelf (the journal's own shelf is the harvest's), likes. Reads are not counted — visitors read both copies, and a read survives a redirect.
      */
     private function activity(string $canonicalId): int
     {
@@ -259,10 +258,8 @@ class DuplicateLaneMerger
             return 0;
         }
         $db = DB::connection('pgsql_admin');
-        $n = $db->table('hyperlights')->whereIn('book', $books)->count()
-            + $db->table('hypercites')->whereIn('book', $books)->count()
-            + $db->table('pinned_books')->whereIn('book', $books)->count()
-            + $db->table('book_likes')->whereIn('book', $books)->count()
+        $count = fn (string $table) => $db->table($table)->whereIn('book', $books)->count();
+        $n = $count('hyperlights') + $count('hypercites') + $count('book_likes')
             // A person's shelf — not a journal's own shelf (journal_sources.shelf_id, owned by
             // whoever harvested it, and holding every lane of both copies) nor a system kind.
             + $db->table('shelf_items as si')->join('shelves as s', 's.id', '=', 'si.shelf_id')
