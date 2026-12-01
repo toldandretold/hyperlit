@@ -175,3 +175,27 @@ test('after enumeration, records it did not see are checked: copy-less duplicate
     expect(DB::table('canonical_source')->where('id', $bare['id'])->value('duplicate_of'))->toBe($survivor['id']);
     expect(dupDb()->table('library')->where('book', $withCopy['book'])->value('visibility'))->toBe('public');
 });
+
+test('--include merges a named REVIEW row on purpose, and only that one', function () {
+    $j = dupJournal();
+    $used = dupWork($j->id, '10.31269/vol1iss1pp1-52', 'W4238658381');
+    $keep = dupWork($j->id, '10.31269/triplec.v1i1.1', 'W1515375022');
+    $other = dupWork($j->id, '10.31269/vol9iss2pp444-453', 'W4253372821');
+    dupWork($j->id, '10.31269/triplec.v9i2.297', 'W1518771518');
+    foreach ([$used, $other] as $w) {
+        dupDb()->table('hyperlights')->insert([
+            'book' => $w['book'], 'hyperlight_id' => 'HL_dupt_' . Str::random(6), 'highlightedText' => 'x',
+            'creator' => 'someone', 'raw_json' => '{}', 'created_at' => now(), 'updated_at' => now(),
+        ]);
+    }
+    dupFakeOpenAlex(['W4238658381' => 'W1515375022', 'W4253372821' => 'W1518771518']);
+
+    $this->artisan('journal:dedupe-lanes', ['journal' => $j->slug, '--apply' => true, '--yes' => true,
+        '--include' => ['10.31269/vol1iss1pp1-52']])
+        ->expectsOutputToContain('including REVIEW row 10.31269/vol1iss1pp1-52')
+        ->expectsOutputToContain('1 record(s) settled')
+        ->assertSuccessful();
+
+    expect(dupDb()->table('library')->where('book', $used['book'])->value('merged_into'))->toBe($keep['book'])
+        ->and(dupDb()->table('library')->where('book', $other['book'])->value('visibility'))->toBe('public');
+});

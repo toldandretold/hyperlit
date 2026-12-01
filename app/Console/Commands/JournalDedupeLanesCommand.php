@@ -26,6 +26,7 @@ class JournalDedupeLanesCommand extends Command
     protected $signature = 'journal:dedupe-lanes
         {journal : Journal registry slug}
         {--apply : Settle the MERGE and REFRESH rows (after showing them and asking)}
+        {--include=* : With --apply, also merge these REVIEW rows (by the duplicate\'s DOI) — a deliberate choice to lose what the review protects}
         {--yes : With --apply, skip the confirmation}';
 
     protected $description = "Merge a journal's records whose OpenAlex work was merged into another (dry run unless --apply)";
@@ -58,6 +59,16 @@ class JournalDedupeLanesCommand extends Command
         }
 
         $act = array_merge($by('merge'), $by('refresh'));
+        // A REVIEW row merged only when named: the operator has seen what it would lose.
+        $include = array_map('strtolower', (array) $this->option('include'));
+        foreach ($by('review') as $r) {
+            if ($r['keeper'] && in_array(strtolower((string) $r['other']->doi), $include, true)
+                && $this->hasCopy($r['keeper'])) {
+                $r['verdict'] = 'merge';
+                $act[] = $r;
+                $this->warn("  including REVIEW row {$r['other']->doi} — {$r['reason']}");
+            }
+        }
         $this->newLine();
         $this->info(sprintf('%d to merge, %d to re-key, %d for review, %d unchecked, in %s.',
             count($by('merge')), count($by('refresh')), count($by('review')), count($by('unchecked')), $journal->display_name));
@@ -88,5 +99,15 @@ class JournalDedupeLanesCommand extends Command
         $this->info("{$done} record(s) settled.");
 
         return self::SUCCESS;
+    }
+
+    /** --include may override lost ACTIVITY, never a survivor with no copy (the text would be gone). */
+    private function hasCopy(object $canonical): bool
+    {
+        return \Illuminate\Support\Facades\DB::connection('pgsql_admin')->table('library')
+            ->where('canonical_source_id', $canonical->id)
+            ->where('book', 'not like', '%/%')
+            ->where(fn ($q) => $q->whereNull('visibility')->orWhere('visibility', '!=', 'deleted'))
+            ->exists();
     }
 }
