@@ -8,7 +8,7 @@
     "pipeline": "full",
     "expected": {
         "references_count": 33,
-        "citations_linked": 45,
+        "citations_linked": 44,
         "citations_total": 53,
         "footnotes_count": 2,
         "audit_gaps": 0

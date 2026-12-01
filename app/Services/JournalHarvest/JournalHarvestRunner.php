@@ -171,6 +171,15 @@ class JournalHarvestRunner
                     $canonical->journal_source_id = $journal->id;
                     $canonical->save();
                 }
+                // The same article under a second DOI (tripleC deposited its early volumes twice)
+                // is marked before the harvest can fetch it again. Never allowed to fail the page.
+                try {
+                    if (app(DuplicateLaneMerger::class)->markIfDuplicate((string) $canonical->id)) {
+                        $stats['duplicates'] = ($stats['duplicates'] ?? 0) + 1;
+                    }
+                } catch (\Throwable $e) {
+                    \Illuminate\Support\Facades\Log::warning('Duplicate-DOI check failed', ['canonical' => $canonical->id, 'error' => $e->getMessage()]);
+                }
                 $stats['upserted']++;
             }
 

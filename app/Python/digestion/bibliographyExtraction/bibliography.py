@@ -104,6 +104,77 @@ def _in_footnote_container(tag):
     return False
 
 
+# A MARKDOWN footnote definition ("[^12]: …") is neither an entry nor body prose. The PDF lane
+# emits a page_bottom article's notes AFTER its reference list, so a scan that stopped on them
+# never reached the list: 024de307 (tripleC) — the OCR dropped the "References" heading, and 70
+# entries extracted as ZERO, leaving every author-year citation in the article unlinked.
+_FOOTNOTE_DEF_P_RE = re.compile(r'^\s*\[\^[^\]\s]+\]:')
+_TAIL_SKIP_MAX = 4
+_TAIL_SKIP_MIN_ENTRIES = 8
+# One entry-shaped miss inside the run is tolerated: a YEARLESS in-press entry
+# ("Walz A, Braendle J, … Experience from customising IPCC scenarios…") fails the
+# year requirement, and a hard break there discards every entry above it (ed2cbd77:
+# 11 of ~300 survived). The miss must still OPEN like an author list; two misses in
+# a row (or body prose) still end the run.
+_MISS_AUTHOR_SHAPE_RE = re.compile(r"^\s*[A-ZÀ-ÖØ-Þ][\w'’-]+\s+[A-Z]{1,3}\b[,.]?\s")
+# …or opens "Name. Year." — an author-date entry whose author is a lower-case handle
+# ("nwlinux. 2011. Anonymous Delivers…", 024de307), which is_likely_reference refuses.
+_MISS_NAME_YEAR_RE = re.compile(r"^\s*\S[^.]{0,60}\.\s+(?:1[5-9]|20)\d\d[a-z]?[.,]\s")
+# A bare URL paragraph is the previous entry's link split onto its own line (024de307's
+# gawker.com) — stepped over, once, rather than ending the run.
+_MISS_URL_LINE_RE = re.compile(r"^\s*(?:https?://|www\.)\S+")
+
+
+def _reverse_scan_run(paragraphs, verbose=True):
+    """The heading-less reference run that ENDS `paragraphs`, scanning backwards — with the
+    short/unstructured discard applied. Returns the run's <p> tags in document order."""
+    run = []
+    pending_miss = None
+    skipped_url = False
+    for p in reversed(paragraphs):
+        text_preview = p.get_text(" ", strip=True)[:80]
+        if is_likely_reference(p):
+            if pending_miss is not None:
+                run.insert(0, pending_miss)
+                pending_miss = None
+            skipped_url = False
+            run.insert(0, p)
+            if verbose:
+                _vprint(f"  ✓ Detected reference: {text_preview}...")
+        elif run:
+            header_text = reference_header_key(p.get_text(strip=True))
+            if header_text in REFERENCE_HEADERS:
+                run.insert(0, p)
+                if verbose:
+                    print(f"  \U0001F4D6 Found references header: '{header_text}'")
+                break
+            text = p.get_text(" ", strip=True)
+            if not skipped_url and _MISS_URL_LINE_RE.fullmatch(text.split(' (')[0]):
+                # Stepped over, not kept: an entry of its own would key as "http2013".
+                skipped_url = True
+                continue
+            if (pending_miss is None and len(text) < 500
+                    and (_MISS_AUTHOR_SHAPE_RE.match(text) or _MISS_NAME_YEAR_RE.match(text)
+                         or has_reference_structure(text))):
+                pending_miss = p
+                continue
+            break
+
+    # A SHORT heading-less run is only a bibliography if it carries real reference structure — a
+    # dense block (>= threshold) is trusted, and so is any run with a structured entry
+    # ("Marcuse, H. 1964…"), but a lone/paired prose sentence that merely passed rule #5 ("Nor
+    # should we … 1990.") is discarded so we emit neither a junk entry nor a phantom citation
+    # count. A real header at the top of the run is always trusted.
+    found_header = bool(run) and reference_header_key(run[0].get_text(strip=True)) in REFERENCE_HEADERS
+    structured = any(has_reference_structure(p.get_text(" ", strip=True)) for p in run)
+    if not found_header and not structured and 0 < len(run) < _MIN_REVERSE_SCAN_ENTRIES:
+        if verbose:
+            print(f"  🚫 Discarding {len(run)} reverse-scan paragraph(s) — short and "
+                  f"unstructured (looks like body prose, not a heading-less bibliography)")
+        return []
+    return run
+
+
 def _find_reference_paragraphs(soup):
     """Locate the bibliography entries. PRIMARY: a 'References'/'Bibliography' heading, collecting
     reference-like <p> until the next same-or-higher heading (skipping OCR-artifact embedded headings
@@ -215,46 +286,24 @@ def _find_reference_paragraphs(soup):
     if not reference_p_tags:
         used_reverse_scan = True
         print("  ⚠️ No references heading found, scanning paragraphs...")
-        # One entry-shaped miss inside the run is tolerated: a YEARLESS in-press entry
-        # ("Walz A, Braendle J, … Experience from customising IPCC scenarios…") fails the
-        # year requirement, and a hard break there discards every entry above it (ed2cbd77:
-        # 11 of ~300 survived). The miss must still OPEN like an author list; two misses in
-        # a row (or body prose) still end the run.
-        _MISS_AUTHOR_SHAPE_RE = re.compile(r"^\s*[A-ZÀ-ÖØ-Þ][\w'’-]+\s+[A-Z]{1,3}\b[,.]?\s")
-        pending_miss = None
-        for p in reversed(all_paragraphs):
-            text_preview = p.get_text(" ", strip=True)[:80]
-            if is_likely_reference(p):
-                if pending_miss is not None:
-                    reference_p_tags.insert(0, pending_miss)
-                    pending_miss = None
-                reference_p_tags.insert(0, p)
-                _vprint(f"  ✓ Detected reference: {text_preview}...")
-            elif reference_p_tags:
-                header_text = reference_header_key(p.get_text(strip=True))
-                if header_text in REFERENCE_HEADERS:
-                    reference_p_tags.insert(0, p)
-                    print(f"  \U0001F4D6 Found references header: '{header_text}'")
+        candidates = [p for p in all_paragraphs
+                      if not _FOOTNOTE_DEF_P_RE.match(p.get_text(" ", strip=True)[:80])]
+        reference_p_tags = _reverse_scan_run(candidates)
+        if not reference_p_tags:
+            # The run that ends the document can sit ABOVE a short trailer the scan stops on —
+            # an author bio, a stray note paragraph (024de307: two bio paragraphs and a
+            # footnote's text after 70 entries, under a "References" heading the OCR dropped).
+            # Step over at most _TAIL_SKIP_MAX paragraphs, and keep what is found only when it
+            # is unmistakably a reference list: long and with structured entries.
+            for skip in range(1, min(_TAIL_SKIP_MAX, len(candidates)) + 1):
+                run = _reverse_scan_run(candidates[:-skip], verbose=False)
+                if (len(run) >= _TAIL_SKIP_MIN_ENTRIES
+                        and sum(1 for p in run if has_reference_structure(p.get_text(" ", strip=True)))
+                        >= _TAIL_SKIP_MIN_ENTRIES // 2):
+                    print(f"  📖 Reference list found above {skip} trailing paragraph(s) "
+                          f"({len(run)} entries)")
+                    reference_p_tags = run
                     break
-                text = p.get_text(" ", strip=True)
-                if (pending_miss is None and len(text) < 500
-                        and (_MISS_AUTHOR_SHAPE_RE.match(text) or has_reference_structure(text))):
-                    pending_miss = p
-                    continue
-                break
-
-        # A SHORT heading-less run is only a bibliography if it carries real reference structure — a
-        # dense block (>= threshold) is trusted, and so is any run with a structured entry
-        # ("Marcuse, H. 1964…"), but a lone/paired prose sentence that merely passed rule #5 ("Nor
-        # should we … 1990.") is discarded so we emit neither a junk entry nor a phantom citation
-        # count. A real header at the top of the run is always trusted.
-        found_header = bool(reference_p_tags) and \
-            reference_header_key(reference_p_tags[0].get_text(strip=True)) in REFERENCE_HEADERS
-        structured = any(has_reference_structure(p.get_text(" ", strip=True)) for p in reference_p_tags)
-        if not found_header and not structured and 0 < len(reference_p_tags) < _MIN_REVERSE_SCAN_ENTRIES:
-            print(f"  🚫 Discarding {len(reference_p_tags)} reverse-scan paragraph(s) — short and "
-                  f"unstructured (looks like body prose, not a heading-less bibliography)")
-            reference_p_tags = []
 
     # ORDINAL-density gate: entries with a plain "N." / "N)" enumerator are a real numbered
     # bibliography only when their numbers form a DENSE ascending run (1..16 in 5f52d575,

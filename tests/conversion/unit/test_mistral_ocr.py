@@ -691,3 +691,29 @@ def test_rejoin_does_not_step_over_furniture_for_a_short_data_line():
     out = M.rejoin_page_breaks(text)
     assert '#LandAcquisitionBill say this is' not in out
     assert 'collected say this is' not in out
+
+
+def test_numbered_list_above_the_note_block_stays_in_the_body():
+    """4a3c5998 p9: "1. Formulas … 15. Customer Business Information" ends the body directly
+    on note ¹⁸. The stack ascends and overlaps the marker, and every list item became a note
+    nobody pointed to. A jump wider than two ends the note block."""
+    items = '\n'.join(f'{n}. Item number {n}' for n in range(1, 16))
+    page = f'Rent from advertising space.¹⁸ The list follows:\n\n{items}\n\n¹⁸ Robert Prey and I have explored it.'
+    out, _ = M.renumber_page_footnotes(page, 18)
+    assert '1. Item number 1' in out and '15. Item number 15' in out
+    assert out.count(']: ') == 1
+    assert '[^18]: Robert Prey' in out
+
+
+def test_note_block_with_one_dropped_note_still_converts_whole():
+    # A gap of two is a note the OCR lost, not a list: 4, 5, 7 all stay notes.
+    page = 'a⁴ b⁵ c⁷.\n\n4. Fourth note text.\n5. Fifth note text.\n7. Seventh note text.'
+    out, _ = M.renumber_page_footnotes(page, 4)
+    assert out.count(']: ') == 3
+
+
+def test_co2_superscript_is_a_subscript_not_a_marker():
+    """21f5216a p12: "cut down CO² emissions" became a footnote marker."""
+    out, _ = M.renumber_page_footnotes('issue.¹² The failure to cut down CO² emissions and H²O.', 12)
+    assert 'CO₂ emissions' in out and 'H₂O' in out
+    assert out.count('[^') == 1

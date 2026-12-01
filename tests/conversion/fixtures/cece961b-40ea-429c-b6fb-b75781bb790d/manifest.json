@@ -9,7 +9,7 @@
     "stage_pdf": true,
     "expected": {
         "references_count": 87,
-        "citations_linked": 138,
+        "citations_linked": 137,
         "citations_total": 166,
         "footnotes_count": 8,
         "audit_gaps": 0

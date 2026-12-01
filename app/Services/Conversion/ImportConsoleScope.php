@@ -169,4 +169,118 @@ final class ImportConsoleScope
 
         return (int) ($row->n ?? 0);
     }
+
+    /** Rows in the outcome report: enough for the console's grouped failures panel. */
+    public const OUTCOME_MAX_ROWS = 300;
+
+    /**
+     * After the last reconvert_all has DRAINED: which of the scope's books were not reconverted
+     * by it, and why.
+     *
+     * "All queued conversions have run" said nothing about books that were never queued, or whose
+     * job died, and three tripleC lanes sat on their 28 November conversion through a whole
+     * reconvert-all (2026-12-01) with nothing anywhere saying so. A book counts as reconverted
+     * when its content clock (`library.timestamp`, bumped by ProcessDocumentImportJob as its
+     * nodes land) is at or after the run started. Every other book gets the first reason that
+     * fits: still queued, a failed job (with its exception), refused at queueing (the run records
+     * every refusal), outside the run's lanes, no content to reconvert, or — the case worth
+     * chasing — queued and then nothing.
+     *
+     * @return array{run: ?array, total: int, converted: int, not_converted: int,
+     *               by_reason: array<string,int>, books: list<array>}
+     */
+    public function reconvertOutcome(): array
+    {
+        $db = DB::connection('pgsql_admin');
+        $run = $db->table('journal_import_runs')
+            ->where($this->runColumn(), $this->id)
+            ->whereNull('canonical_source_id')
+            ->where('action', 'reconvert_all')
+            ->orderByDesc('created_at')
+            ->first(['id', 'status', 'lanes', 'counts', 'created_at']);
+
+        $empty = ['run' => null, 'total' => 0, 'converted' => 0, 'not_converted' => 0, 'by_reason' => [], 'books' => []];
+        if (! $run) {
+            return $empty;
+        }
+
+        $startedAt = \Illuminate\Support\Carbon::parse($run->created_at);
+        $startMs = $startedAt->getTimestampMs();
+        $counts = json_decode((string) $run->counts, true) ?: [];
+        $refused = (array) ($counts['skipped_books'] ?? []);
+        foreach ((array) ($counts['failures'] ?? []) as $f) {
+            if (! empty($f['book'])) {
+                $refused[$f['book']] ??= (string) ($f['reason'] ?? 'skipped');
+            }
+        }
+
+        $books = $this->books();
+        $rows = $db->table('library as l')
+            ->leftJoin('canonical_source as cs', 'cs.id', '=', 'l.canonical_source_id')
+            ->whereIn('l.book', $books)
+            ->where('l.book', 'not like', '%/%')
+            ->where(fn ($q) => $q->whereNull('l.visibility')->orWhere('l.visibility', '!=', 'deleted'))
+            ->get(['l.book', 'l.timestamp', 'l.has_nodes', 'l.foundation_source', 'l.title',
+                   'cs.title as canonical_title', 'cs.id as canonical_id']);
+
+        $queued = array_flip(array_map(fn ($r) => $r->book, $db->select(
+            "select distinct (regexp_match(j.payload, ?))[1] as book
+             from jobs j
+             where j.queue in (?, 'default') and j.payload like '%ProcessDocumentImportJob%'",
+            [self::PAYLOAD_BOOK_ID, ProcessDocumentImportJob::QUEUE_INTERACTIVE],
+        )));
+
+        $failed = [];
+        foreach ($db->select(
+            "select (regexp_match(f.payload, ?))[1] as book, f.exception
+             from failed_jobs f
+             where f.failed_at >= ? and f.payload like '%ProcessDocumentImportJob%'
+             order by f.failed_at",
+            [self::PAYLOAD_BOOK_ID, $startedAt->toDateTimeString()],
+        ) as $f) {
+            if ($f->book) {
+                $failed[$f->book] = trim(strtok((string) $f->exception, "\n") ?: 'failed');
+            }
+        }
+
+        $htmlSource = \App\Services\JournalHarvest\HtmlLaneCreator::FOUNDATION_SOURCE;
+        $out = [];
+        $byReason = [];
+        $converted = 0;
+        foreach ($rows as $r) {
+            if ((int) $r->timestamp >= $startMs) {
+                $converted++;
+                continue;
+            }
+            $lane = $r->foundation_source === $htmlSource ? 'html' : 'pdf';
+            [$status, $reason] = match (true) {
+                isset($queued[$r->book])  => ['queued', 'still queued on the import worker'],
+                isset($failed[$r->book])  => ['failed', 'conversion failed: ' . mb_substr($failed[$r->book], 0, 200)],
+                isset($refused[$r->book]) => ['refused', 'refused at queueing: ' . $refused[$r->book]],
+                ($run->lanes === 'pdf' && $lane === 'html') || ($run->lanes === 'html' && $lane === 'pdf')
+                                          => ['outside', "not in this run's lanes ({$run->lanes} only)"],
+                ! $r->has_nodes           => ['empty', 'no content to reconvert (has_nodes is false), so the run left it out'],
+                default                   => ['lost', 'not reconverted, and no refusal, failed job or queued job explains it'],
+            };
+            $byReason[$status] = ($byReason[$status] ?? 0) + 1;
+            if (count($out) < self::OUTCOME_MAX_ROWS) {
+                $out[] = [
+                    'book' => $r->book, 'lane' => $lane, 'status' => $status, 'reason' => $reason,
+                    'title' => mb_substr((string) ($r->canonical_title ?: $r->title ?: $r->book), 0, 90),
+                    'canonical_id' => $r->canonical_id,
+                ];
+            }
+        }
+        arsort($byReason);
+
+        return [
+            'run' => ['id' => $run->id, 'status' => $run->status, 'lanes' => $run->lanes,
+                      'started_at' => $startedAt->toIso8601String()],
+            'total' => count($rows),
+            'converted' => $converted,
+            'not_converted' => count($rows) - $converted,
+            'by_reason' => $byReason,
+            'books' => $out,
+        ];
+    }
 }

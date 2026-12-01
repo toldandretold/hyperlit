@@ -569,6 +569,10 @@ class JournalImportActionJob implements ShouldQueue
 
         $counts = ['queued' => 0, 'skipped' => 0, 'total' => $lanes->count()];
         $failures = [];
+        // EVERY refusal, book => reason. `failures` stops at MAX_REPORTED_FAILURES for the live
+        // panel; the drain's outcome report (ImportConsoleScope::reconvertOutcome) needs the
+        // whole set to say why a lane was never reconverted.
+        $skippedBooks = [];
 
         foreach ($lanes as $i => $lane) {
             // One book's failure must not end the run: on prod 2026-11-29 a single throw
@@ -587,6 +591,7 @@ class JournalImportActionJob implements ShouldQueue
                 $counts['queued']++;
             } else {
                 $counts['skipped']++;
+                $skippedBooks[$lane->book] = mb_substr((string) $result['reason'], 0, 160);
                 if (count($failures) < self::MAX_REPORTED_FAILURES) {
                     $failures[] = [
                         'lane'         => $lane->foundation_source === HtmlLaneCreator::FOUNDATION_SOURCE ? 'html' : 'pdf',
@@ -620,6 +625,7 @@ class JournalImportActionJob implements ShouldQueue
         }
 
         $counts['failures'] = $failures;
+        $counts['skipped_books'] = $skippedBooks;
         $counts['summary'] = "{$counts['queued']} book(s) queued for reconversion"
             . ($counts['skipped'] ? ", {$counts['skipped']} skipped" : '')
             . ' — they convert one at a time on the import worker; watch /maintainer/jobs.';

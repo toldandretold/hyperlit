@@ -41,6 +41,8 @@ class HarvestEligibility
             ->table('canonical_source as cs')
             ->whereIn('cs.id', $this->reachedCanonicalIdsSubquery($book))
             ->whereNull('cs.auto_version_book')
+            // One work registered under two DOIs: the second record is never fetched again.
+            ->whereNull('cs.duplicate_of')
             ->where('cs.is_oa', true)
             // NOTE: we deliberately do NOT exclude by OA colour. A bronze book
             // (a chapter / front-matter teaser) is still worth keeping — the fetch
@@ -77,6 +79,8 @@ class HarvestEligibility
             ->table('canonical_source as cs')
             ->where('cs.journal_source_id', $journalSourceId)
             ->whereNull('cs.auto_version_book')
+            // One work registered under two DOIs: the second record is never fetched again.
+            ->whereNull('cs.duplicate_of')
             ->where('cs.is_oa', true)
             // Same deliberate choice as eligibleCanonicalsFor: no OA-colour
             // exclusion — partial copies import flagged, empty ones get dropped
@@ -134,6 +138,8 @@ class HarvestEligibility
             ->join('harvest_attempts as ha', 'ha.canonical_source_id', '=', 'cs.id')
             ->where('cs.journal_source_id', $journalSourceId)
             ->whereNull('cs.auto_version_book')
+            // One work registered under two DOIs: the second record is never fetched again.
+            ->whereNull('cs.duplicate_of')
             ->where('ha.lane', HarvestAttemptRecorder::LANE_PDF)
             ->where('ha.retry_after', '>', now())
             ->count();
@@ -154,7 +160,8 @@ class HarvestEligibility
     {
         $db = DB::connection('pgsql_admin');
 
-        $base = $db->table('canonical_source')->where('journal_source_id', $journalSourceId);
+        $base = $db->table('canonical_source')->where('journal_source_id', $journalSourceId)
+            ->whereNull('duplicate_of');   // a work held under two DOIs is one work
 
         return [
             'total'             => (clone $base)->count(),
@@ -297,6 +304,7 @@ class HarvestEligibility
                 ->join('harvest_attempts as ha', 'ha.canonical_source_id', '=', 'cs.id')
                 ->whereIn('cs.id', $reached)
                 ->whereNull('cs.auto_version_book')
+                ->whereNull('cs.duplicate_of')
                 ->where('ha.lane', HarvestAttemptRecorder::LANE_PDF)
                 ->where('ha.retry_after', '>', now())
                 ->count(),

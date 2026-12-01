@@ -6,7 +6,7 @@ threaded through `CITATION_LINK_RULES`:
         →  SquareBracketCitationLinker  →  AssessmentRecorder
 
 The modus operandi is unchanged: a citation only links when a generated ref-key actually matches a
-bibliography entry (with a bounded ±3yr fuzzy-year fallback) — otherwise it is left as plain text.
+bibliography entry (with a ±1yr fuzzy-year fallback onto an author's sole entry) — otherwise it is left as plain text.
 The paren and bracket scans share byte-identical per-text-node logic, so that logic lives once in
 `_link_citations_in_text_node`; the two rules differ only in the bracket regex/delimiters and the
 fact that the paren scan emits scan progress. Both scans are gated behind the parenthesized-pattern
@@ -222,6 +222,99 @@ def _in_bibliography(ctx, text_node):
     return bool(p.find('a', class_='bib-entry')) or id(p) in ctx.bibliography_region()
 
 
+_KEY_PARTS_RE = re.compile(r'^(\D+)(\d{4}[a-z]?)$')
+
+
+def _fold_letters(text):
+    """Lower-case ASCII letters only — the alphabet ref-keys are built from."""
+    import unicodedata
+    text = unicodedata.normalize('NFKD', text or '')
+    return re.sub(r'[^a-z]', '', text.encode('ascii', 'ignore').decode().lower())
+
+
+def _entry_letters(ctx, entry_id):
+    cache = ctx.__dict__.setdefault('_entry_letters_cache', {})
+    if entry_id not in cache:
+        anchor = ctx.soup.find(id=entry_id)
+        block = anchor.find_parent(['p', 'li', 'dd', 'div']) if anchor is not None else None
+        node = block if block is not None else anchor
+        cache[entry_id] = _fold_letters(node.get_text(' ', strip=True)) if node is not None else ''
+    return cache[entry_id]
+
+
+_NAME_W = r"[A-ZÀ-ÖØ-Þ][\w'’-]+"
+# "Deleuze and Guattari" / "Laclau & Mouffe" / "Bröckling, Krasmann, and Lemke" — an explicit
+# author LIST closing the text before the year (an "et al." list names nobody to check).
+_AUTHOR_LIST_RE = re.compile(
+    r"(" + _NAME_W + r"(?:\s*,\s*" + _NAME_W + r")*\s*,?\s+(?:and|&|&amp;)\s+" + _NAME_W + r")\s*[,(]?\s*$")
+
+
+def _cited_coauthors(sub_cite, link_year, context):
+    """Folded surnames of an explicit author list naming this citation — inside the parentheses
+    when it carries its own authors ("(Deleuze and Guattari, 1988)"), else in the prose just before
+    them ("Bröckling, Krasmann, and Lemke (2011)"). Empty when no "X and Y" list is there."""
+    head = sub_cite[:link_year.start()] if link_year is not None else sub_cite
+    src = head if re.search(r'[A-Za-zÀ-ÿ]', head) else (context or '')[-160:]
+    m = _AUTHOR_LIST_RE.search(src.rstrip())
+    if not m:
+        return []
+    return [_fold_letters(n) for n in re.findall(_NAME_W, m.group(1)) if n not in ('and',)]
+
+
+def _coauthor_target(ctx, key, coauthors):
+    """The entry `key` may link to, given the co-authors the citation names — or None.
+
+    A bare surname+year key is shared by every work that surname published that year, and
+    collision-suffixing leaves it with the LAST of them: "(Deleuze and Guattari, 1988, 256)"
+    keyed deleuze1988 and opened Deleuze's solo Spinoza book instead of A Thousand Plateaus
+    (024de307). When the citation names co-authors and the key's entry does not print them, the
+    one suffixed sibling that does is taken; if none (or several) do, the citation stays
+    unlinked — a dead year beats a confident wrong work. An entry that already names them
+    stands, as before."""
+    bm = ctx.bibliography_map
+    m = _KEY_PARTS_RE.match(key)
+    if not m or m.group(1) not in coauthors:
+        # No author list, or one that does not include this key's surname — it is not this
+        # citation's list and says nothing about which work is meant.
+        return bm[key]
+    surname, year = m.group(1), m.group(2)
+    # The names AFTER the key's surname: an author list opens with its first author, and a
+    # capitalised word before it is prose ("Similarly, Potter, Cooper and Dupagne").
+    extras = [c for c in coauthors[coauthors.index(surname) + 1:] if len(c) >= 2]
+    if not extras:
+        return bm[key]
+
+    def _names_all(t):
+        letters = _entry_letters(ctx, t)
+        # A five-letter stem, so a spelling slip between text and entry ("Wikelsky" /
+        # "Wikelski", "Chiappello" / "Chiapello") still counts as the same co-author.
+        return all((e[:5] if len(e) >= 5 else e) in letters for e in extras)
+
+    default = bm[key]
+    if not _entry_letters(ctx, default) or _names_all(default):
+        return default          # unreadable here, or already the joint work: the old answer
+    siblings = []
+    if not year[-1].isalpha():
+        # The suffixed siblings are entry IDS (deleuze1988a), not always registered keys.
+        siblings = sorted({t for t in bm.values()
+                           if len(t) == len(key) + 1 and t.startswith(key) and t[-1] in 'abcdef'
+                           and t != default})
+    fits = [t for t in siblings if _names_all(t)]
+    return fits[0] if len(fits) == 1 else None
+
+
+def _sole_entry_of(ctx, key):
+    """Is this surname's ONLY work in the bibliography the one `key` names? The fuzzy-year
+    fallback may only move a year when there is no other work it could mean."""
+    m = _KEY_PARTS_RE.match(key)
+    if not m:
+        return False
+    surname = m.group(1)
+    targets = {t for k, t in ctx.bibliography_map.items()
+               if (mk := _KEY_PARTS_RE.match(k)) and mk.group(1) == surname}
+    return len(targets) == 1
+
+
 def _link_citations_in_text_node(ctx, text_node, pattern, open_delim, close_delim):
     """Link every `pattern`-delimited in-text citation inside one text node (the body shared by the
     parenthesized and square-bracket scans — only `pattern`/delimiters differ). Mutates the soup and
@@ -411,8 +504,12 @@ def _link_citations_in_text_node(ctx, text_node, pattern, open_delim, close_deli
                                 keys = keys + [_first]
                                 _antecedent_keys = {_first}
                     linked = False
+                    _coauthors = _cited_coauthors(sub_cite, link_year, context_for_keys)
                     for key in keys:
                         if key in bibliography_map:
+                            _target = _coauthor_target(ctx, key, _coauthors)
+                            if _target is None:
+                                continue
                             if key in _antecedent_keys:
                                 ctx.antecedent_links += 1
                                 if len(ctx.antecedent_sample) < 8:
@@ -425,7 +522,7 @@ def _link_citations_in_text_node(ctx, text_node, pattern, open_delim, close_deli
                                 trailing_part = sub_cite[year_match.end(0):]
                                 if author_part:
                                     new_content.append(NavigableString(author_part))
-                                a_tag = soup.new_tag("a", href=f"#{bibliography_map[key]}")
+                                a_tag = soup.new_tag("a", href=f"#{_target}")
                                 a_tag['class'] = 'in-text-citation'
                                 if key in _antecedent_keys:
                                     # PROVENANCE. This link is the one resolution in the pipeline that
@@ -453,7 +550,7 @@ def _link_citations_in_text_node(ctx, text_node, pattern, open_delim, close_deli
                                 if trailing_part:
                                     _emit_trailing_years(trailing_part, author_part, preceding_text)
                             else:
-                                a_tag = soup.new_tag("a", href=f"#{bibliography_map[key]}")
+                                a_tag = soup.new_tag("a", href=f"#{_target}")
                                 a_tag['class'] = 'in-text-citation'
                                 a_tag.string = sub_cite
                                 new_content.append(a_tag)
@@ -469,18 +566,26 @@ def _link_citations_in_text_node(ctx, text_node, pattern, open_delim, close_deli
                                         if link_year is not None else None)
                         if year_in_cite:
                             orig_year = year_in_cite.group(0)
-                            for offset in [1, -1, 2, -2, 3, -3]:
+                            # ONE year either way, and only onto an author's SOLE entry. It was
+                            # ±3 onto any entry: "(Mouffe in Zournazi, 2002)" — a chapter the
+                            # article never listed — opened Mouffe's 2005 On the Political
+                            # (024de307). A publication-year slip is one year; an author with two
+                            # works in the list means the other year is another book.
+                            for offset in [1, -1]:
                                 if linked: break
                                 alt_year = str(int(orig_year) + offset)
                                 for key in keys:
                                     alt_key = key.replace(orig_year, alt_year)
-                                    if alt_key in bibliography_map:
+                                    _alt_target = (_coauthor_target(ctx, alt_key, _coauthors)
+                                                   if alt_key in bibliography_map
+                                                   and _sole_entry_of(ctx, alt_key) else None)
+                                    if _alt_target is not None:
                                         author_part = sub_cite[:year_in_cite.start(0)]
                                         year_part = year_in_cite.group(0)
                                         trailing_part = sub_cite[year_in_cite.end(0):]
                                         if author_part:
                                             new_content.append(NavigableString(author_part))
-                                        a_tag = soup.new_tag("a", href=f"#{bibliography_map[alt_key]}")
+                                        a_tag = soup.new_tag("a", href=f"#{_alt_target}")
                                         a_tag['class'] = 'in-text-citation'
                                         a_tag.string = year_part
                                         new_content.append(a_tag)
@@ -1038,7 +1143,7 @@ class AssessmentRecorder(LinkRule):
                 node_help=_CITATION_PLAIN,
                 decision=f'linked {citations_linked} of {citations_found} bracketed-year candidate(s)',
                 rationale='every bracketed-year candidate is counted and link-attempted (a ref-key match '
-                          'against the bibliography, bounded ±3yr fuzzy fallback); unmatched ones stay plain '
+                          'against the bibliography, ±1yr fuzzy fallback onto a sole entry); unmatched ones stay plain '
                           'text. We do NOT classify which are "really" citations — we report the facts and '
                           'raise a suspicion (bib present + 0 linked) for a human / the vibe loop to check',
                 evidence={'candidates': candidates, 'found': citations_found, 'linked': citations_linked,
@@ -1053,7 +1158,7 @@ class AssessmentRecorder(LinkRule):
                 question='Did in-text citations link to the bibliography (and if not — real miss or prose-years)?',
                 considered=([{'option': 'link the remaining unmatched citations',
                               'rejected_because': 'their generated keys matched no bibliography entry '
-                                                  '(even with the ±3yr fuzzy-year fallback)',
+                                                  '(even with the ±1yr fuzzy-year fallback)',
                               'would_need': 'a bibliography entry whose key matches, or different key '
                                             'generation — see evidence.unlinked_sample for the keys tried'}]
                             if unlinked_n else []),

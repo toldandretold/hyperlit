@@ -714,3 +714,17 @@ def test_declared_page_footer_is_stripped_from_recovered_defs():
     got = _strip_declared_page_chrome(
         [(6, 'cf. Fuchs/Hofkirchner/Klauninger (2001) © Vienna University of Technology 2003.')], resp)
     assert got == [(6, 'cf. Fuchs/Hofkirchner/Klauninger (2001)')]
+
+
+def test_page_bottom_recovers_a_plain_number_note_run():
+    """62170f83 pp. 9/24: the OCR printed a page's notes as plain "7 Übersetzung aus dem
+    Englischen." lines; the page-bottom assembler never ran the orphan-run recovery the other
+    assemblers use, so the notes stayed body text and markers 7–9 dangled."""
+    from ingestion.pdf.assembly import _recover_orphan_plain_defs
+    md = ('Ebene“[^7] der Gesellschaft, nicht leben“[^8] und verändert“[^9] wird.\n\n'
+          '7 Übersetzung aus dem Englischen.\n8 Übersetzung aus dem Englischen.\n'
+          '9 Übersetzung aus dem Englischen.\n\nMore body.\n')
+    out = _recover_orphan_plain_defs(md)
+    for n in (7, 8, 9):
+        assert f'[^{n}]: Übersetzung aus dem Englischen.' in out
+    assert '\n7 Übersetzung' not in out

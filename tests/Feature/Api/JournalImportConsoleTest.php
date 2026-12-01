@@ -41,6 +41,7 @@ function jconCleanup(): void
     jconDb()->table('library')->where('book', 'LIKE', 'book_jcon%')->orWhere('title', 'LIKE', 'JCon %')->delete();
     jconDb()->table('journal_sources')->where('display_name', 'LIKE', 'JCon %')->delete();
     jconDb()->table('jobs')->where('payload', 'LIKE', '%jcon-backlog-marker%')->delete();
+    jconDb()->table('failed_jobs')->where('payload', 'LIKE', '%jcon-backlog-marker%')->delete();
 }
 
 beforeEach(fn () => jconCleanup());
@@ -268,6 +269,59 @@ test('a draining reconvert_all is countable: articles payload + the backlog poll
 
     $body = $this->getJson("/api/maintainer/journal-import/{$journal->slug}/articles")->assertOk()->json();
     expect($body['reconvert_backlog'])->toBe(2);
+});
+
+test('after the drain, the outcome names every book the reconvert did not reach, and why', function () {
+    $this->loginUser(['is_admin' => true]);
+    $journal = jconSeedJournal();
+    $startedAt = now()->subHour();
+    $after = $startedAt->copy()->addMinutes(10)->getTimestampMs();
+    $before = $startedAt->copy()->subDay()->getTimestampMs();
+
+    $lane = fn (string $title, array $extra = []) => jconSeedArticle($journal->id, ['title' => "JCon {$title}"], [
+        array_merge(['foundation_source' => 'canonical_pdf_vacuum', 'timestamp' => $before], $extra),
+    ])['books']['canonical_pdf_vacuum'];
+
+    $converted = $lane('Converted', ['timestamp' => $after]);
+    $queued    = $lane('Queued');
+    $failed    = $lane('Failed');
+    $refused   = $lane('Refused');
+    $empty     = $lane('Empty', ['has_nodes' => false]);
+    $lost      = $lane('Lost');
+
+    $payload = fn (string $book) => json_encode([
+        'uuid' => (string) Str::uuid(), 'displayName' => 'App\\Jobs\\ProcessDocumentImportJob',
+        'marker' => 'jcon-backlog-marker',
+        'data' => ['command' => "O:8:\"stub\":1:{s:6:\"bookId\";s:" . strlen($book) . ":\"{$book}\";}"],
+    ]);
+    jconDb()->table('jobs')->insert(['queue' => 'default', 'payload' => $payload($queued),
+        'attempts' => 0, 'available_at' => time(), 'created_at' => time()]);
+    jconDb()->table('failed_jobs')->insert(['uuid' => (string) Str::uuid(), 'connection' => 'database',
+        'queue' => 'default', 'payload' => $payload($failed),
+        'exception' => "RuntimeException: Python conversion exited 1\n#0 trace…", 'failed_at' => $startedAt->copy()->addMinutes(20)]);
+
+    jconDb()->table('journal_import_runs')->insert([
+        'id' => (string) Str::uuid(), 'journal_source_id' => $journal->id, 'action' => 'reconvert_all',
+        'lanes' => 'all', 'status' => 'completed',
+        'counts' => json_encode(['queued' => 5, 'skipped' => 1, 'skipped_books' => [
+            $refused => 'no cached OCR (ocr_response.json) — reconverting would re-run OCR and be charged',
+        ]]),
+        'created_at' => $startedAt, 'updated_at' => $startedAt,
+    ]);
+
+    $body = $this->getJson("/api/maintainer/journal-import/{$journal->slug}/reconvert-outcome")->assertOk()->json();
+
+    expect($body['total'])->toBe(6)
+        ->and($body['converted'])->toBe(1)
+        ->and($body['not_converted'])->toBe(5);
+    $status = collect($body['books'])->pluck('status', 'book')->all();
+    expect($status)->toEqualCanonicalizing([
+        $queued => 'queued', $failed => 'failed', $refused => 'refused', $empty => 'empty', $lost => 'lost',
+    ])->and($status)->toHaveKeys([$queued, $failed, $refused, $empty, $lost])->not->toHaveKey($converted);
+    expect($status[$empty])->toBe('empty')->and($status[$lost])->toBe('lost');
+    $reasons = collect($body['books'])->pluck('reason', 'book');
+    expect($reasons[$failed])->toContain('Python conversion exited 1')->not->toContain('#0')
+        ->and($reasons[$refused])->toContain('no cached OCR');
 });
 
 test('a second reconvert_all is refused while the first is still draining', function () {

@@ -92,6 +92,23 @@ trait BuildsImportLanes
     }
 
     /**
+     * GET …/{key}/reconvert-outcome — what the last reconvert_all did NOT reconvert, and why.
+     *
+     * Asked once, when the drain reaches zero. "All queued conversions have run" was the whole
+     * report, so a lane the run never touched (three tripleC articles, 2026-12-01) was
+     * invisible until a lint sample happened to land on it.
+     */
+    public function reconvertOutcome(Request $request, string $key)
+    {
+        $scope = $this->consoleScope($key);
+        if (! $scope) {
+            return $this->scopeNotFound();
+        }
+
+        return response()->json($scope->reconvertOutcome());
+    }
+
+    /**
      * The run a new one would collide with, or null.
      *
      * The actions replace a book's nodes, so two at once would interleave writes. A SCOPE-wide

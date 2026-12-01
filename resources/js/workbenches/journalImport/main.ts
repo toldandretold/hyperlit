@@ -1763,6 +1763,45 @@ async function pollReconvertBacklog(): Promise<void> {
     el<HTMLButtonElement>('ji-run-close').hidden = false;
     // Repaint the corpus — the lanes have their content back.
     if (isDetail) void loadDetail();
+    void showReconvertOutcome();
+  }
+}
+
+/** GET …/reconvert-outcome: what the last reconvert_all did not reconvert, and why. */
+interface ReconvertOutcome {
+  run: { id: string; started_at: string; lanes: string | null } | null;
+  total: number;
+  converted: number;
+  not_converted: number;
+  by_reason: Record<string, number>;
+  books: RunFailure[];
+}
+
+/**
+ * The drain's real verdict. "All queued conversions have run" only ever described the QUEUE: a
+ * lane the run never queued, or whose job died, stayed on its old conversion with nothing saying
+ * so (three tripleC articles on their 28 November output through a whole reconvert all,
+ * 2026-12-01). The server checks every book in the scope against the run's start; whatever
+ * wasn't reconverted lands in the failures panel, grouped by why.
+ */
+async function showReconvertOutcome(): Promise<void> {
+  let outcome: ReconvertOutcome;
+  try {
+    const resp = await fetch(`${apiBase()}/reconvert-outcome`, { credentials: 'include' });
+    const body = (await resp.json().catch(() => null)) as ReconvertOutcome | null;
+    if (!resp.ok || !body || !body.run) return;
+    outcome = body;
+  } catch {
+    return;   // the drained message stands; the outcome is a refinement, not the signal
+  }
+
+  el<HTMLElement>('ji-run-current').textContent = outcome.not_converted === 0
+    ? `all ${outcome.total} books reconverted`
+    : `${outcome.converted} of ${outcome.total} books reconverted — ${outcome.not_converted} not (listed, with why)`;
+  if (outcome.not_converted > 0) {
+    const shown = outcome.books.length;
+    renderFailures(outcome.books, `${outcome.not_converted} not reconverted`
+      + (shown < outcome.not_converted ? ` (first ${shown} listed)` : ''));
   }
 }
 
@@ -1779,6 +1818,8 @@ function runHeadline(run: RunState): string {
 
 /** The failures of the last bulk run, kept so the copy button can reproduce exactly what is shown. */
 let lastFailures: RunFailure[] = [];
+/** The panel's headline when it is not a run's failures (the reconvert outcome: "N not reconverted"). */
+let lastFailuresHeading: string | null = null;
 
 /**
  * Group failures by REASON rather than listing them flat.
@@ -1810,8 +1851,9 @@ function groupFailures(failures: RunFailure[]): Map<string, RunFailure[]> {
   return new Map([...groups.entries()].sort((a, b) => b[1].length - a[1].length));
 }
 
-function renderFailures(failures: RunFailure[]): void {
+function renderFailures(failures: RunFailure[], heading?: string): void {
   lastFailures = failures;
+  lastFailuresHeading = heading ?? null;
   const panel = document.getElementById('ji-failures');
   if (!panel) return;
 
@@ -1822,7 +1864,7 @@ function renderFailures(failures: RunFailure[]): void {
 
   const groups = groupFailures(failures);
   el<HTMLElement>('ji-failures-title').textContent =
-    `${failures.length} failed · ${groups.size} cause${groups.size === 1 ? '' : 's'}`;
+    `${heading ?? `${failures.length} failed`} · ${groups.size} cause${groups.size === 1 ? '' : 's'}`;
 
   const body = el<HTMLDivElement>('ji-failures-body');
   body.textContent = '';
@@ -1859,7 +1901,7 @@ function renderFailures(failures: RunFailure[]): void {
 /** The same grouping as plain text, for pasting into a bug report or a chat. */
 function failuresAsText(): string {
   const groups = groupFailures(lastFailures);
-  const lines: string[] = [`${lastFailures.length} failed · ${groups.size} cause(s)`];
+  const lines: string[] = [`${lastFailuresHeading ?? `${lastFailures.length} failed`} · ${groups.size} cause(s)`];
 
   for (const [reason, items] of groups) {
     lines.push('', `${items.length}× ${reason}`);

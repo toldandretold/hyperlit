@@ -298,3 +298,75 @@ def test_an_alias_still_fills_a_key_nobody_claims(soup):
     bib_map, refs = extract_bibliography(s)
     assert refs[0]['referenceId'] == 'spencer1884'      # the PRINTED year stays canonical
     assert bib_map['spencer1992'] == 'spencer1884'      # …and the alias still resolves
+
+
+_ENTRIES_024 = ''.join(
+    f'<p>{a}, {f}. {y}. {t}. London: Verso.</p>'
+    for a, f, y, t in [('Ahmed', 'Sara', 2010, 'The Promise of Happiness'),
+                       ('Dean', 'Mitchell', 2010, 'Governmentality'),
+                       ('Kristeva', 'Julia', 2002, 'Joyful Revolt'),
+                       ('Laclau', 'Ernesto', 1985, 'Hegemony and Socialist Strategy'),
+                       ('Mouffe', 'Chantal', 2005, 'On the Political'),
+                       ('Mouffe', 'Chantal', 2013, 'Agonistics'),
+                       ('Olson', 'Parmy', 2012, 'We Are Anonymous'),
+                       ('Spinoza', 'Baruch', 1982, 'The Ethics'),
+                       ('Williams', 'Raymond', 1979, 'Politics and Letters')])
+
+
+def test_reverse_scan_steps_over_trailing_footnote_definitions(soup):
+    """The PDF lane emits a page_bottom article's notes as "[^N]: …" paragraphs AFTER its
+    reference list. With the "References" heading lost to the OCR (024de307), a scan that
+    stopped on the first note extracted none of the article's entries."""
+    s = _doc(soup,
+             '<p>As final words, we would like to point out that this matters a great deal.</p>'
+             + _ENTRIES_024 +
+             '<p>[^1]: See http://example.org (accessed August 30, 2013).</p>'
+             '<p>[^2]: Cf. Hage, 2002.</p>')
+    tags, used_reverse = _find_reference_paragraphs(s)
+    assert used_reverse is True
+    assert len(tags) == 9
+    assert not any(t.get_text().startswith('[^') for t in tags)
+
+
+def test_reverse_scan_finds_the_list_above_a_short_author_bio(soup):
+    """…and the author bio printed after the list (two prose paragraphs, then a stray note's
+    text) used to end the scan before it reached a single entry."""
+    s = _doc(soup,
+             '<p>As final words, we would like to point out that this matters a great deal.</p>'
+             + _ENTRIES_024 +
+             '<p>Rodrigo Ferrada Stoehrel is a PhD candidate at Umeå University, Sweden.</p>'
+             '<p>is a Professor of Sociology at Umeå University, Sweden.</p>'
+             '<p>The YouTube video, For the Oakland Commune, was posted November 2, 2011.</p>')
+    tags, _ = _find_reference_paragraphs(s)
+    texts = [t.get_text() for t in tags]
+    assert len(texts) == 9
+    assert not any('Umeå' in t or 'Oakland' in t for t in texts)
+
+
+def test_reverse_scan_does_not_skip_a_trailer_into_body_prose(soup):
+    """The step over a trailer only keeps a LONG, structured run — a couple of reference-shaped
+    sentences above a bio is body text, not a bibliography."""
+    s = _doc(soup,
+             '<p>Nor should we have much confidence in the manner it was applied after 1990.</p>'
+             '<p>Marcuse, H. 1964. One-Dimensional Man. Boston: Beacon.</p>'
+             '<p>Rodrigo Ferrada Stoehrel is a PhD candidate at Umeå University, Sweden.</p>'
+             '<p>is a Professor of Sociology at Umeå University, Sweden.</p>'
+             '<p>The YouTube video, For the Oakland Commune, was posted November 2, 2011.</p>')
+    tags, _ = _find_reference_paragraphs(s)
+    assert tags == []
+
+
+def test_reverse_scan_tolerates_a_wrapped_url_and_a_lowercase_author(soup):
+    """A URL wrapped onto its own line, and an author-date entry whose author is a lower-case
+    handle ("nwlinux. 2011."), each used to end the run and drop every entry above them."""
+    s = _doc(soup,
+             '<p>As final words, we would like to point out that this matters a great deal.</p>'
+             + _ENTRIES_024 +
+             '<p>Leyden, John. 2013. Anons Hack Asteroids. The Register, January 28.</p>'
+             '<p>http://gawker.com/5979203/anonymous-hacks (26:01:2013, 11:21 AM).</p>'
+             '<p>nwlinux. 2011. Anonymous Delivers Christmas Eve Hack to STRATFOR, December 24.</p>'
+             '<p>Olson, Parmy. 2011. LulzSec. Forbes, June 20.</p>')
+    texts = [t.get_text() for t in _find_reference_paragraphs(s)[0]]
+    assert texts[0].startswith('Ahmed')
+    assert any(t.startswith('nwlinux') for t in texts)
+    assert not any(t.startswith('http') for t in texts)

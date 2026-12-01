@@ -59,8 +59,29 @@ _UNIT_BEFORE_EXPONENT_RE = re.compile(r'(?:^|[\s\d(/\[])(?:km|cm|mm|nm|\u00b5m|\
 
 
 def is_unit_exponent(text, pos, digits):
-    """True when the digits at `pos` are a unit exponent (\u00b2, \u00b3 after km/m/cm/\u2026)."""
+    """True when the digits at `pos` are a unit exponent (\u00b2, \u00b3 after km/m/cm/\u2026) — or
+    a chemical formula's subscript the OCR set as a superscript (CO\u00b2)."""
+    if _CHEM_BEFORE_DIGIT_RE.search(text[max(0, pos - 4):pos]) and digits in ('2', '3', '4'):
+        return True
     return digits in ('2', '3') and bool(_UNIT_BEFORE_EXPONENT_RE.search(text[max(0, pos - 8):pos]))
+
+
+# A molecule whose subscript the OCR printed as a SUPERSCRIPT — "cut down CO\u00b2 emissions"
+# (21f5216a p12) became a footnote marker, renumbered into the note sequence and reported as
+# marker 12 after marker 13. Only formulas the corpus actually prints; a bare "H\u00b2" or
+# "N\u00b2" stays ambiguous and is left to the marker logic.
+_CHEM_BEFORE_DIGIT_RE = re.compile(r'(?<![A-Za-z])(?:CO|NO|SO|CH)$')
+_CHEM_SUP_RE = re.compile(
+    r'(?<![A-Za-z])(CO|NO|SO|CH)([\u00b2\u00b3\u2074])(?![\u2070\u00b9\u00b2\u00b3\u2074-\u2079\w])'
+    r'|(?<![A-Za-z])(H|N)(\u00b2)(O)\b')
+_SUB_DIGIT = {'\u00b2': '\u2082', '\u00b3': '\u2083', '\u2074': '\u2084'}
+
+
+def subscript_chemical_formulas(text):
+    """CO\u00b2 / H\u00b2O / CH\u2074 → CO\u2082 / H\u2082O / CH\u2084: what the document prints."""
+    return _CHEM_SUP_RE.sub(
+        lambda m: (m.group(1) + _SUB_DIGIT[m.group(2)]) if m.group(1)
+        else (m.group(3) + _SUB_DIGIT[m.group(4)] + m.group(5)), text)
 
 
 # An ORDINAL set in superscript glyphs: "21\u02e2\u1d57", and the edition a bibliography prints as "3\u1d48
@@ -77,6 +98,7 @@ _SUP_ORDINAL_SUFFIX = {'\u02e2\u1d57': 'st', '\u207f\u1d48': 'nd', '\u02b3\u1d48
 
 def convert_footnotes(text):
     """Convert Unicode superscript numbers to [^N] markdown footnotes."""
+    text = subscript_chemical_formulas(text)
     text = _SUP_ORDINAL_RE.sub(
         lambda m: m.group(1).translate(SUPERSCRIPT_MAP)
         + _SUP_ORDINAL_SUFFIX[m.group(2) or m.group(3)], text)
@@ -1689,6 +1711,29 @@ def renumber_page_footnotes(page_md, global_counter, mapping_out=None, pypdf_lic
         print("  numbered body paragraph(s) kept out of the note block{0}: {1}".format(
             page_label, ','.join(str(entry[1]) for entry in block[:_cut])))
         block = block[_cut:]
+    # A numbered LIST ending the page body sits directly on the note block: "1. Formulas …
+    # 15. Customer Business Information" then "¹⁸ Robert Prey and I…" (4a3c5998 p9). The whole
+    # stack ascends, the 18 overlaps the page's marker, and every list item left the body as a
+    # note nobody points to. A note block's numbers run on — a dropped note leaves a gap of two,
+    # not three — so a jump wider than that ends the block, and what stands above the jump is
+    # body unless the body cites one of its numbers.
+    _bnums = [entry[1] for entry in block]
+    if len(_bnums) >= 2 and all(_bnums[k] < _bnums[k + 1] for k in range(len(_bnums) - 1)):
+        _breaks = [k + 1 for k in range(len(_bnums) - 1) if _bnums[k + 1] - _bnums[k] > 2]
+        if _breaks:
+            _block_lines = {entry[0] for entry in block}
+            _cited_here = {int(n) for n in re.findall(r'\[\^(\d{1,3})\](?!:)', '\n'.join(
+                l for k, l in enumerate(lines) if k not in _block_lines))}
+            _start = 0
+            for b in _breaks:
+                if not any(n in _cited_here for n in _bnums[_start:b]):
+                    _start = b
+                else:
+                    break
+            if _start:
+                print("  numbered list kept out of the note block{0}: {1}..{2}".format(
+                    page_label, _bnums[0], _bnums[_start - 1]))
+                block = block[_start:]
 
     # Before anything trusts these numbers: a block that repeats or descends is the OCR
     # contradicting itself, and the PDF's own text layer can say which body is which note.

@@ -818,6 +818,9 @@ Route::middleware(['auth:sanctum', 'admin'])->group(function () {
     // (a reconvert_all fan-out) are still waiting on the import worker.
     Route::get('/maintainer/journal-import/{slug}/reconvert-backlog', [\App\Http\Controllers\Maintainer\JournalImportController::class, 'reconvertBacklog'])
         ->where('slug', '[a-z0-9-]+');
+    // After the drain: which books the last reconvert_all did NOT reconvert, and why.
+    Route::get('/maintainer/journal-import/{slug}/reconvert-outcome', [\App\Http\Controllers\Maintainer\JournalImportController::class, 'reconvertOutcome'])
+        ->where('slug', '[a-z0-9-]+');
     // Conversion lint: every lane ranked by structural defects in its stored nodes, plus the
     // before/after against a snapshot taken ahead of a reconvert. Computed across several
     // requests when cold (see ConversionLintReport), so the page polls it.
@@ -866,6 +869,8 @@ Route::middleware(['auth:sanctum', 'admin'])->group(function () {
     Route::post('/maintainer/shelf-import/{id}/run', [\App\Http\Controllers\Maintainer\ShelfImportController::class, 'run'])
         ->where('id', '[0-9a-f-]{36}');
     Route::get('/maintainer/shelf-import/{id}/reconvert-backlog', [\App\Http\Controllers\Maintainer\ShelfImportController::class, 'reconvertBacklog'])
+        ->where('id', '[0-9a-f-]{36}');
+    Route::get('/maintainer/shelf-import/{id}/reconvert-outcome', [\App\Http\Controllers\Maintainer\ShelfImportController::class, 'reconvertOutcome'])
         ->where('id', '[0-9a-f-]{36}');
     Route::get('/maintainer/shelf-import/{id}/lint', [\App\Http\Controllers\Maintainer\ShelfImportController::class, 'lint'])
         ->where('id', '[0-9a-f-]{36}');

@@ -149,6 +149,8 @@ class HtmlLaneCreator
         $query = DB::connection('pgsql_admin')
             ->table('canonical_source as cs')
             ->where('cs.journal_source_id', $journalSourceId)
+            // One work registered under two DOIs: the second record never gets a lane of its own.
+            ->whereNull('cs.duplicate_of')
             ->where('cs.is_oa', true)
             ->where(function ($q) {
                 $q->where(fn ($q2) => $q2->whereNotNull('cs.doi')->where('cs.doi', '!=', ''))

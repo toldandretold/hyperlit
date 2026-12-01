@@ -163,6 +163,8 @@ class JournalImportController extends Controller
         $rows = $db->table('canonical_source as cs')
             ->leftJoin('library as l', 'l.canonical_source_id', '=', 'cs.id')
             ->where('cs.journal_source_id', $journal->id)
+            // A merged duplicate (the same article under a second DOI) is not a second article.
+            ->whereNull('cs.duplicate_of')
             ->orderByRaw('cs.cited_by_count DESC NULLS LAST')
             ->orderBy('cs.id')
             ->select($this->laneSelectColumns())

@@ -109,9 +109,19 @@ class TextController extends Controller
         // a non-public row at all. Unknown books still fall through to the
         // 200 noindex shell — the local-first create flow depends on that.
         if ($username === null) {
-            $isDeleted = DB::connection('pgsql_admin')->table('library')
-                ->where('book', $book)->where('visibility', 'deleted')->exists();
-            if ($isDeleted) {
+            $deleted = DB::connection('pgsql_admin')->table('library')
+                ->where('book', $book)->where('visibility', 'deleted')->first(['merged_into']);
+            if ($deleted) {
+                // …unless it was removed as the duplicate copy of a work held twice (one article
+                // under two DOIs — DuplicateLaneMerger): then it has a living home, and old links
+                // and crawlers are sent there permanently instead of told it is gone.
+                if (! empty($deleted->merged_into) && $deleted->merged_into !== $book) {
+                    $target = BookSlugHelper::getSlug($deleted->merged_into) ?: $deleted->merged_into;
+                    $qs = $request->getQueryString();
+
+                    return redirect('/' . $target . ($qs ? "?{$qs}" : ''), 301);
+                }
+
                 return response()->view('book-deleted', ['noindex' => true], 410);
             }
         }

@@ -1933,6 +1933,11 @@ class PageBottomAssembler(FootnoteAssembler):
         fn_defs = re.sub(r'^(\[\^\d+\])\s+(?=[A-Za-z\d"\'(*“‘„«»])', r'\1: ', fn_defs, flags=re.MULTILINE)
         if fn_defs.strip():
             combined = combined + "\n\n" + fn_defs
+        # A page whose note block the OCR printed as plain numbers ("7 Übersetzung aus dem
+        # Englischen." under markers 7, 8, 9 — 62170f83 pp. 9 and 24) leaves those notes in the
+        # body and their markers dangling. The other assemblers already recover such runs; this
+        # one never asked. Keyed on orphaned markers, so a numbered list stays a list.
+        combined = _recover_orphan_plain_defs(combined, getattr(ctx, 'footer_bare_candidates', None))
         return combined
 
 

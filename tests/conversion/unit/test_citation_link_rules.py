@@ -629,3 +629,61 @@ def test_chacko_paragraph_end_to_end(soup):
         ('2024a', '#modi2024a'), ('2024b', '#modi2024b'), ('2024', '#shah2024'),
         ('2024', '#news2024'), ('2019', '#modi2019'), ('2023', '#modi2023')]
     assert '(2014-2019)' in s.get_text() and '(2019-2024)' in s.get_text()
+
+
+# ---------------------------------------------------------------------------
+# Wrong-work guards (024de307): a bare surname+year key, and the fuzzy year
+# ---------------------------------------------------------------------------
+def _bib(entries):
+    return ''.join(f'<p><a class="bib-entry" id="{i}"></a>{t}</p>' for i, t in entries)
+
+
+def test_coauthored_citation_opens_the_joint_work_not_the_solo_one(soup):
+    """deleuze1988 is shared by Deleuze's solo book and his book with Guattari, and the bare key
+    belongs to whichever came last. "(Deleuze and Guattari, 1988)" must open the JOINT work."""
+    s = soup('<body><p>A becoming-intense (Deleuze and Guattari, 1988, 256) and (Deleuze, 1988).</p>'
+             + _bib([('deleuze1988a', 'Deleuze, Gilles and Guattari, Felix. 1988. A Thousand Plateaus.'),
+                     ('deleuze1988b', 'Deleuze, Gilles. 1988. Spinoza: Practical Philosophy.')])
+             + '</body>')
+    ctx = CitationLinkContext(s, {'deleuze1988': 'deleuze1988b',
+                                  'deleuze1988a': 'deleuze1988a', 'deleuze1988b': 'deleuze1988b'})
+    ParenthesizedCitationLinker().apply(ctx)
+    hrefs = [a['href'] for a in s.find_all('a', class_='in-text-citation')]
+    assert hrefs == ['#deleuze1988a', '#deleuze1988b']
+
+
+def test_coauthored_citation_with_no_matching_entry_stays_unlinked(soup):
+    s = soup('<body><p>As argued (Smith and Jones, 2001).</p>'
+             + _bib([('smith2001', 'Smith, Adam. 2001. Alone.')]) + '</body>')
+    ctx = CitationLinkContext(s, {'smith2001': 'smith2001'})
+    ParenthesizedCitationLinker().apply(ctx)
+    assert s.find_all('a', class_='in-text-citation') == []
+
+
+def test_author_list_in_the_prose_is_checked_too(soup):
+    s = soup('<body><p>see Bröckling, Krasmann, and Lemke (2011).</p>'
+             + _bib([('brockling2011', 'Bröckling, Ulrich, Krasmann, Susanne and Lemke, Thomas, eds. 2011. '
+                                       'Governmentality.')]) + '</body>')
+    ctx = CitationLinkContext(s, {'brockling2011': 'brockling2011'})
+    link_citations_rules(s, {'brockling2011': 'brockling2011'})
+    assert [a['href'] for a in s.find_all('a', class_='in-text-citation')] == ['#brockling2011']
+
+
+def test_fuzzy_year_never_moves_onto_another_work_of_the_same_author(soup):
+    """"(Mouffe in Zournazi, 2002)" — a chapter the article never listed — opened Mouffe's 2005
+    On the Political through the old ±3 fallback."""
+    s = soup('<body><p>could be offered (Mouffe in Zournazi, 2002, 146).</p>'
+             + _bib([('mouffe2005', 'Mouffe, Chantal. 2005. On the Political.'),
+                     ('mouffe2013', 'Mouffe, Chantal. 2013. Agonistics.')]) + '</body>')
+    ctx = CitationLinkContext(s, {'mouffe2005': 'mouffe2005', 'mouffe2013': 'mouffe2013'})
+    ParenthesizedCitationLinker().apply(ctx)
+    assert s.find_all('a', class_='in-text-citation') == []
+
+
+def test_fuzzy_year_is_one_year_onto_a_sole_entry(soup):
+    s = soup('<body><p>(Olson, 2013) and (Hardin, 1965).</p>'
+             + _bib([('olson2012', 'Olson, Parmy. 2012. We Are Anonymous.'),
+                     ('hardin1968', 'Hardin, Garrett. 1968. The Tragedy of the Commons.')]) + '</body>')
+    ctx = CitationLinkContext(s, {'olson2012': 'olson2012', 'hardin1968': 'hardin1968'})
+    ParenthesizedCitationLinker().apply(ctx)
+    assert [a['href'] for a in s.find_all('a', class_='in-text-citation')] == ['#olson2012']
