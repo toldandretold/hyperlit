@@ -93,6 +93,9 @@ final class ImportConsoleScope
             : $db->table('library as scope_l')
                 ->join('canonical_source as scope_cs', 'scope_cs.id', '=', 'scope_l.canonical_source_id')
                 ->where('scope_cs.journal_source_id', $this->id)
+                // A work marked as having no text (journal:mark-no-text) is not a book this
+                // console works: its empty lane would count as a failure on every run.
+                ->whereNull('scope_cs.no_text_reason')
                 ->select('scope_l.book');
     }
 

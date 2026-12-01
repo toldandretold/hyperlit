@@ -165,6 +165,8 @@ class JournalImportController extends Controller
             ->where('cs.journal_source_id', $journal->id)
             // A merged duplicate (the same article under a second DOI) is not a second article.
             ->whereNull('cs.duplicate_of')
+            // A recording or a missing work (journal:mark-no-text) has no text to show or count.
+            ->whereNull('cs.no_text_reason')
             ->orderByRaw('cs.cited_by_count DESC NULLS LAST')
             ->orderBy('cs.id')
             ->select($this->laneSelectColumns())
