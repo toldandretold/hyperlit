@@ -7,22 +7,28 @@ use App\Services\JournalHarvest\DuplicateLaneMerger;
 use Illuminate\Console\Command;
 
 /**
- * Find (and with --apply, merge) articles a journal holds twice because the publisher registered
- * them under two DOIs. Dry run by default: every pair is listed with its verdict, and only pairs
- * whose PDFs are byte-identical and that carry reader activity on at most one copy are merged.
- * Everything else is listed under REVIEW for a person. See DuplicateLaneMerger.
+ * Find (and with --apply, settle) the records of a journal whose OpenAlex work id OpenAlex has
+ * since merged into another. Dry run by default. See DuplicateLaneMerger for why OpenAlex — and
+ * only OpenAlex — decides what is a duplicate.
+ *
+ *   MERGE      retired id; the survivor is another record of ours → the duplicate copy goes,
+ *              its URL redirects to the survivor's
+ *   REFRESH    retired id; we don't hold the survivor → the record takes the surviving id
+ *   REVIEW     a merge that would lose something (readers used the duplicate's copy, or the
+ *              survivor has no copy) — listed, never acted on
+ *   UNCHECKED  OpenAlex did not answer — listed, never acted on
  *
  *   php artisan journal:dedupe-lanes <journal-slug>            # report
- *   php artisan journal:dedupe-lanes <journal-slug> --apply    # merge the MERGE rows (asks first)
+ *   php artisan journal:dedupe-lanes <journal-slug> --apply    # settle MERGE + REFRESH (asks first)
  */
 class JournalDedupeLanesCommand extends Command
 {
     protected $signature = 'journal:dedupe-lanes
         {journal : Journal registry slug}
-        {--apply : Merge the pairs marked MERGE (after showing them and asking)}
+        {--apply : Settle the MERGE and REFRESH rows (after showing them and asking)}
         {--yes : With --apply, skip the confirmation}';
 
-    protected $description = 'Find articles a journal holds twice under two DOIs, and merge the identical ones (dry run unless --apply)';
+    protected $description = "Merge a journal's records whose OpenAlex work was merged into another (dry run unless --apply)";
 
     public function handle(DuplicateLaneMerger $merger): int
     {
@@ -33,45 +39,53 @@ class JournalDedupeLanesCommand extends Command
             return self::FAILURE;
         }
 
-        $pairs = $merger->findPairs((string) $journal->id);
-        $merge = array_values(array_filter($pairs, fn ($p) => $p['verdict'] === 'merge'));
-        $review = array_values(array_filter($pairs, fn ($p) => $p['verdict'] !== 'merge'));
+        $this->line('Asking OpenAlex what each record\'s work id stands for now…');
+        $rows = $merger->findPairs((string) $journal->id);
+        $by = fn (string $v) => array_values(array_filter($rows, fn ($r) => $r['verdict'] === $v));
 
-        foreach ($merge as $p) {
-            $this->line(sprintf('  MERGE   %s', mb_substr((string) $p['keeper']->title, 0, 70)));
-            $this->line(sprintf('          keep %s  ←  remove %s   (%s)', $p['keeper']->doi, $p['other']->doi, $p['reason']));
+        foreach ($by('merge') as $r) {
+            $this->line(sprintf('  MERGE     %s', mb_substr((string) $r['keeper']->title, 0, 70)));
+            $this->line(sprintf('            keep %s  ←  remove %s   (%s)', $r['keeper']->doi, $r['other']->doi, $r['reason']));
         }
-        foreach ($review as $p) {
-            $this->line(sprintf('  REVIEW  %s', mb_substr((string) $p['members'][0]->title, 0, 70)));
-            $this->line('          ' . implode('  /  ', array_map(fn ($m) => $m->doi, $p['members'])) . "   ({$p['reason']})");
+        foreach ($by('refresh') as $r) {
+            $this->line(sprintf('  REFRESH   %s  (%s)', mb_substr((string) $r['other']->title, 0, 60), $r['reason']));
         }
+        foreach (['review' => 'REVIEW   ', 'unchecked' => 'UNCHECKED'] as $verdict => $label) {
+            foreach ($by($verdict) as $r) {
+                $this->line(sprintf('  %s %s', $label, mb_substr((string) $r['other']->title, 0, 70)));
+                $this->line(sprintf('            %s   (%s)', $r['other']->doi, $r['reason']));
+            }
+        }
+
+        $act = array_merge($by('merge'), $by('refresh'));
         $this->newLine();
-        $this->info(count($merge) . ' pair(s) to merge, ' . count($review) . ' for review, in ' . $journal->display_name . '.');
+        $this->info(sprintf('%d to merge, %d to re-key, %d for review, %d unchecked, in %s.',
+            count($by('merge')), count($by('refresh')), count($by('review')), count($by('unchecked')), $journal->display_name));
 
         if (! $this->option('apply')) {
-            $this->line('Dry run — add --apply to merge the MERGE pairs.');
+            $this->line('Dry run — add --apply to settle the MERGE and REFRESH rows.');
 
             return self::SUCCESS;
         }
-        if (! $merge) {
+        if (! $act) {
             return self::SUCCESS;
         }
-        if (! $this->option('yes') && ! $this->confirm('Merge ' . count($merge) . ' pair(s)? The removed copies\' URLs will redirect to the kept ones.', false)) {
-            $this->warn('Nothing merged.');
+        if (! $this->option('yes') && ! $this->confirm('Settle ' . count($act) . ' record(s)? Removed copies\' URLs will redirect to the kept ones.', false)) {
+            $this->warn('Nothing changed.');
 
             return self::FAILURE;
         }
 
         $done = 0;
-        foreach ($merge as $p) {
+        foreach ($act as $r) {
             try {
-                $merger->merge($p);
+                $merger->apply($r);
                 $done++;
             } catch (\Throwable $e) {
-                $this->error('  failed: ' . mb_substr((string) $p['keeper']->title, 0, 60) . ' — ' . $e->getMessage());
+                $this->error('  failed: ' . mb_substr((string) $r['other']->title, 0, 60) . ' — ' . $e->getMessage());
             }
         }
-        $this->info("{$done} pair(s) merged.");
+        $this->info("{$done} record(s) settled.");
 
         return self::SUCCESS;
     }

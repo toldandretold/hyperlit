@@ -143,6 +143,7 @@ class JournalHarvestRunner
     ): array {
         $stats = ['pages' => 0, 'works' => 0, 'upserted' => 0, 'skipped_type' => 0, 'count' => 0];
         $cursor = '*';
+        $seenIds = [];
 
         while ($cursor !== null) {
             $page = $this->worksApi->fetchBySourcePage($journal->openalex_source_id, $cursor, 200, $type);
@@ -171,19 +172,29 @@ class JournalHarvestRunner
                     $canonical->journal_source_id = $journal->id;
                     $canonical->save();
                 }
-                // The same article under a second DOI (tripleC deposited its early volumes twice)
-                // is marked before the harvest can fetch it again. Never allowed to fail the page.
-                try {
-                    if (app(DuplicateLaneMerger::class)->markIfDuplicate((string) $canonical->id)) {
-                        $stats['duplicates'] = ($stats['duplicates'] ?? 0) + 1;
-                    }
-                } catch (\Throwable $e) {
-                    \Illuminate\Support\Facades\Log::warning('Duplicate-DOI check failed', ['canonical' => $canonical->id, 'error' => $e->getMessage()]);
+                if (! empty($normalised['openalex_id'])) {
+                    $seenIds[] = (string) $normalised['openalex_id'];
                 }
                 $stats['upserted']++;
             }
 
             $this->emit($progress, ['stage' => 'enumerate', 'dry_run' => $dryRun] + $stats);
+        }
+
+        // OpenAlex merges duplicate works after the fact (tripleC's early volumes were listed
+        // twice on 2026-08-17 and merged since), and a record carrying a retired id is never
+        // returned again — so check exactly the records this pass did NOT see. Re-keys and
+        // copy-less duplicates are settled here; a duplicate WITH a copy is only counted, for
+        // `journal:dedupe-lanes`. Never allowed to fail the enumeration.
+        if (! $dryRun && $seenIds) {
+            try {
+                $stats['openalex_merges'] = app(DuplicateLaneMerger::class)
+                    ->reconcileAfterEnumeration((string) $journal->id, $seenIds);
+            } catch (\Throwable $e) {
+                \Illuminate\Support\Facades\Log::warning('OpenAlex merge check after enumeration failed', [
+                    'journal' => $journal->id, 'error' => $e->getMessage(),
+                ]);
+            }
         }
 
         return $stats;

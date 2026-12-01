@@ -1,16 +1,17 @@
 <?php
 
 /**
- * One article registered under two DOIs (tripleC's early volumes) became two canonicals and two
- * complete copies. journal:dedupe-lanes merges a pair only when its PDFs are byte-identical and
- * at most one copy carries reader activity; the removed copy's URL 301s to the kept one, and the
- * duplicate record is never harvested again.
+ * OpenAlex listed tripleC's early articles twice when the journal was enumerated (one work per DOI)
+ * and has since merged the duplicates. journal:dedupe-lanes acts on exactly that verdict: a record
+ * whose OpenAlex id now answers as ANOTHER record's id is a duplicate, its copy is removed and its
+ * URL redirects to the survivor's. Nothing is decided from PDF bytes, text or titles.
  */
 
 use App\Services\CanonicalVersions\AutoVersionResolver;
 use App\Services\JournalHarvest\DuplicateLaneMerger;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\File;
+use Illuminate\Support\Facades\Http;
 use Illuminate\Support\Str;
 
 function dupDb()
@@ -20,8 +21,7 @@ function dupDb()
 
 function dupCleanup(): void
 {
-    $books = dupDb()->table('library')->where('book', 'like', 'book_dupt_%')->pluck('book');
-    foreach ($books as $b) {
+    foreach (dupDb()->table('library')->where('book', 'like', 'book_dupt_%')->pluck('book') as $b) {
         File::deleteDirectory(resource_path("markdown/{$b}"));
     }
     dupDb()->table('hyperlights')->where('book', 'like', 'book_dupt_%')->delete();
@@ -46,40 +46,66 @@ function dupJournal(): object
     return (object) $row;
 }
 
-/** A canonical with one PDF lane whose original.pdf holds `$pdf`. */
-function dupWork(string $journalId, string $doi, string $pdf, array $canonical = []): array
+/** A canonical carrying an OpenAlex id, with one PDF lane unless $withLane is false. */
+function dupWork(string $journalId, string $doi, string $openalexId, bool $withLane = true): array
 {
     $id = (string) Str::uuid();
-    $book = 'book_dupt_' . Str::lower(Str::random(10));
-    dupDb()->table('canonical_source')->insert(array_merge([
+    $book = $withLane ? 'book_dupt_' . Str::lower(Str::random(10)) : null;
+    dupDb()->table('canonical_source')->insert([
         'id' => $id, 'title' => 'DupT For the Lulz: Anonymous, Aesthetics and Affect', 'year' => 2014,
-        'doi' => $doi, 'journal_source_id' => $journalId, 'is_oa' => true, 'cited_by_count' => 3,
-        'auto_version_book' => $book, 'created_at' => now(), 'updated_at' => now(),
-    ], $canonical));
-    dupDb()->table('library')->insert([
-        'book' => $book, 'title' => 'DupT copy', 'visibility' => 'public', 'listed' => false,
-        'has_nodes' => true, 'type' => 'book', 'raw_json' => '[]', 'timestamp' => 1,
-        'canonical_source_id' => $id, 'foundation_source' => AutoVersionResolver::FOUNDATION_SOURCE,
-        'creator' => AutoVersionResolver::CREATOR, 'created_at' => now(),
+        'doi' => $doi, 'openalex_id' => $openalexId, 'journal_source_id' => $journalId, 'is_oa' => true,
+        'cited_by_count' => 3, 'auto_version_book' => $book, 'created_at' => now(), 'updated_at' => now(),
     ]);
-    File::ensureDirectoryExists(resource_path("markdown/{$book}"));
-    File::put(resource_path("markdown/{$book}/original.pdf"), $pdf);
+    if ($book) {
+        dupDb()->table('library')->insert([
+            'book' => $book, 'title' => 'DupT copy', 'visibility' => 'public', 'listed' => false,
+            'has_nodes' => true, 'type' => 'book', 'raw_json' => '[]', 'timestamp' => 1,
+            'canonical_source_id' => $id, 'foundation_source' => AutoVersionResolver::FOUNDATION_SOURCE,
+            'creator' => AutoVersionResolver::CREATOR, 'created_at' => now(),
+        ]);
+    }
 
     return ['id' => $id, 'book' => $book];
 }
 
-test('an identical pair merges into the current-scheme DOI, and the removed copy redirects', function () {
+/**
+ * Fake OpenAlex: `$merged` maps a retired id to its survivor (null = the lookup fails). The batch
+ * filter returns only live ids; a single lookup answers with the survivor, as
+ * /works/W4239293103 really does.
+ */
+function dupFakeOpenAlex(array $merged): void
+{
+    Http::fake(function ($request) use ($merged) {
+        $url = urldecode($request->url());
+        if (preg_match('~/works\?.*ids\.openalex:([W0-9|]+)~', $url, $m)) {
+            $live = array_values(array_filter(explode('|', $m[1]), fn ($id) => ! array_key_exists($id, $merged)));
+
+            return Http::response(['results' => array_map(fn ($id) => ['id' => "https://openalex.org/{$id}"], $live)]);
+        }
+        if (preg_match('~/works/(W\d+)~', $url, $m)) {
+            $to = array_key_exists($m[1], $merged) ? $merged[$m[1]] : $m[1];
+
+            return $to === null ? Http::response([], 500) : Http::response(['id' => "https://openalex.org/{$to}"]);
+        }
+
+        return Http::response([], 404);
+    });
+}
+
+test('a record whose OpenAlex work was merged into another of ours is merged, and its URL redirects', function () {
     $j = dupJournal();
-    $old = dupWork($j->id, '10.31269/vol12iss1pp238-264', '%PDF same bytes');
-    $new = dupWork($j->id, '10.31269/triplec.v12i1.503', '%PDF same bytes');
+    $old = dupWork($j->id, '10.31269/vol12iss1pp238-264', 'W4239293103');
+    $new = dupWork($j->id, '10.31269/triplec.v12i1.503', 'W2169505014');
+    dupFakeOpenAlex(['W4239293103' => 'W2169505014']);
 
     $this->artisan('journal:dedupe-lanes', ['journal' => $j->slug])
-        ->expectsOutputToContain('1 pair(s) to merge, 0 for review')
+        ->expectsOutputToContain('OpenAlex merged W4239293103 into W2169505014')
+        ->expectsOutputToContain('1 to merge, 0 to re-key, 0 for review, 0 unchecked')
         ->assertSuccessful();
     expect(dupDb()->table('library')->where('book', $old['book'])->value('visibility'))->toBe('public');
 
     $this->artisan('journal:dedupe-lanes', ['journal' => $j->slug, '--apply' => true, '--yes' => true])
-        ->expectsOutputToContain('1 pair(s) merged')
+        ->expectsOutputToContain('1 record(s) settled')
         ->assertSuccessful();
 
     $removed = dupDb()->table('library')->where('book', $old['book'])->first();
@@ -91,59 +117,61 @@ test('an identical pair merges into the current-scheme DOI, and the removed copy
 
     $this->get('/' . $old['book'])->assertStatus(301)->assertRedirect('/' . $new['book']);
 
-    // …and the duplicate record is never offered to the harvest again.
     $eligible = app(\App\Services\SourceHarvest\HarvestEligibility::class)->eligibleCanonicalsForJournal($j->id);
     expect($eligible->pluck('id'))->not->toContain($old['id']);
 });
 
-test('different PDFs, or reader activity on both copies, are left for a person', function () {
+test('a merge that would lose something is left for a person, and an unanswered lookup is never acted on', function () {
     $j = dupJournal();
-    dupWork($j->id, '10.31269/vol11iss2pp428-443', '%PDF one');
-    dupWork($j->id, '10.31269/triplec.v11i2.502', '%PDF two');
-
-    $this->artisan('journal:dedupe-lanes', ['journal' => $j->slug, '--apply' => true, '--yes' => true])
-        ->expectsOutputToContain('the PDFs differ')
-        ->expectsOutputToContain('0 pair(s) to merge, 1 for review')
-        ->assertSuccessful();
-    expect(dupDb()->table('library')->where('book', 'like', 'book_dupt_%')->where('visibility', 'deleted')->count())->toBe(0);
-
-    dupCleanup();
-    $j = dupJournal();
-    $a = dupWork($j->id, '10.31269/vol9iss2pp444-453', '%PDF same', ['title' => 'DupT Towards an Ontology of Information']);
-    $b = dupWork($j->id, '10.31269/triplec.v9i2.297', '%PDF same', ['title' => 'DupT Towards an Ontology of Information']);
-    foreach ([$a, $b] as $w) {
-        dupDb()->table('hyperlights')->insert([
-            'book' => $w['book'], 'hyperlight_id' => 'HL_dupt_' . Str::random(6), 'highlightedText' => 'x',
-            'creator' => 'someone', 'raw_json' => '{}', 'created_at' => now(), 'updated_at' => now(),
-        ]);
-    }
-    $pairs = app(DuplicateLaneMerger::class)->findPairs($j->id);
-    expect($pairs)->toHaveCount(1)->and($pairs[0]['verdict'])->toBe('review')
-        ->and($pairs[0]['reason'])->toContain('reader activity on both copies');
-});
-
-test('at enumeration a second DOI for a work already held is marked before it is harvested', function () {
-    $j = dupJournal();
-    $kept = dupWork($j->id, '10.31269/triplec.v12i1.503', '%PDF');
-    $fresh = (string) Str::uuid();
-    dupDb()->table('canonical_source')->insert([
-        'id' => $fresh, 'title' => 'DupT For the Lulz: Anonymous, Aesthetics and Affect', 'year' => 2014,
-        'doi' => '10.31269/vol12iss1pp238-264', 'journal_source_id' => $j->id, 'is_oa' => true,
-        'created_at' => now(), 'updated_at' => now(),
+    $used = dupWork($j->id, '10.31269/vol9iss2pp444-453', 'W4253372821');
+    dupWork($j->id, '10.31269/triplec.v9i2.297', 'W1518771518');
+    dupDb()->table('hyperlights')->insert([
+        'book' => $used['book'], 'hyperlight_id' => 'HL_dupt_' . Str::random(6), 'highlightedText' => 'x',
+        'creator' => 'someone', 'raw_json' => '{}', 'created_at' => now(), 'updated_at' => now(),
+    ]);
+    $orphan = dupWork($j->id, '10.31269/vol4iss1pp40-99', 'W4243453050');
+    dupWork($j->id, '10.31269/triplec.v4i1.25', 'W1892870219', withLane: false);
+    $silent = dupWork($j->id, '10.31269/vol7iss2pp125-141', 'W4249055528');
+    dupFakeOpenAlex([
+        'W4253372821' => 'W1518771518',   // readers used the duplicate's copy
+        'W4243453050' => 'W1892870219',   // the survivor has no copy
+        'W4249055528' => null,            // OpenAlex does not answer
     ]);
 
-    expect(app(DuplicateLaneMerger::class)->markIfDuplicate($fresh))->toBe($kept['id']);
-    $row = dupDb()->table('canonical_source')->where('id', $fresh)->first();
-    expect($row->duplicate_of)->toBe($kept['id'])->and($row->auto_version_book)->toBe($kept['book']);
+    $rows = collect(app(DuplicateLaneMerger::class)->findPairs($j->id))->keyBy(fn ($r) => $r['other']->id);
+    expect($rows[$used['id']]['verdict'])->toBe('review')
+        ->and($rows[$used['id']]['reason'])->toContain("readers have used the duplicate's copy")
+        ->and($rows[$orphan['id']]['verdict'])->toBe('review')
+        ->and($rows[$orphan['id']]['reason'])->toContain('surviving record has no copy')
+        ->and($rows[$silent['id']]['verdict'])->toBe('unchecked');
 
-    // A generic title identifies nothing, so two "Editorial"s of one year are left alone.
-    $e1 = (string) Str::uuid();
-    $e2 = (string) Str::uuid();
-    foreach ([[$e1, '10.31269/x.1'], [$e2, '10.31269/x.2']] as [$id, $doi]) {
-        dupDb()->table('canonical_source')->insert([
-            'id' => $id, 'title' => 'DupT Editorial', 'year' => 2014, 'doi' => $doi,
-            'journal_source_id' => $j->id, 'is_oa' => true, 'created_at' => now(), 'updated_at' => now(),
-        ]);
-    }
-    expect(app(DuplicateLaneMerger::class)->markIfDuplicate($e2))->toBeNull();
+    $this->artisan('journal:dedupe-lanes', ['journal' => $j->slug, '--apply' => true, '--yes' => true])->assertSuccessful();
+    expect(dupDb()->table('library')->where('book', 'like', 'book_dupt_%')->where('visibility', 'deleted')->count())->toBe(0);
+});
+
+test('a retired id whose survivor we do not hold is re-keyed, and nothing is deleted', function () {
+    $j = dupJournal();
+    $w = dupWork($j->id, '10.31269/vol5iss2pp75-81', 'W4200000001');
+    dupFakeOpenAlex(['W4200000001' => 'W2000000009']);
+
+    $this->artisan('journal:dedupe-lanes', ['journal' => $j->slug, '--apply' => true, '--yes' => true])
+        ->expectsOutputToContain('0 to merge, 1 to re-key')
+        ->assertSuccessful();
+    expect(DB::table('canonical_source')->where('id', $w['id'])->value('openalex_id'))->toBe('W2000000009')
+        ->and(dupDb()->table('library')->where('book', $w['book'])->value('visibility'))->toBe('public');
+});
+
+test('after enumeration, records it did not see are checked: copy-less duplicates marked, copies only counted', function () {
+    $j = dupJournal();
+    $survivor = dupWork($j->id, '10.31269/triplec.v12i1.503', 'W2169505014');
+    $bare = dupWork($j->id, '10.31269/vol12iss1pp238-264', 'W4239293103', withLane: false);
+    $withCopy = dupWork($j->id, '10.31269/vol9iss2pp444-453', 'W4253372821');
+    dupWork($j->id, '10.31269/triplec.v9i2.297', 'W1518771518');
+    dupFakeOpenAlex(['W4239293103' => 'W2169505014', 'W4253372821' => 'W1518771518']);
+
+    $stats = app(DuplicateLaneMerger::class)->reconcileAfterEnumeration($j->id, ['W2169505014', 'W1518771518']);
+
+    expect($stats)->toBe(['refreshed' => 0, 'marked' => 1, 'to_merge' => 1]);
+    expect(DB::table('canonical_source')->where('id', $bare['id'])->value('duplicate_of'))->toBe($survivor['id']);
+    expect(dupDb()->table('library')->where('book', $withCopy['book'])->value('visibility'))->toBe('public');
 });
