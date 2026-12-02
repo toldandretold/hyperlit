@@ -288,6 +288,10 @@ test('after the drain, the outcome names every book the reconvert did not reach,
     $refused   = $lane('Refused');
     $empty     = $lane('Empty', ['has_nodes' => false]);
     $lost      = $lane('Lost');
+    // An html lane in a pdf-only run: the run was never meant to touch it.
+    $html = jconSeedArticle($journal->id, ['title' => 'JCon Html'], [
+        ['foundation_source' => 'journal_html', 'timestamp' => $before],
+    ])['books']['journal_html'];
 
     $payload = fn (string $book) => json_encode([
         'uuid' => (string) Str::uuid(), 'displayName' => 'App\\Jobs\\ProcessDocumentImportJob',
@@ -302,7 +306,7 @@ test('after the drain, the outcome names every book the reconvert did not reach,
 
     jconDb()->table('journal_import_runs')->insert([
         'id' => (string) Str::uuid(), 'journal_source_id' => $journal->id, 'action' => 'reconvert_all',
-        'lanes' => 'all', 'status' => 'completed',
+        'lanes' => 'pdf', 'status' => 'completed',
         'counts' => json_encode(['queued' => 5, 'skipped' => 1, 'skipped_books' => [
             $refused => 'no cached OCR (ocr_response.json) — reconverting would re-run OCR and be charged',
         ]]),
@@ -311,14 +315,17 @@ test('after the drain, the outcome names every book the reconvert did not reach,
 
     $body = $this->getJson("/api/maintainer/journal-import/{$journal->slug}/reconvert-outcome")->assertOk()->json();
 
-    expect($body['total'])->toBe(6)
+    // Out-of-lane and empty lanes are set aside, not counted as misses (a pdf-only tripleC run
+    // read "295 not reconverted" when two had been missed).
+    expect($body['total'])->toBe(5)
         ->and($body['converted'])->toBe(1)
-        ->and($body['not_converted'])->toBe(5);
+        ->and($body['not_converted'])->toBe(4)
+        ->and($body['set_aside'])->toEqual(['outside' => 1, 'empty' => 1]);
     $status = collect($body['books'])->pluck('status', 'book')->all();
     expect($status)->toEqualCanonicalizing([
-        $queued => 'queued', $failed => 'failed', $refused => 'refused', $empty => 'empty', $lost => 'lost',
-    ])->and($status)->toHaveKeys([$queued, $failed, $refused, $empty, $lost])->not->toHaveKey($converted);
-    expect($status[$empty])->toBe('empty')->and($status[$lost])->toBe('lost');
+        $queued => 'queued', $failed => 'failed', $refused => 'refused', $lost => 'lost',
+    ])->and($status)->not->toHaveKeys([$converted, $empty, $html]);
+    expect($status[$lost])->toBe('lost');
     $reasons = collect($body['books'])->pluck('reason', 'book');
     expect($reasons[$failed])->toContain('Python conversion exited 1')->not->toContain('#0')
         ->and($reasons[$refused])->toContain('no cached OCR');

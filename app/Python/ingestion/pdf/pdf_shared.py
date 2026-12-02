@@ -2162,8 +2162,13 @@ def _lift_defs_out_of_split_sentences(lines):
     return lines, moved
 
 
-def rejoin_page_breaks(text):
-    """Rejoin paragraphs that were split across page boundaries."""
+def rejoin_page_breaks(text, join_onto_defs=True):
+    """Rejoin paragraphs that were split across page boundaries.
+
+    join_onto_defs=False never appends a following paragraph onto a footnote definition line —
+    for a pass that runs after the note blocks have been laid out, where a lower-case paragraph
+    after a note is as likely to be body text the OCR interleaved with it as the note's own tail.
+    """
     lines, lifted_defs = _lift_defs_out_of_split_sentences(text.split('\n'))
     # The document's own word list (with counts — the dangling fragment is itself one
     # occurrence), for the lost-hyphen test in Case 1b.
@@ -2183,7 +2188,8 @@ def rejoin_page_breaks(text):
         # A page-chrome / front-matter label line is skipped for the same reason: it is not the
         # first half of anything, so nothing may be appended to it.
         if (not stripped or stripped.startswith('#') or stripped == '---'
-                or stripped.lstrip().startswith('|') or is_join_barrier(stripped)):
+                or stripped.lstrip().startswith('|') or is_join_barrier(stripped)
+                or (not join_onto_defs and _DEF_LINE_START_RE.match(stripped))):
             result.append(line)
             i += 1
             continue

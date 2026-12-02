@@ -1942,9 +1942,14 @@ class PageBottomAssembler(FootnoteAssembler):
         # a sentence runs over the page turn ("…between cognition and" / "26 Cf. …" / "communication
         # on the one hand", df532d32). The join above ran while the notes still stood between the
         # halves, so it could not see them; join again now they are gone (only when the recovery
-        # moved something, so every other page_bottom document is untouched).
+        # moved something, so every other page_bottom document is untouched). Never onto a
+        # NOTE: the note block can hold body text the OCR interleaved with a note that runs over
+        # the page (e403008c p. 8: note 15 ends "…that leave the", then the body's "see how this
+        # debate … questioning dialectical materialism.¹⁶"), and joining there buries a body
+        # paragraph, marker and all, inside the note. (Notes stand all through the body of a
+        # whole-issue book, 6bae8fb1, so "only before the first note" is not the same rule.)
         if recovered != combined:
-            recovered = rejoin_page_breaks(recovered)
+            recovered = rejoin_page_breaks(recovered, join_onto_defs=False)
         return recovered
 
 

@@ -1774,6 +1774,8 @@ interface ReconvertOutcome {
   converted: number;
   not_converted: number;
   by_reason: Record<string, number>;
+  /** Lanes the run was never meant to touch: outside its lane choice, or no content. Not misses. */
+  set_aside?: Record<string, number>;
   books: RunFailure[];
 }
 
@@ -1795,9 +1797,15 @@ async function showReconvertOutcome(): Promise<void> {
     return;   // the drained message stands; the outcome is a refinement, not the signal
   }
 
-  el<HTMLElement>('ji-run-current').textContent = outcome.not_converted === 0
+  const aside = outcome.set_aside ?? {};
+  const asideBits = [
+    aside.outside ? `${aside.outside} outside this run's lanes` : '',
+    aside.empty ? `${aside.empty} empty (nothing to reconvert)` : '',
+  ].filter(Boolean);
+  el<HTMLElement>('ji-run-current').textContent = (outcome.not_converted === 0
     ? `all ${outcome.total} books reconverted`
-    : `${outcome.converted} of ${outcome.total} books reconverted — ${outcome.not_converted} not (listed, with why)`;
+    : `${outcome.converted} of ${outcome.total} books reconverted — ${outcome.not_converted} not (listed, with why)`)
+    + (asideBits.length ? ` · set aside: ${asideBits.join(', ')}` : '');
   if (outcome.not_converted > 0) {
     const shown = outcome.books.length;
     renderFailures(outcome.books, `${outcome.not_converted} not reconverted`

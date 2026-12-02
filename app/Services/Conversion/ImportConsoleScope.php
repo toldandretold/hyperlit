@@ -189,8 +189,11 @@ final class ImportConsoleScope
      * every refusal), outside the run's lanes, no content to reconvert, or — the case worth
      * chasing — queued and then nothing.
      *
+     * `total` and `not_converted` count only books the run could reach; lanes outside its lane
+     * choice and lanes with no content are tallied in `set_aside` and not listed.
+     *
      * @return array{run: ?array, total: int, converted: int, not_converted: int,
-     *               by_reason: array<string,int>, books: list<array>}
+     *               by_reason: array<string,int>, set_aside: array<string,int>, books: list<array>}
      */
     public function reconvertOutcome(): array
     {
@@ -202,7 +205,7 @@ final class ImportConsoleScope
             ->orderByDesc('created_at')
             ->first(['id', 'status', 'lanes', 'counts', 'created_at']);
 
-        $empty = ['run' => null, 'total' => 0, 'converted' => 0, 'not_converted' => 0, 'by_reason' => [], 'books' => []];
+        $empty = ['run' => null, 'total' => 0, 'converted' => 0, 'not_converted' => 0, 'by_reason' => [], 'set_aside' => [], 'books' => []];
         if (! $run) {
             return $empty;
         }
@@ -249,6 +252,7 @@ final class ImportConsoleScope
         $htmlSource = \App\Services\JournalHarvest\HtmlLaneCreator::FOUNDATION_SOURCE;
         $out = [];
         $byReason = [];
+        $setAside = [];
         $converted = 0;
         foreach ($rows as $r) {
             if ((int) $r->timestamp >= $startMs) {
@@ -265,6 +269,13 @@ final class ImportConsoleScope
                 ! $r->has_nodes           => ['empty', 'no content to reconvert (has_nodes is false), so the run left it out'],
                 default                   => ['lost', 'not reconverted, and no refusal, failed job or queued job explains it'],
             };
+            // Outside the run's lanes, or nothing to reconvert: the run was never meant to touch
+            // these. Counted on their own line, never as misses — a pdf-only run over tripleC
+            // otherwise read "295 not reconverted" when it had missed two (2026-12-02).
+            if ($status === 'outside' || $status === 'empty') {
+                $setAside[$status] = ($setAside[$status] ?? 0) + 1;
+                continue;
+            }
             $byReason[$status] = ($byReason[$status] ?? 0) + 1;
             if (count($out) < self::OUTCOME_MAX_ROWS) {
                 $out[] = [
@@ -279,10 +290,11 @@ final class ImportConsoleScope
         return [
             'run' => ['id' => $run->id, 'status' => $run->status, 'lanes' => $run->lanes,
                       'started_at' => $startedAt->toIso8601String()],
-            'total' => count($rows),
+            'total' => count($rows) - array_sum($setAside),
             'converted' => $converted,
-            'not_converted' => count($rows) - $converted,
+            'not_converted' => array_sum($byReason),
             'by_reason' => $byReason,
+            'set_aside' => $setAside,
             'books' => $out,
         ];
     }

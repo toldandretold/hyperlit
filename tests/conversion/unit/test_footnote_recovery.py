@@ -757,3 +757,19 @@ def test_page_bottom_join_is_untouched_when_nothing_is_recovered():
     body = 'A sentence with a note.[^1] It ends here.\n\nA new paragraph begins.'
     assert PageBottomAssembler().post_combine(ctx, body).startswith(
         'A sentence with a note.[^1] It ends here.\n\nA new paragraph begins.')
+
+
+def test_second_join_never_buries_body_text_inside_a_note():
+    # e403008c p. 8: the OCR interleaved the body's continuation with note 15, which runs over the
+    # page ("…messages that leave the" / "see how this debate … materialism.¹⁶"). The first join
+    # pass is unchanged; the pass after the note blocks are laid out must not glue the body
+    # paragraph — and marker 16 with it — onto the end of the note.
+    from ingestion.pdf.pdf_shared import rejoin_page_breaks
+    text = ('[^15]: Machlup, p. 660. "…should exclude messages that leave the\n\n'
+            'see how this debate focuses on the concept of information.[^16] But more follows.')
+    kept = rejoin_page_breaks(text, join_onto_defs=False)
+    assert kept.split('\n\n') == text.split('\n\n')
+    # Body prose is still joined in the same pass.
+    body = 'The text runs between cognition and\n\ncommunication on the one hand.'
+    assert rejoin_page_breaks(body, join_onto_defs=False) == (
+        'The text runs between cognition and communication on the one hand.')
