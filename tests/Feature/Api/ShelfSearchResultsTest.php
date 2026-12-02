@@ -31,7 +31,7 @@ function ssrCleanup(): void
 }
 
 beforeEach(fn () => ssrCleanup());
-afterAll(fn () => ssrCleanup());
+afterAll(fn () => withBootedApp(fn () => ssrCleanup()));
 
 function ssrBook(string $title, array $opts = []): string
 {

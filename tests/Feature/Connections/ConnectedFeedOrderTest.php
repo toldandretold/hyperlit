@@ -47,7 +47,7 @@ beforeEach(fn () => cfeedCleanup());
 // in the table, so rows left behind by this file break unrelated suites.
 // afterAll runs after the last RefreshDatabase transaction closes, so the admin
 // deletes cannot deadlock against it.
-afterAll(fn () => cfeedCleanup());
+afterAll(fn () => withBootedApp(fn () => cfeedCleanup()));
 
 /**
  * A public shelf of harvested-shaped articles: `visibility = public,

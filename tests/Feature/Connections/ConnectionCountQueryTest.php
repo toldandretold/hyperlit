@@ -42,7 +42,7 @@ beforeEach(fn () => connCleanup());
 // this file leaves behind. beforeEach alone is not enough here: afterAll runs
 // once the last RefreshDatabase transaction has closed, so the admin deletes
 // cannot deadlock against it.
-afterAll(fn () => connCleanup());
+afterAll(fn () => withBootedApp(fn () => connCleanup()));
 
 /** A public, content-bearing book — the only kind that forms docuverse edges. */
 function connBook(string $suffix, array $opts = []): string

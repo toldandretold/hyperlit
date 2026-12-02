@@ -29,7 +29,7 @@ function ccCleanup(): void
 }
 
 beforeEach(fn () => ccCleanup());
-afterAll(fn () => ccCleanup());
+afterAll(fn () => withBootedApp(fn () => ccCleanup()));
 
 function ccSeedQuestion(string $suffix): array
 {

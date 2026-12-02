@@ -49,7 +49,7 @@ beforeEach(function () {
      */
     Cache::flush();
 });
-afterAll(fn () => jmapCleanup());
+afterAll(fn () => withBootedApp(fn () => jmapCleanup()));
 
 function jmapJournal(): JournalSource
 {

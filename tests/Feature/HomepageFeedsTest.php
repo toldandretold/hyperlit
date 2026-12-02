@@ -36,7 +36,7 @@ function hfeedCleanup(): void
 }
 
 beforeEach(fn () => hfeedCleanup());
-afterAll(fn () => hfeedCleanup());
+afterAll(fn () => withBootedApp(fn () => hfeedCleanup()));
 
 /**
  * Seed LISTED public books (the population the homepage ranks).

@@ -81,8 +81,12 @@ if [ -f public/hot ]; then
   hot="$(tr -d '[:space:]' < public/hot)"
   # Vite may be pinned to a LAN IP that is unreachable; the e2e config maps it to
   # 127.0.0.1, so probe the port locally.
+  # Probe with the hot file's own scheme — Vite serves HTTPS (mkcert) here, and a
+  # plain-http probe of a TLS port gets an empty reply (curl exit 52) every time.
   port="$(printf '%s' "$hot" | sed -E 's#.*:([0-9]+)/?$#\1#')"
-  curl -s -o /dev/null --max-time 5 "http://127.0.0.1:${port}/@vite/client" \
+  scheme="$(printf '%s' "$hot" | sed -E 's#^(https?)://.*#\1#')"
+  [ "$scheme" = "https" ] || scheme="http"
+  curl -sk -o /dev/null --max-time 5 "${scheme}://127.0.0.1:${port}/@vite/client" \
     || problems+=("Vite dev server not reachable on port ${port} (public/hot says $hot)")
 else
   problems+=("public/hot is missing — Vite dev server (npm run dev) is not running")

@@ -32,7 +32,7 @@ function ambigCleanup(): void
 }
 
 beforeEach(fn () => ambigCleanup());
-afterAll(fn () => ambigCleanup());
+afterAll(fn () => withBootedApp(fn () => ambigCleanup()));
 
 function ambigBook(string $suffix): string
 {

@@ -37,7 +37,7 @@ function hskipCleanup(): void
 }
 
 beforeEach(fn () => hskipCleanup());
-afterAll(fn () => hskipCleanup());
+afterAll(fn () => withBootedApp(fn () => hskipCleanup()));
 
 function hskipSeedBook(array $fields = []): string
 {

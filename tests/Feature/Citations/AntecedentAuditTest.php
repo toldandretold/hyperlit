@@ -34,7 +34,7 @@ function anteCleanup(): void
 }
 
 beforeEach(fn () => anteCleanup());
-afterAll(fn () => anteCleanup());
+afterAll(fn () => withBootedApp(fn () => anteCleanup()));
 
 function anteBook(string $suffix): string
 {

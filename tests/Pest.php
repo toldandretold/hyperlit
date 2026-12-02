@@ -143,3 +143,49 @@ function something()
 {
     // ..
 }
+
+/**
+ * Run $fn inside a freshly booted Laravel app — for `afterAll()` / `beforeAll()`.
+ *
+ * Pest runs those hooks as tearDownAfterClass / setUpBeforeClass, OUTSIDE any test's
+ * application: by afterAll the last test's app has been flushed, so a facade call
+ * (`DB::connection(...)`, `Cache::forget(...)`) throws "Target class [config] does not
+ * exist". PHPUnit records that as an AfterLastTestMethodErrored event that belongs to
+ * NO test case — the printer and the JUnit log both show every test green while the run
+ * exits 2, and the cleanup the hook exists for silently never happens. That is how
+ * `php artisan test` reported "4113 passed" and still failed verify:full.
+ *
+ * Usage: `afterAll(fn () => withBootedApp(fn () => fooCleanup()));`
+ */
+function withBootedApp(callable $fn): void
+{
+    // Booting installs Laravel's error + exception handlers (HandleExceptions). Left in
+    // place, PHPUnit marks EVERY later test risky ("did not remove its own handlers") —
+    // so remember what was installed before and unwind back to exactly that.
+    $priorErrorHandler = get_error_handler();
+    $priorExceptionHandler = get_exception_handler();
+
+    $app = require __DIR__ . '/../bootstrap/app.php';
+    $app->make(\Illuminate\Contracts\Console\Kernel::class)->bootstrap();
+
+    \Illuminate\Support\Facades\Facade::clearResolvedInstances();
+    \Illuminate\Support\Facades\Facade::setFacadeApplication($app);
+
+    try {
+        $fn();
+    } finally {
+        foreach ($app['db']->getConnections() as $connection) {
+            $connection->disconnect();
+        }
+        $app->flush();
+        \Illuminate\Support\Facades\Facade::clearResolvedInstances();
+        \Illuminate\Support\Facades\Facade::setFacadeApplication(null);
+
+        while (get_error_handler() !== $priorErrorHandler && get_error_handler() !== null) {
+            restore_error_handler();
+        }
+        while (get_exception_handler() !== $priorExceptionHandler && get_exception_handler() !== null) {
+            restore_exception_handler();
+        }
+    }
+}
