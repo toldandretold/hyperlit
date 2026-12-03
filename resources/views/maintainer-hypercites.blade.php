@@ -163,6 +163,15 @@
             <div class="hx-selected" id="hx-selected" hidden>
                 <div class="hx-selected-meta" id="hx-selected-meta"></div>
                 <blockquote class="hx-selected-quote" id="hx-selected-quote"></blockquote>
+                @unless ($owner)
+                {{-- Why it's wrong, for the case file ✕ reject downloads. Optional: the
+                     expected quote is the case's right answer (`hypercite:replay` PASS/FAIL),
+                     and both are stored on the row as labelled data. --}}
+                <div class="hx-reject-why">
+                    <input type="text" id="hx-expected-quote" autocomplete="off" placeholder="should have matched… (optional)" aria-label="Quotation this citation should have matched (optional)">
+                    <input type="text" id="hx-reject-note" autocomplete="off" placeholder="note (optional)" aria-label="Why this candidate is wrong (optional)">
+                </div>
+                @endunless
                 <div class="hx-selected-actions">
                     {{-- Occurrence picker. A quote can appear many times in the
                          cited work and only a human can say which one the
@@ -175,7 +184,10 @@
                         <button type="button" class="hx-occ-btn" id="hx-occ-next" aria-label="Next occurrence">↓</button>
                     </span>
                     <button type="button" id="hx-approve" title="Mint the hypercite: the quoted passage in the cited article becomes the target, and a ↗ appears after the citation marker in the citing article.">✓ hypercite</button>
-                    <button type="button" id="hx-reject" title="Not a valid link — recorded, and kept as labeled data for the auto-approve policy.">✕ reject</button>
+                    <button type="button" id="hx-reject" title="Not a valid link — recorded, and kept as labeled data for the auto-approve policy.@unless ($owner) Downloads the matching case (php artisan hypercite:import-cases --downloads).@endunless">✕ reject</button>
+                    @unless ($owner)
+                    <button type="button" id="hx-case" title="Download this candidate's matching case without a verdict — for a wrong LOCATION, or a good match worth keeping as a fixture. php artisan hypercite:import-cases --downloads">⤓ case</button>
+                    @endunless
                     <button type="button" id="hx-revert" hidden title="Undo this hypercite: the ↗ is removed from the citing article and the link deleted; the candidate returns to matched for re-review.">↩ revert</button>
                     <span class="hx-actions-status" id="hx-selected-status" role="status" aria-live="polite"></span>
                 </div>
@@ -228,7 +240,7 @@
             <li><strong>⌕ detect candidates</strong> walks every held book of this collection (a journal's imported articles, or a public shelf's items): each book's resolved citations are intersected with the works we hold (any held book, not just this collection), each in-text marker becomes a candidate, quotes near markers are detected, and each quote is searched for in the cited text. Re-running is safe — it upserts, and your verdicts survive.</li>
             <li><strong>One row per citation site.</strong> A quote badge means the citation carries a direct quote; the method badge (exact / normalized / fuzzy) says how the quote was found in the cited text. Rows without a quote are context — reviewable, not appliable.</li>
             <li><strong>Click a row</strong> to load the citing article (left, at the citation's paragraph) beside the cited article (right, at the matched passage). Both are the real reader.</li>
-            <li><strong>✓ hypercite</strong> mints it: a hypercite row on the cited article and a ↗ link after the citation marker in the citing one. <strong>✕ reject</strong> records the no — rejections survive re-detects and train the auto-approve policy.</li>
+            <li><strong>✓ hypercite</strong> mints it: a hypercite row on the cited article and a ↗ link after the citation marker in the citing one. <strong>✕ reject</strong> records the no — rejections survive re-detects and train the auto-approve policy.@unless ($owner) It also downloads the candidate's <em>case</em> (fill in "should have matched…" first and it becomes the case's expected answer); <code>php artisan hypercite:import-cases --downloads</code> replays it locally and shows why the matcher chose what it chose. <strong>⤓ case</strong> downloads one without a verdict.@endunless</li>
             <li><strong>A 409 on approve</strong> means a book changed since detection (usually a reconvert) — press detect again and re-review.</li>
             <li><strong>most cited</strong> ranks the works this collection's books cite. Import the big external OA ones, re-run detect, and their quotes become matchable too.</li>
         </ol>

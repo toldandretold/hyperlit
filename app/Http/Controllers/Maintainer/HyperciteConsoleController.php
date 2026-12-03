@@ -10,6 +10,7 @@ use App\Models\JournalSource;
 use App\Services\Connections\ConnectionRefresher;
 use App\Services\Hypercites\AutoApprovePolicy;
 use App\Services\Hypercites\CitedWorksQuery;
+use App\Services\Hypercites\HyperciteCaseBuilder;
 use App\Services\Hypercites\HyperciteMinter;
 use App\Services\Hypercites\MatchLocations;
 use App\Services\Hypercites\WorkbenchActor;
@@ -619,7 +620,7 @@ class HyperciteConsoleController extends Controller
 
         $candidate = $db->table('hypercite_candidates')
             ->where('id', $id)
-            ->first(['id', 'hypercite_id', 'match_locations', 'shelf_id', 'citing_book', 'cited_book']);
+            ->first(['id', 'hypercite_id', 'match_locations', 'quote_text', 'shelf_id', 'citing_book', 'cited_book']);
 
         // Moving the target is a write about the citing book's future link — same
         // ownership rule as reject (own citing book), and out-of-scope is not found.
@@ -655,6 +656,10 @@ class HyperciteConsoleController extends Controller
             'match_char_data' => $locations[$index]['char_data'] ?? [],
             'match_method'    => $mirror['match_method'],
             'match_score'     => $mirror['match_score'],
+            // Set when the chosen location belongs to a different quotation of
+            // the sentence (MatchLocations::mirror) — the card and the citing
+            // pane switch to it.
+            'quote_text'      => $mirror['quote_text'] ?? $candidate->quote_text,
         ]);
     }
 
@@ -724,14 +729,54 @@ class HyperciteConsoleController extends Controller
         return response()->json(['reverted' => true]);
     }
 
-    /** POST /api/maintainer/hypercites/candidates/{id}/reject */
+    /**
+     * POST /api/maintainer/hypercites/candidates/{id}/reject
+     *
+     * Optional body: `note` (why it's wrong) and `expected_quote` (what it should
+     * have matched). Both are stored on the row and become the downloaded case's
+     * expected answer — the console fetches the case right after a reject.
+     */
     public function reject(Request $request, string $id, HyperciteMinter $minter)
     {
-        if (! $minter->reject($id, $request->user()?->id, $this->actor($request))) {
+        $data = $request->validate([
+            'note'           => ['nullable', 'string', 'max:2000'],
+            'expected_quote' => ['nullable', 'string', 'max:2000'],
+        ]);
+        $reviewNote = array_filter([
+            'note'           => trim((string) ($data['note'] ?? '')),
+            'expected_quote' => trim((string) ($data['expected_quote'] ?? '')),
+        ], fn ($v) => $v !== '');
+
+        if (! $minter->reject($id, $request->user()?->id, $this->actor($request), $reviewNote ?: null)) {
             return response()->json(['message' => 'Candidate not found or not rejectable.'], 422);
         }
 
         return response()->json(['rejected' => true]);
+    }
+
+    /**
+     * GET /api/maintainer/hypercites/candidates/{id}/case — the candidate as a
+     * self-contained, offline-replayable JSON case (HyperciteCaseBuilder): the
+     * citing paragraph and detector inputs, the whole cited book, and a fresh
+     * trace of what the matcher does with them today. Feeds
+     * `php artisan hypercite:import-cases --downloads`.
+     *
+     * Operator-only (it carries other people's private text); the shelf-owner
+     * workbench has no such route. Built synchronously: one paragraph plus one
+     * cited book is far inside the CDN's origin timeout.
+     */
+    public function caseDownload(string $id, HyperciteCaseBuilder $builder)
+    {
+        $case = $builder->build($id);
+        if ($case === null) {
+            return response()->json(['message' => 'Candidate not found.'], 404);
+        }
+
+        $name = HyperciteCaseBuilder::filename($case);
+
+        return response()->streamDownload(function () use ($case) {
+            echo json_encode($case, JSON_PRETTY_PRINT | JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES | JSON_INVALID_UTF8_SUBSTITUTE);
+        }, $name, ['Content-Type' => 'application/json; charset=utf-8']);
     }
 
     public function batchApprove(Request $request, string $slug, HyperciteMinter $minter)

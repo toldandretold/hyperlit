@@ -43,7 +43,7 @@ final class MatchLocations
         $index = isset($locations[$index]) ? $index : 0;
         $chosen = $locations[$index];
 
-        return [
+        $mirror = [
             'match_location_index' => $index,
             'match_node_ids'       => json_encode($chosen['node_ids']),
             'match_char_data'      => json_encode($chosen['char_data']),
@@ -51,6 +51,15 @@ final class MatchLocations
             'match_score'          => $chosen['score'],
             'cited_content_hash'   => $chosen['cited_content_hash'] ?? null,
         ];
+        // A sentence with two quotations offers a location per quotation, so
+        // choosing a location also chooses WHICH words are the quote — the
+        // minter splices and records `quote_text`. Locations written before
+        // readings were merged carry no `quote`; their row's text stands.
+        if (isset($chosen['quote']) && is_string($chosen['quote'])) {
+            $mirror['quote_text'] = $chosen['quote'];
+        }
+
+        return $mirror;
     }
 
     /**

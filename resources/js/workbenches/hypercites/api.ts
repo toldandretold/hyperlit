@@ -37,6 +37,8 @@ export interface MatchLocation {
   char_data: Record<string, { charStart: number; charEnd: number }>;
   method: 'exact' | 'normalized' | 'fts_fuzzy';
   score: number | string;
+  /** Which quotation of the sentence this location matched (absent on rows detected before readings were merged). */
+  quote?: string;
 }
 
 export interface Candidate {
@@ -266,11 +268,19 @@ export const api = {
   approve: (id: string) =>
     postJson<ApproveResult>(`${apiRoot}/candidates/${encodeURIComponent(id)}/approve`, {}),
 
-  reject: (id: string) =>
+  reject: (id: string, why: { note?: string; expected_quote?: string } = {}) =>
     postJson<{ rejected?: boolean; message?: string }>(
       `${apiRoot}/candidates/${encodeURIComponent(id)}/reject`,
-      {},
+      why,
     ),
+
+  /**
+   * The candidate's offline-replayable matching case (operator console only —
+   * the shelf-owner workbench has no case route). A plain GET returning an
+   * attachment, so navigating to it downloads without leaving the page.
+   */
+  caseUrl: (id: string): string | null =>
+    isOwnerApi() ? null : `/api/maintainer/hypercites/candidates/${encodeURIComponent(id)}/case`,
 
   revert: (id: string) =>
     postJson<{ reverted?: boolean; refusal?: string; message?: string }>(
@@ -280,7 +290,7 @@ export const api = {
 
   /** Move which occurrence of the quote the hypercite will land on. */
   chooseOccurrence: (id: string, index: number) =>
-    postJson<{ chosen?: number; refusal?: string; message?: string }>(
+    postJson<{ chosen?: number; quote_text?: string | null; refusal?: string; message?: string }>(
       `${apiRoot}/candidates/${encodeURIComponent(id)}/occurrence`,
       { index },
     ),

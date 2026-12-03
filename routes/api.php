@@ -955,6 +955,10 @@ Route::middleware(['auth:sanctum', 'admin'])->group(function () {
         ->where('id', '[0-9a-f-]{36}');
     Route::post('/maintainer/hypercites/candidates/{id}/reject', [\App\Http\Controllers\Maintainer\HyperciteConsoleController::class, 'reject'])
         ->where('id', '[0-9a-f-]{36}');
+    // The candidate as an offline-replayable case file (`hypercite:import-cases`).
+    Route::get('/maintainer/hypercites/candidates/{id}/case', [\App\Http\Controllers\Maintainer\HyperciteConsoleController::class, 'caseDownload'])
+        ->where('id', '[0-9a-f-]{36}')
+        ->middleware('throttle:30,1,hypercite-case');
     Route::post('/maintainer/hypercites/candidates/{id}/revert', [\App\Http\Controllers\Maintainer\HyperciteConsoleController::class, 'revert'])
         ->where('id', '[0-9a-f-]{36}');
     // Not a verdict — moves which of the quote's occurrences in the cited work

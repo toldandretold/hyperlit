@@ -362,8 +362,12 @@ class HyperciteMinter
      * `rejected` row is skipped by every later re-detect, so rejecting one
      * would strand its live hypercite and its ↗ with nothing tracking them.
      * Revert first.
+     *
+     * @param ?array{note?:?string, expected_quote?:?string} $reviewNote why it is
+     *        wrong, and the quotation it should have matched — stored as labelled
+     *        data and carried into the downloaded hypercite case.
      */
-    public function reject(string $candidateId, ?int $reviewerId, ?WorkbenchActor $actor = null): bool
+    public function reject(string $candidateId, ?int $reviewerId, ?WorkbenchActor $actor = null, ?array $reviewNote = null): bool
     {
         // A shelf owner may only decline suggestions about their OWN citing book:
         // rejecting someone else's (or a commons) candidate would hide it from the
@@ -385,6 +389,7 @@ class HyperciteMinter
                 'status'      => 'rejected',
                 'reviewed_by' => $reviewerId,
                 'reviewed_at' => now(),
+                'review_note' => $reviewNote ? json_encode($reviewNote) : null,
                 'updated_at'  => now(),
             ]) > 0;
     }

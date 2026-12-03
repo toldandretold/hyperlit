@@ -82,6 +82,12 @@ tests/conversion/cases/*
 # for `failure:import-cases`. README.md is the only tracked thing under cases/.
 tests/failures/cases/*
 !tests/failures/cases/README.md
+# Hypercite drop-folder: hypercite-case-*.json downloaded from /maintainer/hypercites/…
+# (✕ reject / ⤓ case) for `hypercite:import-cases`. README.md is the only tracked thing;
+# cases-local/ holds fixtures whose books' licences don't allow committing them.
+tests/hypercites/cases/*
+!tests/hypercites/cases/README.md
+tests/hypercites/cases-local/
 tests/conversion/vibe_eval_report.json
 tests/conversion/vibe_eval_report.md
 # OCR version-comparison harness: drop input PDFs in -in/, generated caches +

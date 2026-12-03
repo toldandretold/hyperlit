@@ -75,6 +75,12 @@ class QuoteDetector
      * @param int[] $markerOffsets EVERY citation-marker offset in the node,
      *        this one included. A quote belongs to the citation that
      *        attributes it, and only that one — see spanOwner.
+     * @param ?string $citedTitle the cited work's title. A quoted span that IS
+     *        that title is the work being NAMED, not quoted — see isTitleSpan.
+     * @param ?array $trace filled with what the detector considered: every
+     *        quoted span it examined (kept or refused, and why), the reading it
+     *        preferred and the candidate order. Written on every call; the
+     *        hypercite case export and `hypercite:replay` read it.
      * @return ?array{kind:string, text:string, node_id:string, candidates:string[]}
      */
     public function detect(
@@ -84,6 +90,52 @@ class QuoteDetector
         array $prevNodes = [],
         array $nextNodes = [],
         array $markerOffsets = [],
+        ?string $citedTitle = null,
+        ?array &$trace = null,
+    ): ?array {
+        $this->spanLog = [];
+        $result = $this->detectQuote($plainText, $markerOffset, $node, $prevNodes, $nextNodes, $markerOffsets, $citedTitle);
+        $trace = [
+            'spans'  => $this->spanLog,
+            'result' => $result,
+        ];
+
+        return $result;
+    }
+
+    /**
+     * Spans examined by the current detect() call, for its trace. Bounded:
+     * the scan itself is bounded per opener, but a long paragraph of scare
+     * quotes should not balloon a case file.
+     *
+     * @var list<array<string, mixed>>
+     */
+    private array $spanLog = [];
+
+    private const SPAN_LOG_MAX = 60;
+
+    /** @param array<string, mixed> $entry */
+    private function logSpan(array $entry): void
+    {
+        if (count($this->spanLog) < self::SPAN_LOG_MAX) {
+            $this->spanLog[] = $entry;
+        }
+    }
+
+    /**
+     * @param NodeShape $node
+     * @param NodeShape[] $prevNodes
+     * @param NodeShape[] $nextNodes
+     * @param int[] $markerOffsets
+     */
+    private function detectQuote(
+        string $plainText,
+        int $markerOffset,
+        array $node,
+        array $prevNodes,
+        array $nextNodes,
+        array $markerOffsets,
+        ?string $citedTitle,
     ): ?array {
         // Our own marker always counts, whether the caller passed "all
         // markers" or only the others (and an empty list means "just me" —
@@ -91,6 +143,34 @@ class QuoteDetector
         $markerOffsets = array_values(array_unique(array_merge($markerOffsets, [$markerOffset])));
 
         $spans = $this->detectInline($plainText, $markerOffset, $markerOffsets);
+
+        // A span that IS the cited work's title names the work rather than
+        // quoting it — `as Marx put it in “Critique of the Gotha Program”
+        // (1970/1875), “the last form of state of bourgeois society”`. Left in,
+        // it is the reading NEAREST the marker (so the fallback) and it is
+        // guaranteed to "match" the cited book: its own title heading. When the
+        // real quotation then misses the strict pass by one word (`the` vs the
+        // source's `this`), the title wins and the hypercite lands on the h1.
+        // Dropped here, the real quotation becomes the fallback reading and gets
+        // the fuzzy ladder it needed. A title with nothing else quoted is simply
+        // not a quotation.
+        if ($citedTitle !== null && $citedTitle !== '' && $spans !== []) {
+            $kept = [];
+            foreach ($spans as $span) {
+                if ($this->isTitleSpan($span['text'], $citedTitle)) {
+                    foreach ($this->spanLog as $k => $entry) {
+                        if (($entry['kept'] ?? false) && $entry['text'] === $span['text']) {
+                            $this->spanLog[$k]['kept'] = false;
+                            $this->spanLog[$k]['reason'] = 'title_of_cited_work';
+                        }
+                    }
+                } else {
+                    $kept[] = $span;
+                }
+            }
+            $spans = $kept;
+        }
+
         if ($spans !== []) {
             // Fallback reading: closer nearest the marker (what a single-pass
             // scanner picks). Candidates: longest first — a longer span that
@@ -493,11 +573,26 @@ class QuoteDetector
                 $openAbs = $scanStart + $i;
                 $closeAbs = $scanStart + $j;
                 $distance = abs($markerOffset - $closeAbs);
-                if ($normLen >= $minChars
-                    && $distance <= $maxGap
-                    && $this->spanOwner($markerOffsets, $openAbs, $closeAbs, $maxGap) === $markerOffset) {
+                $owner = $this->spanOwner($markerOffsets, $openAbs, $closeAbs, $maxGap);
+                $refusal = match (true) {
+                    $normLen < $minChars        => 'too_short',
+                    $distance > $maxGap         => 'too_far_from_marker',
+                    $owner !== $markerOffset    => 'owned_by_other_marker',
+                    default                     => null,
+                };
+                if ($refusal === null) {
                     $spans[] = ['text' => trim($inner), 'distance' => $distance, 'len' => $normLen];
                 }
+                $this->logSpan([
+                    'text'     => trim($inner),
+                    'open'     => $openAbs,
+                    'close'    => $closeAbs,
+                    'distance' => $distance,
+                    'len'      => $normLen,
+                    'owner'    => $owner,
+                    'kept'     => $refusal === null,
+                    'reason'   => $refusal,
+                ]);
 
                 $closersSeen++;
                 // Double quotes: the first closer is THE closer. Single quotes:
@@ -555,6 +650,52 @@ class QuoteDetector
         }
 
         return $before;
+    }
+
+    /**
+     * Is this quoted span the cited work's TITLE (named, not quoted)?
+     *
+     * Compared after the same normalisation QuoteLocator searches with, against
+     * the full title and against its main title (before a `:` / ` - ` subtitle
+     * — a citing author rarely reproduces the subtitle). Near-equality, not
+     * equality: a citing author's spelling of a title drifts (`Program` for the
+     * edition's `Programme`), and that drift is exactly the case that bit. The
+     * length guard keeps a long quotation that merely CONTAINS the title from
+     * reading as one.
+     */
+    public function isTitleSpan(string $span, string $citedTitle): bool
+    {
+        $norm = fn (string $s): string => mb_strtolower(trim(AnnotationReattachmentService::normalize($s)['text']));
+        $spanNorm = $norm($span);
+        if ($spanNorm === '') {
+            return false;
+        }
+
+        $variants = [$norm($citedTitle)];
+        $main = preg_split('/\s*(?::|\s[-\x{2013}\x{2014}]\s)\s*/u', $citedTitle, 2)[0] ?? '';
+        if ($main !== '' && $main !== $citedTitle) {
+            $variants[] = $norm($main);
+        }
+
+        foreach ($variants as $title) {
+            if ($title === '') {
+                continue;
+            }
+            if ($spanNorm === $title) {
+                return true;
+            }
+            $a = mb_strlen($spanNorm);
+            $b = mb_strlen($title);
+            if (min($a, $b) / max($a, $b) < 0.8) {
+                continue;
+            }
+            similar_text($spanNorm, $title, $percent);
+            if ($percent >= 90.0) {
+                return true;
+            }
+        }
+
+        return false;
     }
 
     /** @param int[] $markerOffsets */

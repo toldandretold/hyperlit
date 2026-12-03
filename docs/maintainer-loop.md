@@ -111,6 +111,10 @@ Deploy the fix (`migrate` if needed, `queue:restart` always), then back on `/mai
 
 `/maintainer` is a namespace, not a page — it is prefixed so no book can ever be shadowed by it (see `config/reserved-routes.php` and its gate, `tests/Feature/Routing/ReservedRoutesTest.php`). `/maintainer/conversion` is this loop; `/maintainer/jobs` is the same shape applied to **failed queue jobs**: failures grouped by job class + normalised exception (87 rows are usually ~5 bugs), with per-group retry, forget, and a downloadable case bundle whose README is the prompt. Its drop-folder is `tests/failures/cases/` and its dev command is `php artisan failure:import-cases --downloads` — deliberately the same muscle memory as `book:import-cases`. A data-shaped job failure (one book's content breaks an assumption) hands off to THIS loop via `book:export`.
 
+## The hypercite loop: `/maintainer/hypercites/{slug}`
+
+Same shape again, for hypercite MATCHING. **✕ reject** on a candidate (optionally with "should have matched…" filled in) records the verdict and downloads `hypercite-case-<book>-<id>.json`: the citing paragraph and the exact inputs `QuoteDetector` received, the whole cited book, the reviewer's expected quote, and a trace of what today's matcher does with them. **⤓ case** downloads one without a verdict. On the dev machine `php artisan hypercite:import-cases --downloads` sweeps them into `tests/hypercites/cases/` and replays each offline, printing every quoted span the detector examined (kept or refused, and why), which reading it preferred, what the locator found for each, and PASS/FAIL against the expected quote; `php artisan hypercite:replay <file>` re-runs one while you fix `app/Services/Hypercites/`. The contract is `tests/hypercites/cases/README.md`.
+
 ## Where things live
 
 - Queue + flags: `conversion_flags` table, `App\Models\ConversionFlag`, `App\Services\Conversion\ReconvertQueue`, `library:reconvert-queue` / `library:flag-sweep` commands.

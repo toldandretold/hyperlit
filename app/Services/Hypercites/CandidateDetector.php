@@ -234,6 +234,9 @@ class CandidateDetector
                         // citation a quote belongs to. Co-citations share one
                         // offset ("(A 2020; B 2021)"), so both legitimately own it.
                         $allMarkerOffsets,
+                        // A quoted span that IS the cited title names the work,
+                        // it does not quote it (QuoteDetector::isTitleSpan).
+                        $cited['title'] ?? null,
                     );
 
                     [$claimStart, $claimEnd] = $this->quotes->sentenceBounds($plain, (int) $markerOffset);
@@ -275,41 +278,8 @@ class CandidateDetector
                             ??= $db->table('nodes')->where('book', $cited['book'])
                                 ->orderBy('startLine')->get(['node_id', 'content', 'plainText', 'type'])->all();
 
-                        // Resolve competing readings of the quote against the
-                        // CITED TEXT, longest first: a single-quote house style
-                        // makes a possessive plural (`learners'`) identical to a
-                        // closing mark, so the citing side alone cannot say
-                        // where the quote ends — but the source can. Strict
-                        // evidence only (no fuzzy) while choosing; the fallback
-                        // reading below still gets the full ladder.
-                        $candidates = $quote['candidates'] ?? [$quote['text']];
-                        $locations = [];
-                        $matchedText = $quote['text'];
-
-                        if (count($candidates) > 1) {
-                            foreach ($candidates as $candidate) {
-                                $found = $this->locator->locateAll(
-                                    $citedNodes,
-                                    $this->searchText($quote['kind'], $candidate),
-                                    allowFuzzy: false,
-                                    citedTitle: $cited['title'] ?? null,
-                                );
-                                if ($found !== []) {
-                                    $locations = $found;
-                                    $matchedText = $candidate;
-                                    break;
-                                }
-                            }
-                        }
-                        // Nothing verified (or only one reading): the
-                        // nearest-closer reading, full ladder including fuzzy.
-                        if ($locations === []) {
-                            $locations = $this->locator->locateAll(
-                                $citedNodes,
-                                $this->searchText($quote['kind'], $quote['text']),
-                                citedTitle: $cited['title'] ?? null,
-                            );
-                        }
+                        ['locations' => $locations, 'matched_text' => $matchedText] =
+                            $this->resolveQuote($quote, $citedNodes, $cited['title'] ?? null);
 
                         if ($locations !== []) {
                             $counts['matched']++;
@@ -359,6 +329,196 @@ class CandidateDetector
      * An unbudgeted run (`$deadline === null`, the CLI's `--sync` path) never defers: there is
      * no continuation to defer TO, so deferring would silently drop the book.
      */
+    /**
+     * Locate EVERY reading of a detected quote in the cited text, and merge the
+     * results into the one ranked location list the occurrence picker steps
+     * through — each location tagged with the reading (`quote`) it belongs to.
+     *
+     * Readings are the distinct quoted spans the detector kept for this marker:
+     * two quotations in one sentence ("as X put it, 'A' … 'B'"), or competing
+     * closers of one single-quoted span (`learners'` reads like a closing
+     * mark). The old rule stopped at the first reading that matched strictly
+     * and only fuzzy-searched the nearest one, so the second quotation of a
+     * sentence was either never searched or never shown — the reviewer could
+     * only reject. Now every reading gets the full ladder (exact → normalised
+     * → straddle → fuzzy) and the reviewer chooses.
+     *
+     * Order: readings found strictly first (longest first — a longer verbatim
+     * span is better evidence than its own prefix), then fuzzy-only readings
+     * by score. The list opens with each reading's BEST location, so stepping
+     * the picker shows every quotation before any reading's second-best
+     * occurrence; location 0 is the default the mirror columns carry. A
+     * location overlapping one already kept (a shorter competing closer landing
+     * on the same words) is dropped, so `match_occurrences` still counts
+     * places, not readings.
+     *
+     * Pure over its arguments (the locator reads only config), which is what
+     * lets `hypercite:replay` re-run it offline from a downloaded case.
+     *
+     * @param array{kind:string, text:string, candidates?:string[]} $quote
+     * @param array<int, object> $citedNodes ordered by startLine
+     * @param ?array $trace filled with each reading tried and what the locator
+     *        returned for it
+     * @return array{locations: list<array>, matched_text: string}
+     */
+    public function resolveQuote(array $quote, array $citedNodes, ?string $citedTitle, ?array &$trace = null): array
+    {
+        $readings = $quote['candidates'] ?? [$quote['text']];
+        if (! in_array($quote['text'], $readings, true)) {
+            $readings[] = $quote['text'];
+        }
+        $trace = ['tries' => [], 'matched_text' => null, 'via' => null];
+
+        $found = [];
+        foreach ($readings as $order => $reading) {
+            $locations = $this->locator->locateAll(
+                $citedNodes,
+                $this->searchText($quote['kind'], $reading),
+                citedTitle: $citedTitle,
+            );
+            $trace['tries'][] = self::traceTry($reading, 'full_ladder', $locations);
+            if ($locations !== []) {
+                $strict = ($locations[0]['method'] ?? '') !== 'fts_fuzzy';
+                $found[] = [
+                    'reading'   => $reading,
+                    'strict'    => $strict,
+                    'best'      => (float) ($locations[0]['score'] ?? 0),
+                    'order'     => $order,
+                    'locations' => array_map(fn (array $l) => $l + ['quote' => $reading], $locations),
+                ];
+            }
+        }
+
+        if ($found === []) {
+            return ['locations' => [], 'matched_text' => $quote['text']];
+        }
+
+        // Strict before fuzzy; strict keeps the detector's longest-first order,
+        // fuzzy goes by score.
+        usort($found, function (array $a, array $b): int {
+            if ($a['strict'] !== $b['strict']) {
+                return $a['strict'] ? -1 : 1;
+            }
+
+            return $a['strict']
+                ? $a['order'] <=> $b['order']
+                : $b['best'] <=> $a['best'];
+        });
+
+        $merged = [];
+        $keep = function (array $location) use (&$merged): void {
+            foreach ($merged as $kept) {
+                if (self::overlaps($kept, $location)) {
+                    return;
+                }
+            }
+            $merged[] = $location;
+        };
+        foreach ($found as $f) {
+            $keep($f['locations'][0]);
+        }
+        foreach ($found as $f) {
+            foreach (array_slice($f['locations'], 1) as $location) {
+                $keep($location);
+            }
+        }
+        $merged = array_slice($merged, 0, max(1, (int) config('hypercites.max_match_locations', 12)));
+
+        $matched = (string) $merged[0]['quote'];
+        $trace['matched_text'] = $matched;
+        $trace['via'] = count(array_unique(array_column($merged, 'quote'))) > 1 ? 'several_readings' : 'one_reading';
+
+        return ['locations' => $merged, 'matched_text' => $matched];
+    }
+
+    /** Do two locations cover any of the same characters of the same node? */
+    private static function overlaps(array $a, array $b): bool
+    {
+        foreach ((array) ($a['char_data'] ?? []) as $nodeId => $span) {
+            $other = $b['char_data'][$nodeId] ?? null;
+            if ($other !== null
+                && $span['charStart'] < $other['charEnd']
+                && $other['charStart'] < $span['charEnd']) {
+                return true;
+            }
+        }
+
+        return false;
+    }
+
+    /** @param list<array> $found */
+    private static function traceTry(string $text, string $mode, array $found): array
+    {
+        return [
+            'text'      => $text,
+            'mode'      => $mode,
+            'found'     => count($found),
+            'locations' => array_map(fn (array $l) => [
+                'node_ids'  => $l['node_ids'] ?? [],
+                'method'    => $l['method'] ?? null,
+                'score'     => $l['score'] ?? null,
+                'char_data' => $l['char_data'] ?? null,
+            ], array_slice($found, 0, 5)),
+        ];
+    }
+
+    /**
+     * Everything QuoteDetector::detect is handed for ONE citation, rebuilt
+     * from the database exactly as detect() builds it — the hypercite case
+     * export captures this so a case replays offline against the same inputs.
+     * Null when the citing node or the marker can no longer be found (the
+     * citing book was edited or reconverted since detection).
+     *
+     * @return ?array{plainText:string, marker_offset:int, node:array, prev_nodes:array, next_nodes:array, marker_offsets:int[]}
+     */
+    public function detectorInputFor(string $citingBook, string $nodeId, string $refId): ?array
+    {
+        $db = DB::connection('pgsql_admin');
+
+        $entry = null;
+        foreach ($this->parser->parseCitationNodes($citingBook) as $parsed) {
+            if ($parsed['node_id'] === $nodeId) {
+                $entry = $parsed;
+                break;
+            }
+        }
+        if ($entry === null || ! isset($entry['citationPositions'][$refId])) {
+            return null;
+        }
+
+        $nodesById = [];
+        $order = [];
+        foreach ($db->table('nodes')->where('book', $citingBook)
+            ->orderBy('startLine')->get(['node_id', 'content', 'plainText', 'type']) as $i => $n) {
+            $nodesById[$n->node_id] = $n;
+            $order[$n->node_id] = $i;
+        }
+        [$prev, $next] = $this->neighbourWindow($nodesById, array_keys($order), $order[$nodeId] ?? null);
+
+        return [
+            'plainText'      => $entry['plainText'],
+            'marker_offset'  => (int) $entry['citationPositions'][$refId],
+            'node'           => $this->nodeShape($nodesById[$nodeId] ?? null, $nodeId, $entry['plainText']),
+            'prev_nodes'     => $prev,
+            'next_nodes'     => $next,
+            'marker_offsets' => array_map('intval', array_values($entry['citationPositions'])),
+        ];
+    }
+
+    /**
+     * The title detection hands the locator and the detector for a cited work:
+     * the canonical's title, else the held version's library title — the same
+     * fallback heldCitedWorksByRefId applies.
+     */
+    public function citedTitleFor(?string $canonicalId, string $citedBook): ?string
+    {
+        $title = $canonicalId
+            ? CanonicalSource::on('pgsql_admin')->find($canonicalId)?->title
+            : null;
+
+        return $title ?: DB::connection('pgsql_admin')->table('library')->where('book', $citedBook)->value('title');
+    }
+
     public static function scanVerdict(int $refRows, ?int $deadline, int $now, int $maxRows, int $reserve): string
     {
         if ($refRows > $maxRows) {

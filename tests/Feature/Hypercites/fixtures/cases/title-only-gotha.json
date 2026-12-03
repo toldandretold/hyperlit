@@ -1,0 +1,90 @@
+{
+    "schema_version": 1,
+    "case_kind": "hypercite",
+    "exported_at": "2026-12-03T00:00:00+00:00",
+    "_fixture_note": "Only the cited work's title is in quotes: nothing is quoted, so nothing may be linked (it used to land on the title heading).",
+    "scope": {
+        "journal_slug": null,
+        "shelf_id": null
+    },
+    "candidate": {
+        "id": "fixture",
+        "citing_book": "fixture_citing",
+        "cited_book": "fixture_gotha",
+        "reference_id": "marx1970b",
+        "status": "rejected",
+        "quote_text": "Critique of the Gotha Program",
+        "match_method": "exact"
+    },
+    "review": {
+        "expected_status": "no_quote",
+        "verdict": "rejected",
+        "note": null,
+        "expected_quote": null
+    },
+    "citing": {
+        "library": {
+            "title": "Synthetic citing article",
+            "license": "CC0"
+        },
+        "reference_kind": "bibliography",
+        "reference": {
+            "referenceId": "marx1970b",
+            "content": "Marx, Karl. 1970/1875. Critique of the Gotha Programme. Moscow: Progress Publishers."
+        }
+    },
+    "detector_input": {
+        "plainText": "Democracy, as Marx argued in “Critique of the Gotha Program” (1970/1875), is the terrain on which class struggle is fought out.",
+        "marker_offset": 62,
+        "node": {
+            "node_id": "fixture_citing_n1",
+            "plainText": "Democracy, as Marx argued in “Critique of the Gotha Program” (1970/1875), is the terrain on which class struggle is fought out.",
+            "content": "<p>Democracy, as Marx argued in “Critique of the Gotha Program” (1970/1875), is the terrain on which class struggle is fought out.</p>",
+            "is_blockquote": false
+        },
+        "prev_nodes": [],
+        "next_nodes": [],
+        "marker_offsets": [
+            62
+        ],
+        "cited_title": "Critique of the Gotha Programme"
+    },
+    "cited": {
+        "library": {
+            "title": "Critique of the Gotha Programme",
+            "license": "Public-Domain"
+        },
+        "title": "Critique of the Gotha Programme",
+        "nodes": [
+            {
+                "node_id": "gotha_n1",
+                "startLine": "100",
+                "type": "h1",
+                "plainText": "Critique of the Gotha Programme",
+                "content": "<h1 id=\"100\">Critique of the Gotha Programme</h1>"
+            },
+            {
+                "node_id": "gotha_n2",
+                "startLine": "200",
+                "type": "p",
+                "plainText": "Critique of the Gotha Programme is a critique of the draft programme of the United Workers' Party of Germany.",
+                "content": "<p id=\"200\">Critique of the Gotha Programme is a critique of the draft programme of the United Workers' Party of Germany.</p>"
+            },
+            {
+                "node_id": "gotha_n3",
+                "startLine": "300",
+                "type": "p",
+                "plainText": "It was published in English for the first time in: K. Marx, Critique of the Gotha Programme, London.",
+                "content": "<p id=\"300\">It was published in English for the first time in: K. Marx, Critique of the Gotha Programme, London.</p>"
+            },
+            {
+                "node_id": "gotha_n4",
+                "startLine": "400",
+                "type": "p",
+                "plainText": "Even vulgar democracy, which sees the millennium in the democratic republic, and has no suspicion that it is precisely in this last form of state of bourgeois society that the class struggle has to be fought out to a conclusion.",
+                "content": "<p id=\"400\">Even vulgar democracy, which sees the millennium in the democratic republic, and has no suspicion that it is precisely in this last form of state of bourgeois society that the class struggle has to be fought out to a conclusion.</p>"
+            }
+        ]
+    },
+    "config": []
+}

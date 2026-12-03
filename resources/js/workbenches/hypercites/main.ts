@@ -406,11 +406,20 @@ function initDetail(boot: ConsoleBoot): void {
 
     const at = c.match_location_index;
     wrap.hidden = false;
-    count.textContent = `${at + 1} / ${total}`;
+    // When the sentence's quotations each matched, say WHICH one this location
+    // is — "2 / 3 · quote B" — so the reviewer can tell "same words, another
+    // place" from "the other quotation".
+    const readings = [...new Set((c.match_locations ?? []).map((l) => l.quote).filter((q): q is string => !!q))];
+    const reading = c.match_locations?.[at]?.quote;
+    const which = readings.length > 1 && reading
+      ? ` · quote ${String.fromCharCode(65 + readings.indexOf(reading))} of ${readings.length}`
+      : '';
+    count.textContent = `${at + 1} / ${total}${which}`;
     prev.disabled = at <= 0;
     next.disabled = at >= total - 1;
-    prev.title = `Previous occurrence (${at + 1} / ${total})`;
-    next.title = `Next occurrence (${at + 1} / ${total})`;
+    const label = readings.length > 1 ? 'match' : 'occurrence';
+    prev.title = `Previous ${label} (${at + 1} / ${total})`;
+    next.title = `Next ${label} (${at + 1} / ${total})`;
   }
 
   /** Step the selection, persist it, and move the cited pane onto it. */
@@ -423,26 +432,39 @@ function initDetail(boot: ConsoleBoot): void {
 
     const status = el<HTMLSpanElement>('hx-selected-status');
     // Optimistic: the panes reload on the way, and the server is authoritative
-    // on the next load. A refusal below puts the index back.
-    const previous = c.match_location_index;
+    // on the next load. A refusal below puts the WHOLE previous selection back
+    // (index, span, and which quotation it was).
+    const previous = {
+      match_location_index: c.match_location_index,
+      match_char_data: c.match_char_data,
+      match_node_ids: c.match_node_ids,
+      match_method: c.match_method,
+      match_score: c.match_score,
+      quote_text: c.quote_text,
+    };
     c.match_location_index = target;
     c.match_char_data = location.char_data;
     c.match_node_ids = location.node_ids;
     c.match_method = location.method;
     c.match_score = location.score;
+    // A sentence with two quotations offers a location per quotation: stepping
+    // onto the other one switches the quote (card + citing-pane mark) too.
+    if (location.quote) c.quote_text = location.quote;
     select(c, true);
 
+    const restore = (): void => {
+      Object.assign(c, previous);
+      select(c, true);
+    };
     try {
       const { data } = await api.chooseOccurrence(c.id, target);
       if (typeof data.chosen !== 'number') {
-        c.match_location_index = previous;
-        select(c, true);
+        restore();
         if (status) status.textContent = data.message ?? `could not move (${data.refusal ?? 'refused'})`;
       }
     } catch (err) {
       log.error('hypercites: choose occurrence failed', 'maintainer', err);
-      c.match_location_index = previous;
-      select(c, true);
+      restore();
       if (status) status.textContent = 'could not move — see console';
     }
   }
@@ -450,6 +472,7 @@ function initDetail(boot: ConsoleBoot): void {
   el<HTMLButtonElement>('hx-occ-prev')?.addEventListener('click', () => void moveOccurrence(-1));
   el<HTMLButtonElement>('hx-occ-next')?.addEventListener('click', () => void moveOccurrence(1));
 
+  let reasonsFor: string | null = null;
   function select(c: Candidate, forcePanes = false): void {
     state.selected = c;
     document.querySelectorAll('.hx-row').forEach((r) =>
@@ -528,6 +551,15 @@ function initDetail(boot: ConsoleBoot): void {
     // Reject and revert are writes about the citing book too — same bar.
     const reject = el<HTMLButtonElement>('hx-reject');
     if (reject) reject.disabled = barred;
+    // Reject reasons belong to ONE candidate: clear them when the selection
+    // moves, not when select() re-runs for the same row (occurrence moves).
+    if (reasonsFor !== c.id) {
+      reasonsFor = c.id;
+      const expected = el<HTMLInputElement>('hx-expected-quote');
+      if (expected) expected.value = '';
+      const note = el<HTMLInputElement>('hx-reject-note');
+      if (note) note.value = '';
+    }
     if (revert && barred) revert.disabled = true;
   }
 
@@ -604,14 +636,41 @@ function initDetail(boot: ConsoleBoot): void {
     }
   });
 
+  /** Download a candidate's matching case (operator console only). */
+  function downloadCase(id: string): boolean {
+    const url = api.caseUrl(id);
+    if (!url) return false;
+    window.location.href = url;
+    return true;
+  }
+
+  el<HTMLButtonElement>('hx-case')?.addEventListener('click', () => {
+    const c = state.selected;
+    const status = el<HTMLSpanElement>('hx-selected-status');
+    if (c && downloadCase(c.id) && status) status.textContent = '⤓ case downloading';
+  });
+
   el<HTMLButtonElement>('hx-reject')?.addEventListener('click', async () => {
     const c = state.selected;
     const status = el<HTMLSpanElement>('hx-selected-status');
     if (!c) return;
+    const expectedEl = el<HTMLInputElement>('hx-expected-quote');
+    const noteEl = el<HTMLInputElement>('hx-reject-note');
+    const why = {
+      expected_quote: expectedEl?.value.trim() || undefined,
+      note: noteEl?.value.trim() || undefined,
+    };
     try {
-      const { data } = await api.reject(c.id);
+      const { data } = await api.reject(c.id, why);
       if (status) status.textContent = data.rejected ? '✕ rejected' : (data.message ?? 'not rejectable');
-      if (data.rejected) await loadCandidates();
+      if (data.rejected) {
+        if (expectedEl) expectedEl.value = '';
+        if (noteEl) noteEl.value = '';
+        // The case is fetched AFTER the reject lands, so it carries the
+        // reviewer's expected quote as its answer.
+        if (downloadCase(c.id) && status) status.textContent = '✕ rejected · ⤓ case downloading';
+        await loadCandidates();
+      }
     } catch (err) {
       log.error('hypercites: reject failed', 'maintainer', err);
       if (status) status.textContent = 'reject failed — see console';

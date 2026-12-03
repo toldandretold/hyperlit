@@ -395,3 +395,48 @@ test('a following run is joined the same way', function () {
     expect($hit['node_id'])->toBe('bq1');
     expect($hit['text'])->toContain('Its continuation');
 });
+
+// ── A quoted span that IS the cited work's title names the work, it does not quote it ──
+
+test('a span naming the cited work is dropped, so the real quotation is the reading', function () {
+    // tripleC: the title sits right before the marker (nearest closer — the old
+    // fallback reading) and the quotation follows it.
+    $plain = 'Democracy is not the goal but, as Marx put it in “Critique of the Gotha Program” (1970/1875), “the last form of state of bourgeois society”.';
+    $marker = mb_strpos($plain, '1970/1875');
+
+    $hit = (new QuoteDetector)->detect($plain, $marker, qdNode('n1', $plain), [], [], [$marker], 'Critique of the Gotha Programme', $trace);
+
+    expect($hit['text'])->toBe('the last form of state of bourgeois society')
+        ->and($hit['candidates'])->toBe(['the last form of state of bourgeois society']);
+    $refused = array_values(array_filter($trace['spans'], fn ($s) => ! $s['kept']));
+    expect($refused)->toHaveCount(1)
+        ->and($refused[0]['text'])->toBe('Critique of the Gotha Program')
+        ->and($refused[0]['reason'])->toBe('title_of_cited_work');
+});
+
+test('a quoted title with nothing else quoted is not a quotation', function () {
+    $plain = 'Democracy, as Marx argued in “Critique of the Gotha Program” (1970/1875), is the terrain of class struggle.';
+    $marker = mb_strpos($plain, '1970/1875');
+
+    expect((new QuoteDetector)->detect($plain, $marker, qdNode('n1', $plain), [], [], [$marker], 'Critique of the Gotha Programme'))
+        ->toBeNull();
+});
+
+test('without a cited title the detector behaves exactly as before', function () {
+    $plain = 'As Marx put it in “Critique of the Gotha Program” (1970/1875), “the last form of state of bourgeois society”.';
+    $marker = mb_strpos($plain, '1970/1875');
+
+    $hit = (new QuoteDetector)->detect($plain, $marker, qdNode('n1', $plain), [], [], [$marker]);
+
+    expect($hit['text'])->toBe('Critique of the Gotha Program')
+        ->and($hit['candidates'])->toContain('the last form of state of bourgeois society');
+});
+
+test('title matching tolerates spelling drift and subtitles, but not a quotation that contains the title', function () {
+    $qd = new QuoteDetector;
+
+    expect($qd->isTitleSpan('Critique of the Gotha Program', 'Critique of the Gotha Programme'))->toBeTrue()
+        ->and($qd->isTitleSpan('Governing the Commons', 'Governing the Commons: The Evolution of Institutions for Collective Action'))->toBeTrue()
+        ->and($qd->isTitleSpan('the Critique of the Gotha Programme is a critique of the draft programme of the party', 'Critique of the Gotha Programme'))->toBeFalse()
+        ->and($qd->isTitleSpan('the last form of state of bourgeois society', 'Critique of the Gotha Programme'))->toBeFalse();
+});

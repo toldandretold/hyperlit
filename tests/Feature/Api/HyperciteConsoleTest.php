@@ -764,6 +764,90 @@ test('reject records the verdict and is final for re-approval', function () {
     $this->postJson("/api/maintainer/hypercites/candidates/{$fx['candidate_id']}/reject")->assertStatus(422);
 });
 
+test('reject stores the reviewer\'s note and expected quote as labelled data', function () {
+    $this->loginUser(['is_admin' => true]);
+    $journal = hxSeedJournal();
+    $fx = hxSeedMatchedCandidate($journal);
+
+    $this->postJson("/api/maintainer/hypercites/candidates/{$fx['candidate_id']}/reject", [
+        'expected_quote' => '  the right words  ',
+        'note'           => 'matched the title',
+    ])->assertOk()->assertJson(['rejected' => true]);
+
+    $stored = json_decode((string) hxDb()->table('hypercite_candidates')
+        ->where('id', $fx['candidate_id'])->value('review_note'), true);
+    expect($stored)->toBe(['note' => 'matched the title', 'expected_quote' => 'the right words']);
+});
+
+test('stepping onto the other quotation of a sentence switches the candidate\'s quote', function () {
+    $this->loginUser(['is_admin' => true]);
+    $journal = hxSeedJournal();
+    $fx = hxSeedMatchedCandidate($journal);
+    $node = $fx['cited']['book'] . '_n5';
+    hxDb()->table('hypercite_candidates')->where('id', $fx['candidate_id'])->update([
+        'match_locations' => json_encode([
+            ['node_ids' => [$node], 'char_data' => [$node => ['charStart' => 8, 'charEnd' => 20]], 'method' => 'exact', 'score' => 1.0, 'quote' => $fx['quote']],
+            ['node_ids' => [$node], 'char_data' => [$node => ['charStart' => 30, 'charEnd' => 50]], 'method' => 'fts_fuzzy', 'score' => 0.9, 'quote' => 'the other quotation'],
+        ]),
+        'match_occurrences' => 2,
+    ]);
+
+    $this->postJson("/api/maintainer/hypercites/candidates/{$fx['candidate_id']}/occurrence", ['index' => 1])
+        ->assertOk()->assertJson(['chosen' => 1, 'quote_text' => 'the other quotation']);
+    expect(hxDb()->table('hypercite_candidates')->where('id', $fx['candidate_id'])->value('quote_text'))
+        ->toBe('the other quotation');
+
+    $this->postJson("/api/maintainer/hypercites/candidates/{$fx['candidate_id']}/occurrence", ['index' => 0])
+        ->assertOk()->assertJson(['quote_text' => $fx['quote']]);
+});
+
+// ── Case download ──
+
+test('the case download is a self-contained replayable case carrying the reviewer\'s answer', function () {
+    $this->loginUser(['is_admin' => true]);
+    $journal = hxSeedJournal();
+    $fx = hxSeedMatchedCandidate($journal);
+    $this->postJson("/api/maintainer/hypercites/candidates/{$fx['candidate_id']}/reject", [
+        'expected_quote' => $fx['quote'],
+    ])->assertOk();
+
+    $response = $this->get("/api/maintainer/hypercites/candidates/{$fx['candidate_id']}/case")->assertOk();
+    expect($response->headers->get('content-disposition'))->toContain('hypercite-case-');
+    $case = json_decode($response->streamedContent(), true);
+
+    expect($case['case_kind'])->toBe('hypercite')
+        ->and($case['schema_version'])->toBe(\App\Services\Hypercites\HyperciteCaseBuilder::SCHEMA_VERSION)
+        ->and($case['scope']['journal_slug'])->toBe($journal->slug)
+        ->and($case['review']['expected_quote'])->toBe($fx['quote'])
+        ->and($case['citing']['reference']['referenceId'])->toBe('ostrom1990')
+        ->and($case['detector_input']['plainText'])->toContain($fx['quote'])
+        ->and($case['detector_input']['cited_title'])->toBe('HX Cited Article')
+        ->and($case['cited']['nodes'])->toHaveCount(1)
+        // The export's own replay of today's code, against the captured inputs.
+        ->and($case['trace']['status'])->toBe('matched')
+        ->and($case['trace']['verdict'])->toBe('pass');
+
+    // And it replays offline to the same answer, with no database involved.
+    $again = app(\App\Services\Hypercites\HyperciteCaseReplayer::class)->replay($case);
+    expect($again['verdict'])->toBe('pass')->and($again['matched_text'])->toBe($fx['quote']);
+});
+
+test('the case download is operator-only and has no shelf-owner route', function () {
+    $journal = hxSeedJournal();
+    $fx = hxSeedMatchedCandidate($journal);
+
+    $this->loginUser(['is_admin' => false]);
+    expect($this->get("/api/maintainer/hypercites/candidates/{$fx['candidate_id']}/case")->status())->toBeIn([403, 404]);
+
+    $routes = collect(app('router')->getRoutes()->getRoutes())->map(fn ($r) => $r->uri());
+    expect($routes->filter(fn ($u) => str_starts_with($u, 'api/shelf-workbench/') && str_ends_with($u, '/case')))->toBeEmpty();
+});
+
+test('the case download 404s for an unknown candidate', function () {
+    $this->loginUser(['is_admin' => true]);
+    $this->get('/api/maintainer/hypercites/candidates/' . Str::uuid() . '/case')->assertNotFound();
+});
+
 // ── Batch approve ──
 
 test('batch-approve re-checks the policy per row and refuses oversized batches', function () {

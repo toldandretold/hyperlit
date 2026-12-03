@@ -394,6 +394,27 @@ body.hx-detail {
   align-items: center;
   gap: 10px;
 }
+/* Reject reasons — what the downloaded hypercite case carries as its answer. */
+.hx-reject-why {
+  display: flex;
+  gap: 6px;
+  margin-bottom: 6px;
+}
+.hx-reject-why input {
+  flex: 1 1 0;
+  min-width: 0;
+  background: none;
+  border: 1px solid color-mix(in srgb, var(--color-text) 20%, transparent);
+  color: var(--color-text);
+  border-radius: 5px;
+  padding: 3px 8px;
+  font-size: 0.75rem;
+  font-family: inherit;
+}
+.hx-reject-why input:focus {
+  outline: none;
+  border-color: var(--hyperlit-aqua, #4eacae);
+}
 
 /* Occurrence picker. The buttons sit inside .hx-selected-actions so they
    inherit its border, aqua hover and disabled opacity; only the square shape
