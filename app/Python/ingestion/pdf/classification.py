@@ -339,8 +339,16 @@ def classify_footnotes(response_dict):
 
     # --- Step 1: Per-page signal collection ---
     page_data = []  # list of {refs, defs, trailing_number}
-    for page in pages:
+    # A verso running head that prints its folio first ("18 Introduction", "60 The Networked
+    # Information Economy") has exactly the shape of an "N Text" note definition. Read as one, it
+    # put a fake def numbered with the PAGE NUMBER on every other page of the-wealth-of-networks,
+    # which sized every chapter of the chapter_endnotes offsets (60, 152, 290 …) and left 204 of
+    # 205 notes unlinked. The line carrying this page's own folio is page chrome — the same rule
+    # assembly applies (pdf_shared.strip_running_head_folio_line), so both phases agree.
+    folio_offset = running_head_folio_offset(pages)
+    for page_idx, page in enumerate(pages):
         md_raw = page.get("markdown", "")
+        md_raw, _ = strip_running_head_folio_line(md_raw, page_idx, folio_offset)
         header = page.get("header") or ""
         # The ONE per-page ref/def detector (pdf_shared.collect_page_refs_and_defs), shared
         # with renumber_chunk_footnotes: caret-rendering normalization plus the pinpoint /

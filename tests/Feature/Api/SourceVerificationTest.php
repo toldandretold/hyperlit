@@ -130,3 +130,55 @@ test('reject stamps via the matcher', function () {
         ->assertOk()
         ->assertJson(['success' => true]);
 });
+
+test('unlink undoes the link for the owner and returns the refreshed citation fields', function () {
+    $cid = (string) Str::uuid();
+    DB::connection('pgsql_admin')->table('canonical_source')->insert([
+        'id' => $cid, 'title' => 'APITEST Review Of The Book', 'foundation_source' => 'semantic_scholar_ingest',
+        'doi' => '10.2307/apitest-review', 'created_at' => now(), 'updated_at' => now(),
+    ]);
+    $user = $this->loginUser();
+    $book = $this->makeBook($user, [
+        'canonical_source_id' => $cid, 'canonical_match_method' => 'user_verified', 'doi' => '10.2307/apitest-review',
+    ]);
+
+    $this->postJson("/api/library/{$book}/source/unlink")
+        ->assertOk()
+        ->assertJson([
+            'success' => true,
+            'had_snapshot' => false,
+            'library' => ['book' => $book, 'canonical_source_id' => null, 'canonical_match_method' => 'user_unlinked', 'doi' => null],
+        ]);
+});
+
+test('unlink is forbidden for a non-owner', function () {
+    $owner = $this->apiUser();
+    $book  = $this->makeBook($owner, ['visibility' => 'public', 'canonical_match_method' => 'user_verified']);
+    $this->loginUser();
+    $this->mock(CanonicalSourceMatcher::class); // must not be called
+
+    $this->postJson("/api/library/{$book}/source/unlink")->assertStatus(403);
+});
+
+test('unlink of a book that is not linked is a 409', function () {
+    $user = $this->loginUser();
+    $book = $this->makeBook($user);
+    $this->mock(CanonicalSourceMatcher::class); // must not be called
+
+    $this->postJson("/api/library/{$book}/source/unlink")->assertStatus(409);
+});
+
+test('verify refuses a work the owner unlinked earlier, even via the DOI fallback', function () {
+    $user = $this->loginUser();
+    $book = $this->makeBook($user, [
+        'source_rejected_ids' => json_encode([['doi' => '10.2307/apitest-review']]),
+    ]);
+
+    $this->mock(CanonicalSourceMatcher::class, function ($m) {
+        $m->shouldReceive('preview')->andReturn(spvPreview(['title' => 'APITEST Review', 'doi' => '10.2307/apitest-review', 'source' => 'openalex']));
+        $m->shouldNotReceive('verifyAndLink');
+    });
+
+    $this->postJson("/api/library/{$book}/source/verify", ['identifier' => ['doi' => '10.2307/apitest-review']])
+        ->assertStatus(422);
+});

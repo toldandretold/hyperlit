@@ -553,3 +553,20 @@ test('an author page credits the archives its texts came from and the users who 
     AuthorShelf::refreshAbout();
     expect(authDb()->table('archive_sources')->where('slug', $author->slug)->value('about'))->toBe('Authtest hand-written blurb.');
 });
+
+test('unlinking a wrong source drops the author links that canonical asserted, and only those', function () {
+    $reviewer = authAuthor('Authtest Reviewer');
+    $editor = authAuthor('Authtest Editor');
+    $book = authVerifiedBook('user_verified', 'Authtest Reviewer');
+
+    $linker = app(AuthorLinker::class);
+    $linker->link($book, $reviewer->id, 'author', 'canonical');
+    $linker->link($book, $editor->id, 'editor', 'maintainer');   // someone else's assertion
+
+    $library = \App\Models\PgLibrary::on('pgsql_admin')->where('book', $book)->firstOrFail();
+    app(\App\Services\CanonicalSourceMatcher::class)->unlinkVerified($library, 'authtest');
+
+    $links = authDb()->table('book_authors')->where('book', $book)->get();
+    expect($links->pluck('author_id')->all())->toBe([$editor->id]);
+    expect(authDb()->table('library')->where('book', $book)->value('canonical_source_id'))->toBeNull();
+});

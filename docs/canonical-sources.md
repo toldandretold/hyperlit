@@ -145,6 +145,25 @@ php artisan library:canonicalize --force --limit=N  # re-match already-linked ro
 
 Queue wrapper: `App\Jobs\CanonicalizeLibraryJob` (same idiom as `CitationPipelineJob`).
 
+A row whose owner said "not this" (`canonical_match_method` = `user_rejected` or `user_unlinked`, `CanonicalSourceMatcher::HUMAN_REJECTED_METHODS`) is skipped by `match()` unless `--force`: only the owner's own [check source] may link it again.
+
+## Undoing a wrong link — "Not the right source?"
+
+"Citation Verified" can be wrong, and until 2026-12-04 it had no undo. The case that forced it: Benkler's *The Wealth of Networks* was verified against a Semantic Scholar record that carried `10.2307/20455766`, which is actually Lior Strahilevitz's REVIEW of the book in the Yale Law Journal. `verifyAndLink()` overwrote the row's title/author/DOI/OA fields with nothing kept, and the [check source] button only renders for an UNLINKED book, so the owner had no way back.
+
+- **The snapshot.** `verifyAndLink()` writes `library.source_verify_undo`: `{canonical_source_id, previous_link, before, after, verified_at}`, where `before` / `after` are the identity + licence fields it overwrote.
+- **The undo.** `POST /api/library/{book}/source/unlink` → `CanonicalSourceMatcher::unlinkVerified()` (owner-gated, its own `source-unlink` limiter). It clears the link (`canonical_match_method = 'user_unlinked'`, `human_reviewed_at` stamped), drops the `book_authors` rows a canonical asserted (`AuthorLinker::unlinkCanonicalDerived` — manifest/maintainer/import links are left alone), and restores fields from `before`. Each field is restored ONLY while it still holds the value the verify wrote, so an edit the owner made since is kept.
+- **A link with no snapshot** (verified before snapshots existed, or linked automatically) has no `before`. Only the identifiers/OA fields that equal the rejected canonical's are cleared: a review's DOI left on the row would just re-match it. Title/author/year stay for the owner to fix in the edit form, and the panel says so.
+- **Never offered again.** The rejected work's identifiers are appended to `library.source_rejected_ids`. `preview()` skips them in every wave (existing canonical, promote, DOI, shortlist), and `verify` refuses them, including via its DOI fallback.
+- **Front end.** The "Citation Verified" pill's explanation carries "Not the right source? Unlink it" for the owner (`checkSource.ts`, confirm dialog → `sourceVerify/verify.ts::unlinkSource`, which mirrors the restored fields into IDB and clears the stale joined `canonical`). [check source] then reappears. Both buttons are wired by delegation on `#check-source-section` (`wireSourceActions`), because both flows re-render its innerHTML.
+
+**Preventing the cause.**
+- **Borrowed DOIs.** Aggregators attach DOIs that belong to other works. In the [check source] shortlist, a non-OpenAlex candidate's DOI is checked against OpenAlex's record for that DOI (one pooled `fetchByDoiBatch`). If that record is plainly another work (none of the candidate's authors, or a journal piece where the candidate is a book), the DOI is dropped from the candidate and described in `doi_conflict`. The confirm list shows "DOI … not used — it belongs to …".
+- **Reviews share the book's title.** When the row is a book (its `type` or a `@book` bibtex), a candidate typed `article`/`review`/… is ORDERED below the book by `BOOK_VS_JOURNAL_PIECE_PENALTY` (×0.6). Its displayed match % is unchanged, and it stays pickable. The autonomous `pickBestCandidate` applies the same penalty before its 0.5 threshold.
+- **The confirm list labels each candidate's work type** ("journal article", "book", …), so a review is visible before "This one" is clicked.
+
+Tests: the undo/rejection/cross-check/ranking cases in `tests/Canonical/SourcePreviewVerifyTest.php`, the endpoint contract in `tests/Feature/Api/SourceVerificationTest.php`, the author-link case in `tests/Feature/Api/AuthorIdentitiesTest.php`, and `tests/javascript/sourceVerify/unlinkSource.test.js`.
+
 ## The auto-version tool — `library:create-auto-versions`
 
 `App\Console\Commands\CreateAutoVersionsCommand` — a thin CLI loop around `App\Services\CanonicalVersions\AutoVersionCreator`, the per-canonical body (also driven by the Source Network Harvester job, below).

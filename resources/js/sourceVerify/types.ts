@@ -16,6 +16,16 @@ export interface SourceCandidate {
   type?: string | null;
   source?: string | null;
   match_score?: number | null;   // per-candidate confidence (0–1), set on shortlist candidates
+  /** Set when the candidate's DOI turned out to belong to ANOTHER work (e.g. a review of the
+   *  book) — the DOI was dropped from the candidate and this describes whose it really is. */
+  doi_conflict?: {
+    doi: string;
+    title?: string | null;
+    author?: string | null;
+    journal?: string | null;
+    type?: string | null;
+    year?: number | string | null;
+  } | null;
   [key: string]: unknown;
 }
 
@@ -45,5 +55,16 @@ export interface VerifyResult {
   success: boolean;
   canonical_source_id?: string;
   library?: Record<string, unknown>;   // overwritten citation fields, for refreshing local state
+  message?: string;
+}
+
+/** Response of POST /api/library/{book}/source/unlink. */
+export interface UnlinkResult {
+  success: boolean;
+  restored?: string[];                 // fields put back to their pre-verify values
+  cleared?: string[];                  // identifiers cleared (link had no snapshot)
+  kept?: string[];                     // fields the owner edited since the verify — left alone
+  had_snapshot?: boolean;
+  library?: Record<string, unknown>;
   message?: string;
 }

@@ -1940,8 +1940,139 @@ _HEADER_CHROME_RE = re.compile(
     r'\b\d{1,4}\s*\(\s*\d{1,4}\s*\)\s*:'            # vol(issue): pages
     r'|\b(?:ISSN|ISBN|DOI)\b'
     r'|https?://|www\.'
-    r'| \| ',
+    r'| \| '
+    # The typesetter's production SLUG, printed outside the trim on proofs and archive scans:
+    # "Name /yal05/27282_u01 01/27/06 10:26AM Plate # 0-Composite". Its file part changes per
+    # chapter file (u00, u01 …), so each variant sits under the running-header repeat bar and
+    # was injected as a heading at every chapter (the-wealth-of-networks). The date+time stamp
+    # is the generic tell — no section title carries one.
+    r'|\b\d{1,2}/\d{1,2}/\d{2,4}\s+\d{1,2}:\d{2}\s*[AP]M\b'
+    # …and its companion sequence line "pg 10 # 10" (printer's page / signature counter).
+    r'|^pg\s+\d+\s*#'
+    # The endnotes' recto running head "Notes to Pages 364–381": its page range changes on every
+    # page, so it never repeats and was injected as a heading inside the notes.
+    r'|^notes\s+to\s+pages?\s+\d',
     re.IGNORECASE)
+
+
+# A page-opening line carrying a page number at either end: "56 The Networked Information
+# Economy" (verso: folio + part title) or "A Moment of Opportunity and Challenge 9" (recto), in
+# either plain or '#' form. The OCR sometimes reads the folio "108" as "10.8".
+FOLIO_LEAD_RE = re.compile(r'^(?:#{1,6}[ \t]+)?(\d{1,4}(?:\.\d)?)[ \t]+(\S[^\n]{1,90})$')
+FOLIO_TRAIL_RE = re.compile(r'^(?:#{1,6}[ \t]+)?(\S[^\n]{1,90}?)[ \t]+(\d{1,4})$')
+
+
+def page_opening_folio(md):
+    """(folio, title_text) when the page's first non-empty line is a number + short title, else
+    None. Title text ending like a sentence or a list item (".", ",", ";", ":") is never a
+    running head — that is prose or an index entry ("blood donation, 93")."""
+    for line in (md or '').split('\n'):
+        line = line.strip()
+        if not line:
+            continue
+        m = FOLIO_LEAD_RE.match(line)
+        if m:
+            folio, text = int(m.group(1).replace('.', '')), m.group(2)
+        else:
+            m = FOLIO_TRAIL_RE.match(line)
+            if not m:
+                return None
+            folio, text = int(m.group(2)), m.group(1)
+        if text.rstrip().endswith(('.', ',', ';', ':', '?', '!')):
+            return None
+        return folio, text
+    return None
+
+
+def running_head_folio_offset(pages):
+    """The document's folio offset (printed page number − page index) as witnessed by page-OPENING
+    lines that carry a number, or None when no single offset dominates.
+
+    Books that print the folio IN the running head (verso "56 The Networked Information
+    Economy", recto "Some Basic Economics… 49") defeat every text-based running-header check:
+    the number makes each occurrence unique, so neither the header repeat threshold nor the
+    seen-heading dedupe fires, and when the OCR set the line as '## 56 The Networked…' it became
+    a heading on every other page (the-wealth-of-networks: 40 of them). The number itself is the
+    evidence — a line whose number IS this page's folio is the running head. Requiring one
+    offset to dominate is what keeps a chapter opening "# 1 Introduction" (whose 1 is a chapter
+    number, at an unrelated offset) and numbered prose out of it.
+    """
+    offsets = {}
+    total = 0
+    for i, page in enumerate(pages):
+        hit = page_opening_folio(page.get('markdown', ''))
+        if hit:
+            total += 1
+            off = hit[0] - i
+            offsets[off] = offsets.get(off, 0) + 1
+    if not offsets:
+        return None
+    off, n = max(offsets.items(), key=lambda kv: kv[1])
+    if n >= 5 and n >= 0.6 * total:
+        return off
+    return None
+
+
+def _running_head_key(text):
+    return re.sub(r'\s+', ' ', re.sub(r'^#{1,6}[ \t]+', '', text or '')).strip().lower()
+
+
+def running_head_texts(pages, folio_offset):
+    """{running-head text (lower-cased) → set of folio parities} for every text witnessed at
+    least twice as a page-opening line carrying that page's own folio ("6 Introduction" on
+    verso pages → {'introduction': {0}}). The vocabulary for spotting the same head on a page
+    where the OCR DROPPED the folio — see strip_folioless_running_head."""
+    if folio_offset is None:
+        return {}
+    seen = {}
+    for i, page in enumerate(pages):
+        hit = page_opening_folio(page.get('markdown', ''))
+        if hit and hit[0] == i + folio_offset:
+            seen.setdefault(_running_head_key(hit[1]), []).append((i + folio_offset) % 2)
+    return {k: set(v) for k, v in seen.items() if len(v) >= 2}
+
+
+def strip_folioless_running_head(md, page_idx, folio_offset, head_texts, already_heading):
+    """Remove a page-opening line that is a known running head whose folio the OCR dropped.
+
+    the-wealth-of-networks p.13 opens "## Introduction" and p.321 "# The Political Economy of
+    Property and Commons" — verso heads printed elsewhere as "6 Introduction", "132 The Political
+    Economy…", here with the number lost, so neither the folio rule nor the exact seen-heading
+    dedupe ("Part Two The Political Economy…" is what the body actually printed) catches them.
+    Stripped only when the text is a witnessed head ON THIS PAGE'S SIDE (folio parity) AND
+    `already_heading(text)` says the body has already carried it as (part of) a heading — so a
+    book whose chapter 1 is titled "Introduction", with the same running head, keeps the real
+    chapter opening: at that point nothing earlier contains it.
+    """
+    if not head_texts or folio_offset is None:
+        return md, False
+    first = (md or '').lstrip().split('\n', 1)[0].strip()
+    if not first or len(first) > 100:
+        return md, False
+    key = _running_head_key(first)
+    parities = head_texts.get(key)
+    if not parities or (page_idx + folio_offset) % 2 not in parities:
+        return md, False
+    if not already_heading(re.sub(r'^#{1,6}[ \t]+', '', first).strip()):
+        return md, False
+    return re.sub(r'^\s*[^\n]*\n?', '', md, count=1), True
+
+
+def strip_running_head_folio_line(md, page_idx, folio_offset):
+    """Remove the page's opening line when its number is exactly this page's folio — a running
+    head with its folio, or the folio standing alone ('## 319', when the OCR dropped the head's
+    text but kept its number as a heading)."""
+    if folio_offset is None:
+        return md, False
+    expected = page_idx + folio_offset
+    hit = page_opening_folio(md)
+    if hit and hit[0] == expected:
+        return re.sub(r'^\s*[^\n]*\n?', '', md, count=1), True
+    first = (md or '').lstrip().split('\n', 1)[0].strip()
+    m = re.fullmatch(r'(?:#{1,6}[ \t]+)?(\d{1,4})', first)
+    if m and int(m.group(1)) == expected:
+        return re.sub(r'^\s*[^\n]*\n?', '', md, count=1), True
+    return md, False
 
 
 # A lower-case roman numeral standing alone: a front-matter folio. Lower case only — an upper-case

@@ -2,8 +2,8 @@
   "synthetic:chapter_endnotes": {
     "classification": "chapter_endnotes",
     "confidence": 0.8,
-    "md_len": 630,
-    "md_sha256": "c97a2d51951b7eb3cc6df1259198f305abce9e241c84e29cfcf7cf2c2c800917",
+    "md_len": 636,
+    "md_sha256": "7be91e2b3c274a116975e81e757114f68850879ebbcd1d98c6e4aa429b73e313",
     "segments": [],
     "signals": {
       "back_citation_count": 6,
@@ -89,8 +89,8 @@
   "tests/conversion/corpus/class_and_nation_historically_and_in_the_current/ocr_response.json": {
     "classification": "none",
     "confidence": 1.0,
-    "md_len": 627366,
-    "md_sha256": "1ff9e727db3214a3166f7cd301f98c5b2f7112b925837a55d020478cef7e0732",
+    "md_len": 627277,
+    "md_sha256": "03164dc134a1b7783ac21d5ffd2605313b6577afecf281bb1ec400dfb04dff6f",
     "segments": [
       275
     ],
@@ -119,8 +119,8 @@
   "tests/conversion/corpus/production_power_and_world_order_social_forces_i/ocr_response.json": {
     "classification": "chapter_endnotes",
     "confidence": 1.0,
-    "md_len": 1234501,
-    "md_sha256": "a74736cd62d92944ededf3f8cc1512b1ca942305ae5d3a5611e35cf9fcfd099c",
+    "md_len": 1234364,
+    "md_sha256": "440bf6e48b880f9a5ccb2765834c4a10233a7b9d6d7ee7f5c635d507409b0f4a",
     "segments": [],
     "signals": {
       "back_citation_count": 66,
@@ -149,8 +149,8 @@
   "tests/conversion/corpus/soviet_marxism_a_critical_analysis_herbert_marcu/ocr_response.json": {
     "classification": "page_bottom",
     "confidence": 0.95,
-    "md_len": 460366,
-    "md_sha256": "7d827e3a48b0d06c553fc719190d8054921a18410010ba103ed9dd938d63a334",
+    "md_len": 460252,
+    "md_sha256": "b51214a6113537b2f750d99054f2a47a1254f3c67b5ce99c35fc8cdce1b0685b",
     "segments": [
       86,
       101,
@@ -186,8 +186,8 @@
   "tests/conversion/corpus/towards_a_new_international_economic_order_pour_/ocr_response.json": {
     "classification": "page_bottom",
     "confidence": 0.8,
-    "md_len": 772254,
-    "md_sha256": "0326d77521fe11fb4eff6b2c10b298e7235a37526c85ee6f83ed84d42e4b93f7",
+    "md_len": 772193,
+    "md_sha256": "4a418aa7d1b703061c1f82ce74b73a27ff2ec2748d2d93b5aea6d6e55bd081a4",
     "segments": [
       29,
       189
@@ -553,8 +553,8 @@
   "tests/conversion/fixtures-local/pdf/sequential/9045b32e-33f4-4793-92d2-0e3efb7e31c4/ocr_response.json": {
     "classification": "unknown",
     "confidence": 0.0,
-    "md_len": 72167,
-    "md_sha256": "ec762fe682ae835f972ec63f64b2b2eb775f95e82f52b032f4717824e3b65beb",
+    "md_len": 72152,
+    "md_sha256": "1d0a8d03dccebae12ffc79480254d988dbac31f9d50be46cd905c9508d62a714",
     "segments": [],
     "signals": {
       "back_citation_count": 0,
@@ -581,8 +581,8 @@
   "tests/conversion/fixtures-local/pdf/sequential/bedjaoui0000towards-ocr3/ocr_response.json": {
     "classification": "page_bottom",
     "confidence": 0.8,
-    "md_len": 764647,
-    "md_sha256": "35688501a03375961e0ec4276ff28d4cad7ea20cee9fa79e047d1535dc53499d",
+    "md_len": 764586,
+    "md_sha256": "df5f5c63456d6fb2e76e89f2165e89c40d1538e71527e7bf6caeae66440f903d",
     "segments": [],
     "signals": {
       "back_citation_count": 2,
@@ -609,8 +609,8 @@
   "tests/conversion/fixtures-local/pdf/sequential/bedjaoui0000towards/ocr_response.json": {
     "classification": "page_bottom",
     "confidence": 0.5,
-    "md_len": 713231,
-    "md_sha256": "036b03c92185390baffdc15104c52cde64960b79d453b2c9f06bfa2d66c0f792",
+    "md_len": 713170,
+    "md_sha256": "05cd967a65f97cbf8c1c193b1d8fe8664c8093c76334c8491e2f8e0fc69505d0",
     "segments": [],
     "signals": {
       "back_citation_count": 3,
@@ -637,8 +637,8 @@
   "tests/conversion/fixtures-local/pdf/sequential/cox-socialist-realism/ocr_response.json": {
     "classification": "unknown",
     "confidence": 0.0,
-    "md_len": 71943,
-    "md_sha256": "0d6de81383b621c2a4515a910c9e840b98031dc51aab09bbea92ee75d4cab268",
+    "md_len": 71929,
+    "md_sha256": "ab3eab0257152d231522cfd01208f2920fd23c10d8dc9065918d47299fee4413",
     "segments": [],
     "signals": {
       "back_citation_count": 0,

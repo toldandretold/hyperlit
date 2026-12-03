@@ -119,6 +119,8 @@ A row flagged **stale** points at a citing paragraph that no longer exists, beca
 
 A citation carried by a **footnote** (`…"communism of capital".²`, where footnote 2 cites the work) is detected under the bibliography refId the footnote names. Approve puts the ↗ after the footnote marker; until 2026-12-04 it searched only for an inline `<a href="#refId">` and refused every such row `marker_not_found`.
 
+A **web page held for a book** is never a quote target. When the only public copy of a book (by the citing bibliography's `llm_metadata.type`, or the canonical's `type`) is a `web_source`, detect skips that reference. Such pages are Wikipedia articles or publisher shop pages about the book, and their tables of contents match quoted phrases: tripleC's "Information is Physical" landed on Wikipedia's *Decoding Reality*. Web copies stay targets for articles, reports and sites. Case replay can't show this, because it re-runs the matcher against the case's own cited text. The rule is in `CandidateDetector::heldCitedWorksByRefId`.
+
 ## Where things live
 
 - Queue + flags: `conversion_flags` table, `App\Models\ConversionFlag`, `App\Services\Conversion\ReconvertQueue`, `library:reconvert-queue` / `library:flag-sweep` commands.

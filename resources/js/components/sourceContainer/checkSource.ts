@@ -3,13 +3,16 @@
 //     (the book IS its canonical's auto_version_book), and
 //   • a "Librarian" attribution: a human uploader → /u/{username}, an automated process →
 //     the provider (OpenAlex / Open Library / …) → its page for the work, else anonymous;
-//   • for an owner of an UNLINKED book, the [check source] button that runs the verify flow.
+//   • for an owner of an UNLINKED book, the [check source] button that runs the verify flow;
+//   • for an owner of a LINKED book, "Not the right source?" inside the pill's explanation, which
+//     undoes the link (restores what the verify overwrote) and reverts to [check source].
 // The reusable lookup/verify engine lives in resources/js/sourceVerify. Mirrors aiReview/index.ts;
 // peer calls route through `self` (SourceContainerManager).
 import { book } from '../../app';
 import { openDatabase } from '../../indexedDB/index';
 import { lookupSource } from '../../sourceVerify/lookup';
-import { verifySource } from '../../sourceVerify/verify';
+import { verifySource, unlinkSource } from '../../sourceVerify/verify';
+import { confirmDialog } from '../dialog/dialog';
 import { renderSourceMatchList } from '../../sourceVerify/prompt';
 import { getRecord } from './helpers';
 import { commonsFeedbackNoteHtml } from './commonsFeedback';
@@ -78,8 +81,13 @@ function providerFromFoundation(foundation?: string | null): string | null {
 
 interface CategoryDef { cat: string; svg: string; label: string; detail: string; }
 
+/** The owner's way out of a wrong link — rendered inside the "Citation Verified" explanation. */
+function unlinkButtonHtml(): string {
+  return `<div style="margin-top: 8px;"><button type="button" class="source-unlink-btn" style="${ACTION_BTN}">Not the right source? Unlink it</button></div>`;
+}
+
 /** The verification categories that apply to this record, each with its expandable explanation. */
-function categoryDefs(record: LibraryRecord): CategoryDef[] {
+function categoryDefs(record: LibraryRecord, canEdit = false): CategoryDef[] {
   const defs: CategoryDef[] = [];
   const link = externalSourceLink(record);
   const viewLink = link
@@ -91,7 +99,7 @@ function categoryDefs(record: LibraryRecord): CategoryDef[] {
       cat: 'linked',
       svg: LINK_SVG,
       label: 'Citation Verified',
-      detail: `The citation details for this source have been verified against an external bibliographic database. The text content has not been verified. ${viewLink}`,
+      detail: `The citation details for this source have been verified against an external bibliographic database. The text content has not been verified. ${viewLink}${canEdit ? unlinkButtonHtml() : ''}`,
     });
   }
   if (isOfficialSourceText(record)) {
@@ -106,8 +114,8 @@ function categoryDefs(record: LibraryRecord): CategoryDef[] {
 }
 
 /** Pills (each expands its explanation on click) + the hidden explanation panels. */
-function categoriesHtml(record: LibraryRecord): string {
-  const defs = categoryDefs(record);
+function categoriesHtml(record: LibraryRecord, canEdit = false): string {
+  const defs = categoryDefs(record, canEdit);
   if (!defs.length) return '';
 
   const pills = defs.map((d) =>
@@ -218,7 +226,7 @@ export function librarianHtml(record: LibraryRecord): string {
 /** The inner content of the source-status section (pills/button) — also used on re-render. */
 function sourceStatusInnerHtml(record: LibraryRecord, canEdit: boolean): string {
   if (isCitationLinked(record)) {
-    return categoriesHtml(record);
+    return categoriesHtml(record, canEdit);
   }
   return canEdit ? checkButtonHtml() : '';
 }
@@ -347,6 +355,79 @@ export async function handleCheckSource(self: any): Promise<void> {
     },
     scores,
   );
+}
+
+/**
+ * Delegated click wiring for the section's ACTION buttons ([check source], unlink). Delegation on the
+ * persistent #check-source-section, because both the verify and the unlink re-render its innerHTML —
+ * a listener bound to the button itself died on the first re-render (an unlinked book's fresh
+ * [check source] button did nothing until the panel was reopened).
+ */
+export function wireSourceActions(self: any, section: HTMLElement): void {
+  if ((section as any)._sourceActionsWired) return;
+  (section as any)._sourceActionsWired = true;
+  section.addEventListener('click', (e: any) => {
+    const target = e.target as HTMLElement | null;
+    if (target?.closest?.('#check-source-btn')) {
+      e.preventDefault();
+      e.stopPropagation();
+      self.handleCheckSource();
+    } else if (target?.closest?.('.source-unlink-btn')) {
+      e.preventDefault();
+      e.stopPropagation();
+      void handleUnlinkSource(self);
+    }
+  });
+}
+
+/** "Not the right source?" → confirm → unlink → re-render as unlinked (with [check source]). */
+export async function handleUnlinkSource(self: any): Promise<void> {
+  const section = self.container.querySelector('#check-source-section') as HTMLElement | null;
+  if (!section) return;
+
+  const ok = await confirmDialog({
+    title: 'Unlink this source?',
+    message:
+      'The citation details will go back to what they were before it was verified (anything you have edited since is kept), and this source will not be suggested again. You can then check for the right one.',
+    confirmLabel: 'Unlink',
+    cancelLabel: 'Keep it',
+  });
+  if (!ok) return;
+
+  const btn = section.querySelector('.source-unlink-btn') as HTMLButtonElement | null;
+  if (btn) {
+    btn.disabled = true;
+    btn.textContent = 'Unlinking…';
+  }
+
+  const result = await unlinkSource(book);
+  if (!result.success) {
+    if (btn) {
+      btn.disabled = false;
+      btn.textContent = 'Not the right source? Unlink it';
+    }
+    setMessage(section, result.message || 'Could not unlink the source.');
+    return;
+  }
+
+  const librarian = document.getElementById('source-librarian');
+  try {
+    const db = await openDatabase();
+    const record = await getRecord(db, 'library', book);
+    if (record) {
+      section.innerHTML = sourceStatusInnerHtml(record, true);
+      if (librarian) librarian.innerHTML = librarianHtml(record);
+    }
+  } catch {
+    section.innerHTML = sourceStatusInnerHtml({ book } as LibraryRecord, true);
+  }
+  setMessage(
+    section,
+    result.had_snapshot
+      ? 'Unlinked. The citation details are back to how they were before it was verified.'
+      : 'Unlinked. This link was made before undo was possible, so check the title, author and year, then check for the right source.',
+  );
+  self.refreshCitationDisplay?.();
 }
 
 /** Collapse candidates that share an identifier (title-search + ISBN can surface the same work). */

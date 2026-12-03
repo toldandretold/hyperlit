@@ -63,6 +63,34 @@ export function renderSourceMatchPrompt(
 }
 
 const CONF_STYLE = 'opacity:0.7;';
+const NOTE_STYLE = 'display:block; margin-top:3px; font-size:11px; color: var(--color-label); line-height:1.4;';
+
+/** Human label for a work type, so a journal article can't pass for the book it reviews. */
+const TYPE_LABELS: Record<string, string> = {
+  book: 'book', monograph: 'book', 'edited-book': 'edited book', 'book-chapter': 'book chapter',
+  article: 'journal article', 'journal-article': 'journal article', review: 'review',
+  'peer-review': 'review', 'proceedings-article': 'conference paper', dissertation: 'thesis',
+  report: 'report', 'posted-content': 'preprint', preprint: 'preprint', editorial: 'editorial',
+};
+
+/**
+ * The small print under a candidate: its work type, and — when the server found the candidate's DOI
+ * belongs to a different work (Semantic Scholar pinning a review's DOI on the book it reviews) —
+ * whose DOI it really is. Both exist so a wrong match is visible BEFORE "This one" is clicked.
+ */
+export function candidateNotesHtml(c: SourceCandidate): string {
+  const notes: string[] = [];
+  const type = typeof c.type === 'string' ? TYPE_LABELS[c.type.toLowerCase()] : undefined;
+  if (type) notes.push(escapeHtml(type));
+  const conflict = c.doi_conflict;
+  if (conflict && conflict.doi) {
+    const whose = [conflict.title, conflict.author, conflict.journal].filter(Boolean).map((v) => String(v)).join(', ');
+    notes.push(
+      `DOI ${escapeHtml(conflict.doi)} not used — it belongs to ${whose ? `“${escapeHtml(whose)}”` : 'a different work'}`,
+    );
+  }
+  return notes.length ? `<span class="source-match-notes" style="${NOTE_STYLE}">${notes.join(' · ')}</span>` : '';
+}
 
 /**
  * "Is it one of these?" — a ranked shortlist of candidate sources, each selectable, plus a single
@@ -86,7 +114,7 @@ export function renderSourceMatchList(
       const confidence = typeof score === 'number' ? ` <span style="${CONF_STYLE}">(${Math.round(score * 100)}% match)</span>` : '';
       return `
       <div class="source-match-row" data-idx="${i}" style="display: flex; align-items: flex-start; gap: 8px; padding: 8px 0; ${i > 0 ? 'border-top: 1px solid var(--border-subtle);' : ''}">
-        <p class="source-match-citation" style="flex: 1; font-size: 13px; color: var(--color-text-secondary); margin: 0; line-height: 1.4;">${escapeHtml(formatCandidateCitation(c))}${confidence}</p>
+        <p class="source-match-citation" style="flex: 1; font-size: 13px; color: var(--color-text-secondary); margin: 0; line-height: 1.4;">${escapeHtml(formatCandidateCitation(c))}${confidence}${candidateNotesHtml(c)}</p>
         <button type="button" class="source-match-select" data-idx="${i}" style="flex: 0 0 auto; padding: 5px 10px; font-size: 12px; color: #221F20; background: var(--hyperlit-aqua); border: none; border-radius: 4px; cursor: pointer; font-family: inherit;">This one</button>
       </div>`;
     })

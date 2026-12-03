@@ -546,6 +546,9 @@ Route::middleware(['author', 'throttle:120,1'])->group(function () {
     Route::post('/library/{book}/source/lookup', [\App\Http\Controllers\SourceVerificationController::class, 'lookup']);
     Route::post('/library/{book}/source/verify', [\App\Http\Controllers\SourceVerificationController::class, 'verify']);
     Route::post('/library/{book}/source/reject', [\App\Http\Controllers\SourceVerificationController::class, 'reject']);
+    // Undo a link ("this isn't the right source"): restores what verify overwrote; never re-offers that work.
+    Route::post('/library/{book}/source/unlink', [\App\Http\Controllers\SourceVerificationController::class, 'unlink'])
+        ->withoutMiddleware('throttle:120,1')->middleware('throttle:source-unlink');
 
     // Reference-level (bibliography) "Check source": lookup is read-only (any valid session) so the
     // button works for everyone; verify/reject are owner-gated writes (author confirms a picked

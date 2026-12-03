@@ -635,6 +635,56 @@ test('a re-detect deletes rows it no longer derives, so nothing it could refresh
     expect($rows->firstWhere('hypercite_id', 'hypercite_keepme'))->not->toBeNull();
 });
 
+test('a web page held for a BOOK is never a quote target, but a web page held for an article is', function () {
+    // tripleC 2026-12-04: Vedral's Decoding Reality was held only as its Wikipedia
+    // article, Webster & Robins' Times of the Technoculture only as Routledge's shop
+    // page — and the quoted phrase matched a chapter title in each one's contents list.
+    $this->loginUser(['is_admin' => true]);
+    $journal = hxSeedJournal();
+    $citing = hxSeedHeldWork($journal->id, 'HX Web Citing');
+    $bookQuote = 'the cybernetic imagination of capitalism as a whole';
+    $newsQuote = 'platform workers walked out across three continents at once';
+    hxSeedNode($citing['book'], $citing['book'] . '_n1', 1,
+        '<p id="10" data-node-id="' . $citing['book'] . '_n1">Media grew within "' . $bookQuote
+        . '" <a href="#webster1999" class="in-text-citation">(Webster 1999)</a>.</p>');
+    hxSeedNode($citing['book'], $citing['book'] . '_n2', 2,
+        '<p id="20" data-node-id="' . $citing['book'] . '_n2">It was reported that "' . $newsQuote
+        . '" <a href="#news2020" class="in-text-citation">(News 2020)</a>.</p>');
+
+    $webCopy = function (string $title, string $ref, string $bibType, string $quote) use ($citing) {
+        $w = hxSeedHeldWork(null, $title);
+        hxDb()->table('library')->where('book', $w['book'])->update(['type' => 'web_source']);
+        hxSeedNode($w['book'], $w['book'] . '_n1', 1,
+            '<p id="1" data-node-id="' . $w['book'] . '_n1">Contents: 4 ' . $quote . ' 5 Engaging with Luddism</p>');
+        foreach ([[$citing['book'], $ref, $w['canonical_id'], json_encode(['type' => $bibType])], [$w['book'], 'placeholder', null, null]] as [$b, $r, $c, $m]) {
+            hxDb()->table('bibliography')->insert([
+                'book' => $b, 'referenceId' => $r, 'content' => $r, 'canonical_source_id' => $c,
+                'llm_metadata' => $m, 'match_method' => $c ? 'doi' : 'no_match',
+                'created_at' => now(), 'updated_at' => now(),
+            ]);
+        }
+
+        return $w;
+    };
+    $webCopy('HX Times of the Technoculture', 'webster1999', 'book', $bookQuote);
+    $news = $webCopy('HX A News Report', 'news2020', 'news-article', $newsQuote);
+
+    $runId = (string) Str::uuid();
+    hxDb()->table('hypercite_runs')->insert([
+        'id' => $runId, 'journal_source_id' => $journal->id, 'action' => 'detect',
+        'status' => 'running', 'counts' => '{}', 'created_at' => now(), 'updated_at' => now(),
+    ]);
+    app(\App\Services\Hypercites\CandidateDetector::class)->detect(
+        \App\Services\Hypercites\DetectionScope::forJournal(\App\Models\JournalSource::find($journal->id)),
+        $runId,
+    );
+
+    $byRef = hxDb()->table('hypercite_candidates')->where('citing_book', $citing['book'])->get()->keyBy('reference_id');
+    expect($byRef->has('webster1999'))->toBeFalse();
+    expect($byRef['news2020']->cited_book)->toBe($news['book']);
+    expect($byRef['news2020']->status)->toBe('matched');
+});
+
 test('revert removes the anchor, deletes the hypercite, and re-arms the candidate', function () {
     $this->loginUser(['is_admin' => true]);
     $journal = hxSeedJournal();

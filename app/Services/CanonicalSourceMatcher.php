@@ -72,6 +72,13 @@ class CanonicalSourceMatcher
             return $this->result(self::STATUS_ALREADY_LINKED, $library->canonical_source_id, null, null, 'library row already linked');
         }
 
+        // A human looked and said "not this" (rejected the suggestion, or unlinked a wrong verify):
+        // the autonomous sweep must not re-link the row behind their back. Only their own
+        // [check source] (preview → verify) may link it again. No stamp — keep their method.
+        if (!$force && in_array($library->canonical_match_method, self::HUMAN_REJECTED_METHODS, true)) {
+            return $this->result(self::STATUS_NO_MATCH, null, null, null, 'owner rejected a match — left for [check source]');
+        }
+
         // 1. Existing canonical via identifier match
         if ($existing = $this->findExistingCanonical($library)) {
             $method = $this->identifierMethod($library, $existing);
@@ -153,8 +160,12 @@ class CanonicalSourceMatcher
             );
         }
 
+        // Works the owner has unlinked as "not this book" are never offered again, by any wave.
+        $rejected = self::rejectedIdentifiers($library);
+
         // 1. Existing canonical via identifier
-        if ($existing = $this->findExistingCanonical($library)) {
+        $existing = $this->findExistingCanonical($library);
+        if ($existing && !self::isRejectedWork($rejected, $existing->toArray())) {
             return $this->previewResult(
                 self::STATUS_LINKED_EXISTING,
                 $this->identifierMethod($library, $existing),
@@ -164,7 +175,7 @@ class CanonicalSourceMatcher
         }
 
         // 2. Library already carries OpenAlex metadata — promote without an API call
-        if (!empty($library->openalex_id)) {
+        if (!empty($library->openalex_id) && !self::isRejectedWork($rejected, ['openalex_id' => $library->openalex_id])) {
             return $this->previewResult(
                 self::STATUS_LINKED_NEW,
                 'promote_openalex_metadata',
@@ -178,10 +189,10 @@ class CanonicalSourceMatcher
         // check-source controllers — fail fast on 429 rather than sleep-retry
         // while the person watches "Checking…".
         $resolvedDoi = $this->resolveDoi($library);
-        if (!empty($resolvedDoi)) {
+        if (!empty($resolvedDoi) && !self::isRejectedWork($rejected, ['doi' => $resolvedDoi])) {
             try {
                 $normalised = $this->openAlex->fetchByDoi($resolvedDoi, userFacing: true);
-                if ($normalised) {
+                if ($normalised && !self::isRejectedWork($rejected, $normalised)) {
                     return $this->previewResult(self::STATUS_LINKED_NEW, 'openalex_doi', 1.0, $normalised);
                 }
             } catch (\Throwable $e) {
@@ -253,6 +264,56 @@ class CanonicalSourceMatcher
         $now = now();
         $metadataScore = $this->scoreLibraryAgainstCanonical($library, $canonical);
 
+        // The identity fields we overwrite from the canonical (the user confirmed this IS the
+        // source) + any licence replacement. Kept separate from the link/verified-state columns
+        // so the undo snapshot below records exactly what a verify changed.
+        $identity = [
+            'title'               => $canonical->title,
+            'author'              => $canonical->author,
+            'year'                => $canonical->year,
+            'journal'             => $canonical->journal,
+            'publisher'           => $canonical->publisher,
+            'doi'                 => $canonical->doi,
+            'type'                => $canonical->type,
+            'abstract'            => $canonical->abstract,
+            'language'            => $canonical->language,
+            'openalex_id'         => $canonical->openalex_id,
+            'open_library_key'    => $canonical->open_library_key,
+            // (library has no semantic_scholar_id column — it lives only on canonical_source)
+            'is_oa'               => $canonical->is_oa,
+            'oa_status'           => $canonical->oa_status,
+            'oa_url'              => $canonical->oa_url,
+            'pdf_url'             => $canonical->pdf_url,
+            'work_license'        => $canonical->work_license,
+            'cited_by_count'      => $canonical->cited_by_count,
+            // refresh the display bibtex so the source panel's citation reflects the verified work
+            'bibtex'              => $normalised['bibtex'] ?? $library->bibtex,
+        ] + self::licenceOnVerify($library, $canonical);
+
+        // Undo snapshot: a verify can be wrong (a review of the book, a different edition), and
+        // unlinkVerified() must be able to put the row back. If the row is ALREADY carrying a
+        // snapshot for a still-linked verify (re-verify after a rename), keep its ORIGINAL
+        // `before` — undoing should return to the pre-verification row, not an intermediate one.
+        $previous = self::decodeJson($library->source_verify_undo ?? null);
+        $before = [];
+        foreach (array_keys($identity) as $field) {
+            $before[$field] = $library->getAttribute($field);
+        }
+        if (is_array($previous['before'] ?? null) && !empty($library->canonical_source_id)
+            && ($previous['canonical_source_id'] ?? null) === $library->canonical_source_id) {
+            $before = $previous['before'] + $before;
+        }
+        $undo = [
+            'canonical_source_id' => $canonical->id,
+            'previous_link'       => [
+                'canonical_source_id'    => $library->canonical_source_id,
+                'canonical_match_method' => $library->canonical_match_method,
+            ],
+            'before'      => $before,
+            'after'       => $identity,
+            'verified_at' => $now->toIso8601String(),
+        ];
+
         DB::connection('pgsql_admin')
             ->table('library')
             ->where('book', $library->book)
@@ -265,29 +326,9 @@ class CanonicalSourceMatcher
                 'canonical_matched_at'     => $now,
                 'canonical_matched_by'     => $matchedBy,
                 'human_reviewed_at'        => $now,
-                // overwrite identity fields from the canonical
-                'title'               => $canonical->title,
-                'author'              => $canonical->author,
-                'year'                => $canonical->year,
-                'journal'             => $canonical->journal,
-                'publisher'           => $canonical->publisher,
-                'doi'                 => $canonical->doi,
-                'type'                => $canonical->type,
-                'abstract'            => $canonical->abstract,
-                'language'            => $canonical->language,
-                'openalex_id'         => $canonical->openalex_id,
-                'open_library_key'    => $canonical->open_library_key,
-                // (library has no semantic_scholar_id column — it lives only on canonical_source)
-                'is_oa'               => $canonical->is_oa,
-                'oa_status'           => $canonical->oa_status,
-                'oa_url'              => $canonical->oa_url,
-                'pdf_url'             => $canonical->pdf_url,
-                'work_license'        => $canonical->work_license,
-                'cited_by_count'      => $canonical->cited_by_count,
-                // refresh the display bibtex so the source panel's citation reflects the verified work
-                'bibtex'              => $normalised['bibtex'] ?? $library->bibtex,
-                'updated_at'          => $now,
-            ] + self::licenceOnVerify($library, $canonical));
+                'source_verify_undo'       => json_encode($undo),
+                'updated_at'               => $now,
+            ] + $identity);
 
         // A verified work names its authors: link the ones we hold, and queue a
         // Wikidata lookup for ids we don't (docs/authors.md). Never fatal to the verify.
@@ -349,6 +390,150 @@ class CanonicalSourceMatcher
                 'human_reviewed_at'      => $now,
                 'updated_at'             => $now,
             ]);
+    }
+
+    /** Method stamped when the owner unlinks a verified source ("this isn't the right source"). */
+    public const USER_UNLINKED_METHOD = 'user_unlinked';
+
+    /**
+     * Methods recording that a HUMAN looked and said "not this" — the autonomous matcher must not
+     * re-link such a row behind their back (match() and `library:canonicalize --missing-only`).
+     */
+    public const HUMAN_REJECTED_METHODS = ['user_rejected', self::USER_UNLINKED_METHOD];
+
+    /** The identifier keys a work can be rejected by (library row ↔ canonical ↔ candidate). */
+    private const REJECTABLE_ID_KEYS = ['doi', 'openalex_id', 'open_library_key', 'semantic_scholar_id'];
+
+    /**
+     * Undo a source link — "this isn't the right source". Clears the canonical link, removes the
+     * author links that came from it, remembers the work's identifiers so it is never offered again,
+     * and restores what verifyAndLink() overwrote.
+     *
+     * Restore is per field and conservative: a field goes back to its pre-verify value only while it
+     * still holds the value the verify wrote — anything the owner edited since is THEIRS and kept.
+     * A link with no snapshot (verified before snapshots existed, or linked automatically) has no
+     * `before` to return to, so only the identifiers/OA fields that came FROM the rejected canonical
+     * are cleared (leaving the review's DOI behind would just re-match it); title/author/year stay
+     * for the owner to correct in the edit form.
+     *
+     * Library writes use pgsql_admin — the CALLER must have authorised the edit.
+     *
+     * @return array{restored: list<string>, cleared: list<string>, kept: list<string>, had_snapshot: bool}
+     */
+    public function unlinkVerified(PgLibrary $library, string $matchedBy): array
+    {
+        $canonicalId = $library->canonical_source_id;
+        if (empty($canonicalId)) {
+            throw new \DomainException('This book is not linked to a source.');
+        }
+        $canonical = CanonicalSource::find($canonicalId);
+
+        $update = [];
+        $report = ['restored' => [], 'cleared' => [], 'kept' => [], 'had_snapshot' => false];
+
+        $undo = self::decodeJson($library->source_verify_undo ?? null);
+        if (is_array($undo) && ($undo['canonical_source_id'] ?? null) === $canonicalId
+            && is_array($undo['before'] ?? null) && is_array($undo['after'] ?? null)) {
+            $report['had_snapshot'] = true;
+            foreach ($undo['after'] as $field => $written) {
+                if (!array_key_exists($field, $undo['before'])) continue;
+                if (self::sameValue($library->getAttribute($field), $written)) {
+                    $update[$field] = $undo['before'][$field];
+                    $report['restored'][] = $field;
+                } else {
+                    $report['kept'][] = $field;
+                }
+            }
+        } elseif ($canonical) {
+            foreach (['doi', 'openalex_id', 'open_library_key', 'is_oa', 'oa_status', 'oa_url', 'pdf_url', 'work_license', 'cited_by_count'] as $field) {
+                $current = $library->getAttribute($field);
+                if ($current !== null && $current !== '' && self::sameValue($current, $canonical->getAttribute($field))) {
+                    $update[$field] = null;
+                    $report['cleared'][] = $field;
+                }
+            }
+        }
+
+        // Never offer this work again: its identifiers join the row's rejected set.
+        $rejected = self::rejectedIdentifiers($library);
+        if ($canonical) {
+            $ids = [];
+            foreach (self::REJECTABLE_ID_KEYS as $k) {
+                $v = trim((string) ($canonical->getAttribute($k) ?? ''));
+                if ($v !== '') $ids[$k] = $v;
+            }
+            if ($ids !== []) {
+                $rejected[] = $ids + ['title' => $canonical->title, 'rejected_at' => now()->toIso8601String()];
+            }
+        }
+
+        $now = now();
+        DB::connection('pgsql_admin')
+            ->table('library')
+            ->where('book', $library->book)
+            ->update([
+                'canonical_source_id'      => null,
+                'canonical_match_score'    => null,
+                'canonical_metadata_score' => null,
+                'canonical_match_method'   => self::USER_UNLINKED_METHOD,
+                'canonical_matched_at'     => $now,
+                'canonical_matched_by'     => $matchedBy,
+                'human_reviewed_at'        => $now,
+                'source_verify_undo'       => null,
+                'source_rejected_ids'      => json_encode(array_values($rejected)),
+                'updated_at'               => $now,
+            ] + $update);
+
+        // The author links a canonical asserted have no basis once it's gone (docs/authors.md).
+        try {
+            app(\App\Services\Authors\AuthorLinker::class)->unlinkCanonicalDerived($library->book);
+        } catch (\Throwable $e) {
+            Log::warning('Author unlinking failed after source unlink', ['book' => $library->book, 'error' => $e->getMessage()]);
+        }
+
+        Log::info('source unlinked', ['book' => $library->book, 'canonical' => $canonicalId, 'by' => $matchedBy] + $report);
+
+        return $report;
+    }
+
+    /** The row's rejected-work identifier sets (see unlinkVerified). */
+    public static function rejectedIdentifiers(PgLibrary $library): array
+    {
+        $raw = self::decodeJson($library->source_rejected_ids ?? null);
+        return is_array($raw) ? array_values(array_filter($raw, 'is_array')) : [];
+    }
+
+    /** True when a candidate/canonical shares any identifier with a work the owner rejected. */
+    public static function isRejectedWork(array $rejected, array $work): bool
+    {
+        foreach ($rejected as $ids) {
+            foreach (self::REJECTABLE_ID_KEYS as $k) {
+                $a = strtolower(trim((string) ($ids[$k] ?? '')));
+                $b = strtolower(trim((string) ($work[$k] ?? '')));
+                if ($a !== '' && $a === $b) return true;
+            }
+        }
+        return false;
+    }
+
+    private static function decodeJson(mixed $v): mixed
+    {
+        if (is_string($v) && $v !== '') {
+            return json_decode($v, true);
+        }
+        return $v;
+    }
+
+    /** Loose equality for snapshot comparison: DB round-trips turn 2006 into "2006", true into 1. */
+    private static function sameValue(mixed $a, mixed $b): bool
+    {
+        $norm = function ($v) {
+            if ($v === null || $v === '') return '';
+            if (is_bool($v)) return $v ? '1' : '0';
+            if ($v instanceof \DateTimeInterface) return $v->format(DATE_ATOM);
+            return trim((string) $v);
+        };
+        return $norm($a) === $norm($b);
     }
 
     /**
@@ -608,10 +793,11 @@ class CanonicalSourceMatcher
             'publisher' => $library->publisher,
         ];
 
+        $isBook = self::libraryIsBook($library);
         $best = null;
         foreach ($candidates as $normalised) {
             $scoreResult = $this->openAlex->metadataScore($libMeta, $normalised);
-            $score = (float) ($scoreResult['score'] ?? 0);
+            $score = self::bookTypeAdjusted((float) ($scoreResult['score'] ?? 0), $isBook, $normalised);
             if ($best === null || $score > $best['score']) {
                 $best = ['normalised' => $normalised, 'score' => $score];
             }
@@ -891,6 +1077,11 @@ class CanonicalSourceMatcher
             }
         }
 
+        $rejected = self::rejectedIdentifiers($library);
+        if ($rejected !== []) {
+            $pool = array_values(array_filter($pool, fn ($c) => is_array($c) && !self::isRejectedWork($rejected, $c)));
+        }
+
         if (empty($pool)) return null;
 
         $ranked = $this->dedupeRanked($this->rankCandidates($library, $pool));
@@ -898,6 +1089,7 @@ class CanonicalSourceMatcher
         if (empty($ranked)) return null;
 
         $top = array_slice($ranked, 0, $limit);
+        $top = $this->crossCheckBorrowedDois($top);
         $src = (string) ($top[0]['normalised']['source'] ?? 'external');
 
         // Annotate each candidate with its own score so the confirm UI can show per-row confidence.
@@ -964,6 +1156,105 @@ class CanonicalSourceMatcher
         return $out;
     }
 
+    /** How many shortlist candidates the borrowed-DOI cross-check looks at (one pooled OpenAlex call). */
+    private const DOI_CROSSCHECK_MAX = 8;
+
+    /** Candidate types that are journal pieces — never the record OF a book. */
+    private const JOURNAL_PIECE_TYPES = ['article', 'journal-article', 'review', 'peer-review', 'editorial', 'letter', 'erratum'];
+
+    /**
+     * Aggregators attach DOIs that belong to OTHER works. Semantic Scholar tags Benkler's *The Wealth
+     * of Networks* (type null, no venue) with 10.2307/20455766 — a review of the book by Lior
+     * Strahilevitz in the Yale Law Journal — and verifying it linked the book to the review. The DOI
+     * is the strongest identifier we write, so a non-OpenAlex candidate's DOI is checked against
+     * OpenAlex's record FOR THAT DOI: if that record is plainly a different work (none of the
+     * candidate's authors, or a journal article where the candidate is a book), the DOI is dropped
+     * from the candidate and described in `doi_conflict`, so the confirm list can say so and verify
+     * links the work without it. One pooled request; a failed lookup leaves candidates untouched.
+     *
+     * @param  list<array{normalised: array, score: float}>  $ranked
+     * @return list<array{normalised: array, score: float}>
+     */
+    private function crossCheckBorrowedDois(array $ranked): array
+    {
+        $dois = [];
+        foreach ($ranked as $i => $r) {
+            if (count($dois) >= self::DOI_CROSSCHECK_MAX) break;
+            $n = $r['normalised'];
+            $doi = trim((string) ($n['doi'] ?? ''));
+            if ($doi === '' || ($n['source'] ?? null) === 'openalex') continue; // OpenAlex's own DOI is its record
+            $dois[$i] = $doi;
+        }
+        if ($dois === []) return $ranked;
+
+        try {
+            $records = $this->openAlex->fetchByDoiBatch($dois);
+        } catch (\Throwable $e) {
+            Log::warning('borrowed-DOI cross-check failed', ['error' => $e->getMessage()]);
+            return $ranked;
+        }
+
+        foreach ($dois as $i => $doi) {
+            $record = $records[$i] ?? null;
+            if (!is_array($record) || empty($record['title'])) continue;
+            $candidate = $ranked[$i]['normalised'];
+            if (!self::doiRecordIsAnotherWork($candidate, $record, $this->openAlex)) continue;
+
+            unset($ranked[$i]['normalised']['doi']);
+            $ranked[$i]['normalised']['doi_conflict'] = [
+                'doi'     => $doi,
+                'title'   => $record['title'] ?? null,
+                'author'  => $record['author'] ?? null,
+                'journal' => $record['journal'] ?? null,
+                'type'    => $record['type'] ?? null,
+                'year'    => $record['year'] ?? null,
+            ];
+        }
+
+        return $ranked;
+    }
+
+    /** Is OpenAlex's record for a candidate's DOI a different work from the candidate? */
+    public static function doiRecordIsAnotherWork(array $candidate, array $record, OpenAlexService $openAlex): bool
+    {
+        $candAuthors = array_values(array_filter(array_map('trim', explode(';', (string) ($candidate['author'] ?? '')))));
+        $recordAuthor = trim((string) ($record['author'] ?? ''));
+
+        // Both name people and none of them match → another work (a review is by its reviewer).
+        if ($candAuthors !== [] && $recordAuthor !== '') {
+            $s = $openAlex->metadataScore(
+                ['title' => $candidate['title'] ?? '', 'authors' => $candAuthors, 'year' => $candidate['year'] ?? null],
+                $record,
+            );
+            if (($s['reason'] ?? null) === 'author_hard_reject') return true;
+        }
+
+        // The candidate is a book and the DOI's record is a piece in a journal → a review of it.
+        $candIsBook = in_array(strtolower((string) ($candidate['type'] ?? '')), ['book', 'monograph', 'edited-book'], true)
+            || ($candidate['source'] ?? null) === 'openlibrary';
+        $recordIsJournalPiece = in_array(strtolower((string) ($record['type'] ?? '')), self::JOURNAL_PIECE_TYPES, true)
+            && trim((string) ($record['journal'] ?? '')) !== '';
+
+        return $candIsBook && $recordIsJournalPiece;
+    }
+
+    /** Does the library row describe a book (its type, or a @book bibtex entry)? */
+    private static function libraryIsBook(PgLibrary $library): bool
+    {
+        $type = strtolower(trim((string) ($library->type ?? '')));
+        if (in_array($type, ['book', 'monograph', 'edited-book'], true)) return true;
+        return (bool) preg_match('/^\s*@book\s*\{/i', (string) ($library->bibtex ?? ''));
+    }
+
+    /**
+     * A book's title is shared by every review of it, and reviews are separate works in OpenAlex /
+     * Crossref (typed `article`/`review`, published in a journal). When the row is a book, such a
+     * candidate stays in the [check source] list (the human can still pick it, and its match % is
+     * unchanged) but is ORDERED below the book; the autonomous match() needs it to clear
+     * TITLE_SEARCH_MIN_SCORE after the penalty.
+     */
+    private const BOOK_VS_JOURNAL_PIECE_PENALTY = 0.6;
+
     /** Score every candidate against the library row and return them sorted best-first. */
     private function rankCandidates(PgLibrary $library, array $candidates): array
     {
@@ -978,13 +1269,26 @@ class CanonicalSourceMatcher
             'publisher' => $library->publisher,
         ];
 
+        $isBook = self::libraryIsBook($library);
         $scored = [];
         foreach ($candidates as $normalised) {
             $score = (float) ($this->openAlex->metadataScore($libMeta, $normalised)['score'] ?? 0);
-            $scored[] = ['normalised' => $normalised, 'score' => $score];
+            // `score` stays the honest metadata match (shown as "N% match", tested against the
+            // junk floor); `rank` only decides ORDER, so a review can't outrank the book it reviews.
+            $scored[] = ['normalised' => $normalised, 'score' => $score, 'rank' => self::bookTypeAdjusted($score, $isBook, $normalised)];
         }
-        usort($scored, fn($a, $b) => $b['score'] <=> $a['score']);
+        usort($scored, fn($a, $b) => $b['rank'] <=> $a['rank']);
         return $scored;
+    }
+
+    /** Apply BOOK_VS_JOURNAL_PIECE_PENALTY when the row is a book and the candidate a journal piece. */
+    private static function bookTypeAdjusted(float $score, bool $libraryIsBook, array $candidate): float
+    {
+        if (!$libraryIsBook) return $score;
+        $type = strtolower(trim((string) ($candidate['type'] ?? '')));
+        return in_array($type, self::JOURNAL_PIECE_TYPES, true)
+            ? $score * self::BOOK_VS_JOURNAL_PIECE_PENALTY
+            : $score;
     }
 
     /** Present a stored canonical as a normalised-work-shaped candidate (carries the identifiers). */

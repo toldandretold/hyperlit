@@ -81,11 +81,44 @@ class SourceVerificationController extends Controller
             return response()->json(['success' => false, 'message' => 'Could not re-resolve the selected source'], 422);
         }
 
+        // A work the owner unlinked as "not this book" stays unlinked — the DOI fallback above can
+        // re-fetch it even though preview() no longer offers it.
+        if (CanonicalSourceMatcher::isRejectedWork(CanonicalSourceMatcher::rejectedIdentifiers($library), $candidate)) {
+            return response()->json(['success' => false, 'message' => 'You unlinked this source earlier as not being this book.'], 422);
+        }
+
         $canonical = $this->matcher->verifyAndLink($library, $candidate, $this->matchedBy($info));
 
         return response()->json([
             'success' => true,
             'canonical_source_id' => $canonical->id,
+            'library' => $this->citationFields(PgLibrary::where('book', $book)->first()),
+        ]);
+    }
+
+    /**
+     * POST /api/library/{book}/source/unlink — "this isn't the right source". Undoes the link
+     * (CanonicalSourceMatcher::unlinkVerified): restores the citation fields the verify overwrote,
+     * drops the canonical-derived author links, and never offers that work again. Returns the
+     * refreshed citation fields so the client can update its local record, as verify does.
+     */
+    public function unlink(Request $request, string $book)
+    {
+        [$library, $deny, $info] = $this->authorizeBookEdit($request, $book);
+        if ($deny) return $deny;
+
+        if (empty($library->canonical_source_id)) {
+            return response()->json(['success' => false, 'message' => 'This book is not linked to a source.'], 409);
+        }
+
+        $report = $this->matcher->unlinkVerified($library, $this->matchedBy($info));
+
+        return response()->json([
+            'success' => true,
+            'restored' => $report['restored'],
+            'cleared' => $report['cleared'],
+            'kept' => $report['kept'],
+            'had_snapshot' => $report['had_snapshot'],
             'library' => $this->citationFields(PgLibrary::where('book', $book)->first()),
         ]);
     }
@@ -139,6 +172,12 @@ class SourceVerificationController extends Controller
             'openalex_id'              => $l->openalex_id,
             'open_library_key'         => $l->open_library_key,
             'oa_url'                   => $l->oa_url,
+            'pdf_url'                  => $l->pdf_url,
+            'is_oa'                    => $l->is_oa,
+            'oa_status'                => $l->oa_status,
+            'work_license'             => $l->work_license,
+            'abstract'                 => $l->abstract,
+            'language'                 => $l->language,
             'type'                     => $l->type,
             'bibtex'                   => $l->bibtex,
             'url'                      => $l->url,

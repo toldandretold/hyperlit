@@ -2564,6 +2564,216 @@ def fill_chapter_marker_gaps_from_layer(combined, page_texts, page_offsets, chap
     return combined, len(edits)
 
 
+_SEQ_DEF_LINE_RE = re.compile(r'^[ \t]*(?:\[\^(\d+)\]:?|(\d{1,3})\.)[ \t]+\S', re.MULTILINE)
+
+
+def _sequence_restart(n, prev):
+    """A footnote number that opens a NEW chapter's numbering when read in order: a 1 after
+    anything, or a 2 well below the previous number (the chapter's marker 1 lost in OCR)."""
+    if prev is None:
+        return False
+    return n == 1 or (n == 2 and prev >= 4)
+
+
+def _sequence_sections(numbers):
+    """Split an in-order list of footnote numbers at restarts → list of per-section maxima."""
+    maxima, prev = [], None
+    for n in numbers:
+        if not maxima or _sequence_restart(n, prev):
+            maxima.append(n)
+        else:
+            maxima[-1] = max(maxima[-1], n)
+        prev = n
+    return maxima
+
+
+def _sequence_pairing_ok(body_max, notes_max):
+    """Body chapter k and notes section k describe the same chapter: equal counts, and no body
+    marker (beyond one stray per book) numbered above every note its section prints."""
+    if len(body_max) < 2 or len(body_max) != len(notes_max):
+        return False
+    over = sum(1 for b, n in zip(body_max, notes_max) if b > n + 1)
+    return over <= 1
+
+
+def _sequence_offsets(body_max, notes_max):
+    offsets, run = [], 0
+    for b, n in zip(body_max, notes_max):
+        offsets.append(run)
+        run += max(b, n)
+    return offsets
+
+
+def rekey_chapter_notes_by_sequence(combined):
+    """Give every chapter_endnotes marker and definition its global number by READING ORDER.
+
+    The page-level offsets read each page's refs/defs as a SET. A notes page carrying a short
+    chapter's notes 1–5, a part's single note 1 and the next chapter's 1–4 is just {1..5} there,
+    and a body chapter under ten markers never registers a reset at all — so short chapters
+    merged and every later link opened its neighbour's note (the-wealth-of-networks: chapter 1
+    has 5 notes, Part One 1). Walking the markers in body order and the definitions in notes
+    order, a restart at 1 opens a section on each side; the k-th body chapter then pairs with the
+    k-th notes section. Callers only use the result when _sequence_pairing_ok agrees.
+
+    Returns (combined, body_maxima, notes_maxima, applied).
+    """
+    defs = [(m.start(), int(m.group(1))) for m in _DEF_LINE_RE.finditer(combined)]
+    markers = [(m.start(), m.end(), int(m.group(1))) for m in _BODY_MARKER_RE.finditer(combined)]
+    if not defs or not markers:
+        return combined, [], [], False
+    # The notes region opens at the first definition after which (almost) no body marker
+    # follows — page-bottom notes of a front-matter essay sit earlier and stay with the body.
+    total = len(markers)
+    notes_start = None
+    for pos, _n in defs:
+        after = sum(1 for s, _e, _n2 in markers if s > pos)
+        if after <= max(2, total * 0.05):
+            notes_start = pos
+            break
+    if notes_start is None:
+        return combined, [], [], False
+    body = [(s, e, n) for s, e, n in markers if s < notes_start]
+    notes = [(s, n) for s, n in defs if s >= notes_start]
+    body_max = _sequence_sections([n for _s, _e, n in body])
+    notes_max = _sequence_sections([n for _s, n in notes])
+    if not _sequence_pairing_ok(body_max, notes_max):
+        return combined, body_max, notes_max, False
+    offsets = _sequence_offsets(body_max, notes_max)
+
+    edits = []   # (start, end, replacement)
+    k, prev = -1, None
+    for s, e, n in body:
+        if k < 0 or _sequence_restart(n, prev):
+            k += 1
+        prev = n
+        edits.append((s, e, f'[^{n + offsets[k]}]'))
+    # Definitions — and any marker standing inside the notes region (a note citing a sibling
+    # note) — take the offset of the notes section they sit in.
+    notes_tokens = sorted(
+        [(s, combined.index(']', s) + 1, n, True) for s, n in notes]
+        + [(s, e, n, False) for s, e, n in markers if s >= notes_start])
+    k, prev = -1, None
+    for s, e, n, is_def in notes_tokens:
+        if is_def:
+            if k < 0 or _sequence_restart(n, prev):
+                k += 1
+            prev = n
+        edits.append((s, e, f'[^{n + offsets[max(k, 0)]}]'))
+    for s, e, rep in sorted(edits, reverse=True):
+        combined = combined[:s] + rep + combined[e:]
+    return combined, body_max, notes_max, True
+
+
+def _raw_sequence_numbers(pages, notes_start_idx):
+    """The dry run of rekey_chapter_notes_by_sequence over the RAW OCR pages, for setup to decide
+    before per_page applies (or skips) page-level offsets: body markers in order, notes-page
+    definition numbers in order, and each body page's chapter index (the chapter its LAST marker
+    belongs to, carried forward over marker-less pages) for the layer gap-fill."""
+    folio_offset = running_head_folio_offset(pages)
+    body, notes = [], []
+    page_chapter = []
+    k, prev = -1, None
+    for i, page in enumerate(pages):
+        md, _ = strip_running_head_folio_line(page.get('markdown', '') or '', i, folio_offset)
+        md = convert_inline_footnote_markers(md)
+        if i < notes_start_idx:
+            first_k = None
+            for m in _BODY_MARKER_RE.finditer(md):
+                n = int(m.group(1))
+                if k < 0 or _sequence_restart(n, prev):
+                    k += 1
+                prev = n
+                if first_k is None:
+                    first_k = k
+                body.append(n)
+            # A page whose markers span a restart belongs to neither chapter alone; -1 keeps
+            # the gap-fill from reading its seams under the wrong chapter.
+            page_chapter.append(-1 if (first_k is not None and first_k != k) else max(k, 0))
+        else:
+            for m in _SEQ_DEF_LINE_RE.finditer(md):
+                notes.append(int(m.group(1) or m.group(2)))
+    return body, notes, page_chapter
+
+
+_WORD_BEFORE_RE = re.compile(r"([A-Za-z][A-Za-z'’\-]{2,})[\"'”’.,;:!?)*_\s]{0,6}$")
+_WORD_AFTER_RE = re.compile(r"^[\"'”’.,;:!?)*_\s]{0,6}([A-Za-z][A-Za-z'’\-]{1,})")
+
+
+def correct_misread_chapter_markers(combined, page_texts, page_offsets, chapter_offsets,
+                                    body_pages):
+    """Renumber a chapter_endnotes marker the OCR MISREAD, using the PDF text layer as witness.
+
+    the-wealth-of-networks p.29 prints "networked society⁵ locates"; the OCR read the superscript
+    as ³, so chapter 1's body ran 1 2 3 4 3 — note 5 orphaned and a second marker opening note 3.
+    The gap-fill cannot help: nothing is MISSING between 4 and 6, the 5 is there under the wrong
+    number. And the layer's seam scanner deliberately skips "society5 locates" (no punctuation
+    before a glued digit is too ambiguous to PLANT a marker from). A correction needs much less:
+    the OCR has already put a marker at this exact spot, only its number is in doubt.
+
+    A marker x between neighbours a and b of its chapter is corrected to N only when
+      - x does not fit (x is not strictly between a and b, or another marker already carries it);
+      - N is strictly between a and b, has a definition, and nothing links to it yet;
+      - the text layer of that chapter's body pages prints "<word before>N<word after>" — the
+        OCR's own neighbouring words around a number — exactly once, and that number is N.
+    Anything else is left alone. Returns (combined, corrected)."""
+    if not page_texts or not chapter_offsets:
+        return combined, 0
+    bounds = sorted(set(chapter_offsets))
+
+    def chapter_of(n):
+        return max(bisect.bisect_left(bounds, n) - 1, 0)
+
+    chapter_pages = {}
+    for i in body_pages:
+        if i < len(page_offsets) and page_offsets[i] in bounds and page_texts.get(i):
+            chapter_pages.setdefault(bounds.index(page_offsets[i]), []).append(page_texts[i])
+
+    def_nums = {int(n) for n in _DEF_LINE_RE.findall(combined)}
+    first_def = next((m.start() for m in _DEF_LINE_RE.finditer(combined)), len(combined))
+    markers = [(m.start(), m.end(), int(m.group(1)))
+               for m in _BODY_MARKER_RE.finditer(combined, 0, first_def)]
+    counts = {}
+    for _s, _e, n in markers:
+        counts[n] = counts.get(n, 0) + 1
+    linked = set(counts)
+    edits = []
+    for j in range(1, len(markers) - 1):
+        s, e, x = markers[j]
+        a, b = markers[j - 1][2], markers[j + 1][2]
+        k = chapter_of(a)
+        # The chapter's LAST marker has its right neighbour in the next chapter: its ceiling is
+        # then the chapter's own last note, not that neighbour.
+        hi = b if chapter_of(b) == k else (bounds[k + 1] + 1 if k + 1 < len(bounds) else b)
+        if hi - a < 2 or hi - a > _GAP_FILL_MAX_SPAN:
+            continue
+        if a < x < hi and counts.get(x, 0) == 1:
+            continue                                     # x fits — not a misread
+        open_nums = [n for n in range(a + 1, hi) if n in def_nums and n not in linked]
+        if not open_nums:
+            continue
+        wb = _WORD_BEFORE_RE.search(_BODY_MARKER_RE.sub('', combined[max(0, s - 80):s]))
+        wa = _WORD_AFTER_RE.search(_BODY_MARKER_RE.sub('', combined[e:e + 80]))
+        if not wb or not wa:
+            continue
+        pat = re.compile(re.escape(wb.group(1)) + r"[\"'”’.,;:!?)*_]{0,4}\s?(\d{1,3})[\"'”’.,;:!?)*_]{0,4}\s*"
+                         + re.escape(wa.group(1)) + r'\b')
+        found = [int(h.group(1)) for t in chapter_pages.get(k, []) for h in pat.finditer(t)]
+        if len(found) != 1:
+            continue                                     # unseen or ambiguous — never guess
+        # The layer prints the chapter-LOCAL number; its global form is local + offset.
+        n = found[0] + bounds[k]
+        if n not in open_nums:
+            continue
+        edits.append((s, e, n))
+        linked.add(n)
+        counts[x] -= 1
+    for s, e, n in sorted(edits, reverse=True):
+        combined = combined[:s] + f'[^{n}]' + combined[e:]
+    if edits:
+        print(f"  chapter marker misread-fix: renumbered {len(edits)} OCR-misread marker(s) from the text layer")
+    return combined, len(edits)
+
+
 class ChapterEndnotesAssembler(FootnoteAssembler):
     """chapter_endnotes: per-chapter footnote numbering restarts → setup precomputes per-page chapter
     offsets (incl. notes-section transition pages) for global uniqueness; per-page converts refs and
@@ -2579,6 +2789,7 @@ class ChapterEndnotesAssembler(FootnoteAssembler):
         self._page_note_run = [0, -1]       # [last page-bottom note number, its page idx]
         self._pending_page_notes = []       # page-bottom notes lifted out of the body, awaiting a heading
         self._gap_fill = None               # (body chapter offsets, body page range) for post_combine
+        self._sequence_mode = False         # re-key by reading order in post_combine (see setup)
         # Notes pages, from footnote_meta: def-heavy, ref-free pages that cluster — and, when the
         # cluster sits mid-book, that the surrounding markers actually claim (a numbered LIST is
         # def-heavy too). See qualify_def_heavy_pages.
@@ -2736,6 +2947,24 @@ class ChapterEndnotesAssembler(FootnoteAssembler):
 
             ctx.chapter_fn_offsets = chapter_fn_offsets
 
+            # SEQUENCE MODE: the page-level walk could not pair body chapters with notes sections,
+            # but reading the numbers in order can (short chapters whose restarts the per-page SETS
+            # hide — see rekey_chapter_notes_by_sequence). Then per_page applies NO offset and
+            # post_combine re-keys every number from reading order. Only when the dry run pairs:
+            # an unpaired sequence would trade one misalignment for another.
+            if not paired and notes_entries:
+                raw_body, raw_notes, page_chapter = _raw_sequence_numbers(pages, notes_entries[0]['index'])
+                b_max, n_max = _sequence_sections(raw_body), _sequence_sections(raw_notes)
+                if _sequence_pairing_ok(b_max, n_max):
+                    print(f"  chapter_endnotes: page-level walk did not pair ({_sections} notes "
+                          f"section(s) vs {len(body_chapter_offsets)} body chapter(s)); reading "
+                          f"order pairs {len(b_max)} — re-keying by sequence")
+                    self._sequence_mode = True
+                    self._gap_fill = None
+                    self._sequence_page_chapter = page_chapter
+                    ctx.chapter_fn_offsets = None
+                    ctx.notes_transition_pages = {}
+
     def per_page(self, ctx, i, page, md, md_stripped):
         # Convert all footnote ref formats to [^N] (before offset) — shared per-page converter
         md = convert_inline_footnote_markers(md)
@@ -2791,8 +3020,33 @@ class ChapterEndnotesAssembler(FootnoteAssembler):
         # Fix def formatting and rejoin page breaks.
         combined = re.sub(r'^(\[\^\d+\])\s+(?=[A-Za-z\d"\'(*“‘„«»])', r'\1: ', combined, flags=re.MULTILINE)
         combined = rejoin_page_breaks(combined)
+        if self._sequence_mode:
+            combined, b_max, n_max, applied = rekey_chapter_notes_by_sequence(combined)
+            if applied:
+                offsets = _sequence_offsets(b_max, n_max)
+                print(f"  chapter_endnotes sequence re-key: {len(b_max)} chapter(s) paired, "
+                      f"offsets {', '.join(str(o) for o in offsets)}")
+                # The layer gap-fill, fed the sequence walk's chapters instead of the page-level
+                # offsets (a page spanning a restart gets -1 and is never read as a witness).
+                page_chapter = getattr(self, '_sequence_page_chapter', None) or []
+                if page_chapter:
+                    page_offsets = [offsets[k] if 0 <= k < len(offsets) else -1 for k in page_chapter]
+                    combined, _n = correct_misread_chapter_markers(
+                        combined, getattr(ctx, 'layer_page_texts', None) or {}, page_offsets,
+                        offsets, range(0, len(page_chapter)))
+                    combined, _n = fill_chapter_marker_gaps_from_layer(
+                        combined, getattr(ctx, 'layer_page_texts', None) or {}, page_offsets,
+                        offsets, range(0, len(page_chapter)))
+            else:
+                # The dry run paired but the assembled text does not: leave the raw numbers (a
+                # missing link) rather than force a pairing that may bind the wrong note.
+                print(f"  WARNING chapter_endnotes sequence re-key REFUSED on the assembled text "
+                      f"({len(b_max)} body chapter(s) vs {len(n_max)} notes section(s))")
         if self._gap_fill and ctx.chapter_fn_offsets:
             offsets, body_pages = self._gap_fill
+            combined, _n = correct_misread_chapter_markers(
+                combined, getattr(ctx, 'layer_page_texts', None) or {}, ctx.chapter_fn_offsets,
+                offsets, body_pages)
             combined, _n = fill_chapter_marker_gaps_from_layer(
                 combined, getattr(ctx, 'layer_page_texts', None) or {}, ctx.chapter_fn_offsets,
                 offsets, body_pages)
@@ -3475,6 +3729,120 @@ def _front_matter_chrome(pages, header_names):
     return chrome
 
 
+_CAPS_HEADING_LINE_RE = re.compile(r'^(#{1,6})[ \t]+([^\n]*[A-Z][^\n]*)$')
+
+
+_RECENT_HEADINGS_WINDOW = 12
+
+
+# A heading that opens with its own enumerator ("1. OVERALL RESULTS", "B. ANTICIPATED…",
+# "IV. …", "(a) …") starts a NEW heading — 1ee13ed9 prints "# **B. …**" directly over its first
+# subsection "# **1. OVERALL RESULTS**", which a bare caps rule glued into one.
+_HEADING_ENUMERATOR_RE = re.compile(
+    r'^[*_\s]*(?:\(?(?:\d+(?:\.\d+)*|[A-Z]|[IVXLC]+|[a-z])[.)]|PART\b|CHAPTER\b|SECTION\b)', re.IGNORECASE)
+
+
+# Positive evidence that two stacked caps headings are ONE title wrapped: the first line stops on
+# a word no title ends with ("…STRATEGIES IN"), or the second opens on a word no title starts
+# with ("TO THE UNITED NATIONS"). Without it they are separate titles — NAM conference records
+# print whole runs of complete agenda items back to back ("GENERAL AND COMPLETE DISARMAMENT" /
+# "IMPLEMENTATION OF THE DECLARATION…"), and a bare caps rule glued them into one.
+_WRAP_TAIL_WORDS = frozenset(
+    'OF IN AND THE TO FOR ON WITH A AN BY FROM AT AS OR NOR BUT INTO ITS THEIR OUR AMONG BETWEEN '
+    'VERSUS VS UPON WITHIN THROUGH OVER UNDER AGAINST TOWARD TOWARDS'.split())
+_WRAP_HEAD_WORDS = frozenset(
+    'OF AND TO FOR ON WITH BY FROM AT OR NOR BUT INTO AMONG BETWEEN VERSUS VS UPON WITHIN '
+    'THROUGH AGAINST'.split())
+
+
+def _caps_wrap_evidence(first, second):
+    a = re.sub(r'[*_]+', ' ', first).split()
+    b = re.sub(r'[*_]+', ' ', second).split()
+    if not a or not b:
+        return False
+    tail, head = a[-1].strip(',:;—–-').upper(), b[0].strip(',:;—–-').upper()
+    return (tail in _WRAP_TAIL_WORDS or first.rstrip().endswith((',', ':', '—', '–', '-', '&'))
+            or head in _WRAP_HEAD_WORDS)
+
+
+def _is_caps_heading_text(text):
+    letters = [c for c in text if c.isalpha()]
+    return len(letters) >= 2 and all(c.isupper() for c in letters)
+
+
+def _join_wrapped_caps_headings(md):
+    """Rejoin an ALL-CAPS heading the OCR split into one heading per printed line.
+
+    "## THE DIVERSITY OF STRATEGIES IN / ## OUR CURRENT INFORMATION / ## PRODUCTION SYSTEM" is
+    one centred small-caps section title wrapped over three lines (the-wealth-of-networks).
+    Two same-level ALL-CAPS headings with nothing but blank lines between them on one page
+    are one heading: a section never opens with zero content before its sibling, and the caps
+    requirement keeps a heading followed by a real (mixed-case) subheading apart.
+    """
+    lines = (md or '').split('\n')
+    out = []
+    joined = 0
+    last_heading_idx = None  # index in `out` of a caps heading still open for continuation
+    for line in lines:
+        m = _CAPS_HEADING_LINE_RE.match(line.rstrip())
+        if m and _is_caps_heading_text(m.group(2)):
+            if last_heading_idx is not None:
+                pm = _CAPS_HEADING_LINE_RE.match(out[last_heading_idx])
+                if (pm and pm.group(1) == m.group(1)
+                        and not pm.group(2).rstrip().endswith(('.', '?', '!'))
+                        and not _HEADING_ENUMERATOR_RE.match(m.group(2))
+                        and _caps_wrap_evidence(pm.group(2), m.group(2))):
+                    # drop the blank lines between, extend the previous heading
+                    del out[last_heading_idx + 1:]
+                    out[last_heading_idx] = f'{pm.group(1)} {pm.group(2).rstrip()} {m.group(2).strip()}'
+                    joined += 1
+                    continue
+            out.append(line.rstrip())
+            last_heading_idx = len(out) - 1
+            continue
+        if line.strip() == '' and last_heading_idx is not None:
+            out.append(line)
+            continue
+        last_heading_idx = None
+        out.append(line)
+    if not joined:
+        return md, 0
+    return '\n'.join(out), joined
+
+
+def _running_head_of_seen_heading(section_name, seen_sections):
+    """True when a header-field section name is the SHORT FORM of a heading already in the body.
+
+    Running heads abbreviate: the recto head of "Chapter 5 Individual Freedom: Autonomy,
+    Information, and Law" reads "Individual Freedom". The exact-match seen check misses that, so
+    a book whose heads sit under the repeat bar (one per chapter, each on ~20 of 500 pages) got
+    every chapter's short title injected a second time a few pages into the chapter
+    (the-wealth-of-networks: '## Individual Freedom', '## Political Freedom Part 1', …). Whole-
+    word containment only, and only for names long enough to be distinctive.
+    """
+    key = re.sub(r'\s+', ' ', (section_name or '').lower()).strip()
+    if len(key) < 8:
+        return False
+    pat = re.compile(r'(?<![a-z0-9])' + re.escape(key) + r'(?![a-z0-9])')
+    return any(pat.search(s.lower()) for s in seen_sections if s and s.lower() != key)
+
+
+
+# Proof-sheet registration marks in the outer margin, OCR'd as the page's last three lines:
+# "-1 / 0 / +1" (also "—1 / — 0 / — +1", "__i / __o / __+i", "— I / — O / — + I"). The '+1'
+# line anchors it: only the full ordered triplet at the very end of a page is removed.
+_MARGIN_MARK_FILL = r'[ \t—–\-_]*'
+_MARGIN_MARK_TRIPLET_RE = re.compile(
+    r'(?:\n|^)' + _MARGIN_MARK_FILL + r'(?:-?[ \t]*[1Iil])?[ \t]*\n+'
+    + _MARGIN_MARK_FILL + r'[0OoО○][ \t]*\n+'
+    + _MARGIN_MARK_FILL + r'\+[ \t]*[1Iil][ \t_]*\s*$')
+
+
+def _strip_margin_mark_triplet(md):
+    new = _MARGIN_MARK_TRIPLET_RE.sub('', md or '')
+    return new, new != (md or '')
+
+
 def assemble_markdown(response_dict, classification="unknown", footnote_meta=None, pdf_path=None,
                        segment_boundaries=None, footnote_warnings=None, geometry_blocks=None,
                        heading_lines=None):
@@ -3539,6 +3907,26 @@ def assemble_markdown(response_dict, classification="unknown", footnote_meta=Non
     _section_level = _body_section_level(pages)
     promoted_plain_sections = []
     fence_lines_stripped = fence_pages = 0
+    folio_offset = running_head_folio_offset(pages)
+    folio_head_texts = running_head_texts(pages, folio_offset)
+    # Headings printed on the Contents page(s). A Contents page OCR'd as headings lists every
+    # chapter and part title, so it is never evidence that the BODY already carries a heading:
+    # the two "short form of a seen heading" rules below ignore it (Cox, Production, Power and
+    # World Order: its TOC '## Part 2: States, World Orders…' would otherwise have suppressed
+    # the only body marker of Part 2).
+    _toc_heading_keys = {_norm_heading(h).lower()
+                         for _ti in toc_pages if _ti < len(pages)
+                         for h in _HEADING_LINE_RE.findall(pages[_ti].get('markdown', '') or '')}
+
+    # The last few body headings: a running head names the CURRENT chapter, so the header-field
+    # injection's short-form check reads only these. Against every heading ever seen it suppressed
+    # Two Bits' real '# CONCLUSION' chapter because a section 'Conclusion: Recursive Public' had
+    # appeared hundreds of pages earlier (f07b7fff).
+    _recent_headings = []
+
+    def _body_seen():
+        return {x for x in ctx.seen_sections if x.lower() not in _toc_heading_keys}
+    margin_mark_pages = folio_head_pages = caps_headings_joined = 0
 
     # The per-classification assembler owns setup (e.g. the chapter-offset precompute) + per_page +
     # post_combine; the default handles the generic/unknown path.
@@ -3606,6 +3994,21 @@ def assemble_markdown(response_dict, classification="unknown", footnote_meta=Non
         md = _LATEX_BULLET_RE.sub('- ', md)
         # "In the early 21^{st} century" — a naked LaTeX ordinal superscript nothing else claims.
         md = normalise_ordinal_superscripts(md)
+        md, _n_marks = _strip_margin_mark_triplet(md)
+        if _n_marks:
+            margin_mark_pages += 1
+        md, _n_folio = strip_running_head_folio_line(md, i, folio_offset)
+        if _n_folio:
+            folio_head_pages += 1
+        else:
+            md, _n_folio = strip_folioless_running_head(
+                md, i, folio_offset, folio_head_texts,
+                lambda t: (t.lower() in {x.lower() for x in _body_seen()}
+                           or _running_head_of_seen_heading(t, _body_seen())))
+            if _n_folio:
+                folio_head_pages += 1
+        md, _n_caps = _join_wrapped_caps_headings(md)
+        caps_headings_joined += _n_caps
         md_stripped = md.strip()
 
         # A blank page OCR'd as bare punctuation (3f202e8f p276: an empty verso rendered as
@@ -3745,6 +4148,8 @@ def assemble_markdown(response_dict, classification="unknown", footnote_meta=Non
                                        and _lead_text != _sec_norm)
         if (section_name
                 and _sec_norm not in ctx.seen_sections
+                and not _running_head_of_seen_heading(
+                    _sec_norm, {h for h in _recent_headings if h.lower() not in _toc_heading_keys})
                 and (not _body_opens_heading or _structural_over_subsection)
                 and md_stripped
                 and (md_stripped[0].isupper() or _structural_over_subsection)
@@ -3819,6 +4224,8 @@ def assemble_markdown(response_dict, classification="unknown", footnote_meta=Non
         # a mid-page section heading must also arm the running-header dedupe above)
         for _h in _HEADING_LINE_RE.findall(md):
             ctx.seen_sections.add(_norm_heading(_h))
+            _recent_headings.append(_norm_heading(_h))
+        del _recent_headings[:-_RECENT_HEADINGS_WINDOW]
 
         # Convert numbered notes to footnote definitions on Notes pages
         if is_notes_page and classification != "wackSTEMbibliographyNotes":
@@ -3895,6 +4302,13 @@ def assemble_markdown(response_dict, classification="unknown", footnote_meta=Non
     if fence_lines_stripped:
         print(f"  Stripped {fence_lines_stripped} stray code-fence line(s) on {fence_pages} page(s) "
               f"(odd fence count = OCR noise; an unpaired fence swallows the rest of the document)")
+    if folio_head_pages:
+        print(f"  Stripped the folio-bearing running head opening {folio_head_pages} page(s) "
+              f"(folio offset {folio_offset:+d})")
+    if margin_mark_pages:
+        print(f"  Stripped proof registration marks (-1/0/+1) from {margin_mark_pages} page(s)")
+    if caps_headings_joined:
+        print(f"  Rejoined {caps_headings_joined} wrapped ALL-CAPS heading line(s)")
     if promoted_plain_sections:
         print(f"  Promoted {len(promoted_plain_sections)} plain-text section divider(s) to h{_section_level}: "
               + ', '.join(promoted_plain_sections[:6])
@@ -4321,6 +4735,18 @@ def assemble_markdown(response_dict, classification="unknown", footnote_meta=Non
     # --- Add ## Footnotes heading before definitions ---
     # Find the first footnote definition and insert heading before it
     fn_heading_match = re.search(r'^(\[\^\d+\]\s*:)', combined, re.MULTILINE)
+    # …unless the definitions already open under the book's own Notes heading, with nothing but
+    # headings between: "# Notes / ## CHAPTER 1. Introduction / [^1]: …" grew a "## Footnotes"
+    # wedged between the chapter subheading and its notes (the-wealth-of-networks).
+    if fn_heading_match:
+        _before = combined[:fn_heading_match.start()]
+        _notes_h = None
+        for _m in re.finditer(r'(?im)^#{1,6}[ \t]+(?:foot|end)?notes[ \t]*$', _before):
+            _notes_h = _m
+        if _notes_h is not None:
+            _between = _before[_notes_h.end():]
+            if all(not l.strip() or l.lstrip().startswith('#') for l in _between.split('\n')):
+                fn_heading_match = None
     if fn_heading_match:
         pos = fn_heading_match.start()
         combined = combined[:pos].rstrip() + "\n\n## Footnotes\n\n" + combined[pos:]

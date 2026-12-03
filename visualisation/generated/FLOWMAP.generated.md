@@ -2,7 +2,7 @@
 
 # Full-stack data map — Hyperlit
 
-**MarkdownDB** schema v28 · 2080 functions in 435 modules · 10 object stores · 10 PG tables · 4346 edges
+**MarkdownDB** schema v28 · 2082 functions in 435 modules · 10 object stores · 10 PG tables · 4357 edges
 
 Data moves DOM (bottom) → functions → IndexedDB object stores → PostgreSQL tables (top), via JS here and PHP at the API seam. Interactive (collapse/expand by module): `visualisation/generated/full-stack-data-map.html`.
 
@@ -360,11 +360,13 @@ Data moves DOM (bottom) → functions → IndexedDB object stores → PostgreSQL
 | `buildSourceHtml` | `components/sourceContainer/buildSourceHtml` | — | `library` | — | `↓route:/api/database-to-indexeddb/books/{}/library` |
 | `externalSourceLink` | `components/sourceContainer/checkSource` | — | — | — | — |
 | `handleCheckSource` | `components/sourceContainer/checkSource` | — | — | read/write | — |
+| `handleUnlinkSource` | `components/sourceContainer/checkSource` | — | — | read/write | — |
 | `isCitationLinked` | `components/sourceContainer/checkSource` | — | — | — | — |
 | `isOfficialSourceText` | `components/sourceContainer/checkSource` | — | — | — | — |
 | `librarianHtml` | `components/sourceContainer/checkSource` | — | — | — | — |
 | `librarianSectionHtml` | `components/sourceContainer/checkSource` | — | — | — | — |
 | `sourceStatusSectionHtml` | `components/sourceContainer/checkSource` | — | — | — | — |
+| `wireSourceActions` | `components/sourceContainer/checkSource` | — | — | read | — |
 | `wireSourceStatus` | `components/sourceContainer/checkSource` | — | — | read/write | — |
 | `commonsFeedbackNoteHtml` | `components/sourceContainer/commonsFeedback` | — | — | — | — |
 | `handleCommonsFeedback` | `components/sourceContainer/commonsFeedback` | — | — | read | — |

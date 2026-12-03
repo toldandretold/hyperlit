@@ -4,7 +4,8 @@
 // rejectSource records "looked, no match" so the flow doesn't re-prompt.
 import { openDatabase } from '../indexedDB/index';
 import { timedPost, isTimeoutError, BUSY_MESSAGE } from './http';
-import type { SourceCandidate, SourceIdentifier, VerifyResult } from './types';
+import type { SourceCandidate, SourceIdentifier, UnlinkResult, VerifyResult } from './types';
+import { log } from '../utilities/logger';
 
 /** The identifier subset the server keys off to re-resolve the work authoritatively. */
 export function identifierOf(c: SourceCandidate): SourceIdentifier {
@@ -37,10 +38,40 @@ export async function verifySource(bookId: string, candidate: SourceCandidate): 
       await mergeLocalLibrary(bookId, data.library);
     } catch (err) {
       // Non-fatal: the server is the source of truth; a reload will resync the record.
-      console.warn('Failed to update local library record after verify:', err);
+      log.warn('Failed to update local library record after verify', 'sourceVerify/verify.ts', err);
     }
   }
   return data as VerifyResult;
+}
+
+/**
+ * Undo a source link — "this isn't the right source". The server restores the citation fields the
+ * verify overwrote (any the owner edited since are kept), drops the canonical-derived author
+ * links, and never offers that work again; we mirror the refreshed fields into IndexedDB exactly
+ * as verifySource does, clearing the link so the panel reverts to [check source].
+ */
+export async function unlinkSource(bookId: string): Promise<UnlinkResult> {
+  let resp: Response;
+  try {
+    resp = await timedPost(`/api/library/${encodeURIComponent(bookId)}/source/unlink`, '{}');
+  } catch (err) {
+    return { success: false, message: isTimeoutError(err) ? BUSY_MESSAGE : 'Network error while unlinking' };
+  }
+
+  const data = await resp.json().catch(() => ({} as any));
+  if (!resp.ok) {
+    return { success: false, message: data.message || `Unlink failed (${resp.status})` };
+  }
+
+  if (data.success && data.library) {
+    try {
+      // canonical: the joined canonical object the reader fetched — stale once unlinked.
+      await mergeLocalLibrary(bookId, { ...data.library, canonical: null });
+    } catch (err) {
+      log.warn('Failed to update local library record after unlink', 'sourceVerify/verify.ts', err);
+    }
+  }
+  return data as UnlinkResult;
 }
 
 export async function rejectSource(bookId: string): Promise<void> {

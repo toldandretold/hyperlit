@@ -308,6 +308,13 @@ class AppServiceProvider extends ServiceProvider
                 ->by('library-upsert|'.($request->user()?->id ?: $request->ip()));
         });
 
+        // Undoing a source link (POST /api/library/{book}/source/unlink) — a deliberate, rare owner
+        // action; its own bucket so ordinary SPA traffic can never 429 the first click.
+        \Illuminate\Support\Facades\RateLimiter::for('source-unlink', function ($request) {
+            return \Illuminate\Cache\RateLimiting\Limit::perMinute(20)
+                ->by('source-unlink|'.($request->user()?->id ?: $request->ip()));
+        });
+
         // Custom-licence book READS (picker list, usage count) — fired on every edit-form open.
         \Illuminate\Support\Facades\RateLimiter::for('license-books-read', function ($request) {
             return \Illuminate\Cache\RateLimiting\Limit::perMinute(120)

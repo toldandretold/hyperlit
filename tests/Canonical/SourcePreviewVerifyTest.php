@@ -300,3 +300,219 @@ test('verifying an upload as a published work replaces the untouched site-defaul
     $matcher->verifyAndLink($lib4, canonvNormalisedWork(['openalex_id' => 'W_canonv_lic_4', 'doi' => '10.9999/canonv-lic-4', 'title' => 'CanonV Licence Case 4', 'work_license' => 'cc-by']), 'tester');
     expect(canonvDb()->table('library')->where('book', $lib4->book)->value('license'))->toBe('All-Rights-Reserved');
 });
+
+// ── Undo: "this isn't the right source" ───────────────────────────────────────
+// The shape that motivated it: Benkler's *The Wealth of Networks* verified against a record
+// carrying the DOI of a REVIEW of the book, with nothing kept to go back to.
+
+function spvVerifyAgainstReview(PgLibrary $lib): PgLibrary
+{
+    app(CanonicalSourceMatcher::class)->verifyAndLink($lib, canonvNormalisedWork([
+        'title'       => 'CanonV Review Of The Book',
+        'author'      => 'Reviewer, Lior',
+        'doi'         => '10.2307/canonv-review',
+        'openalex_id' => 'W_canonv_review',
+        'journal'     => 'CanonV Law Journal',
+        'type'        => 'article',
+    ]), 'tester');
+
+    return PgLibrary::on('pgsql_admin')->where('book', $lib->book)->firstOrFail();
+}
+
+test('unlinkVerified restores what the verify overwrote, clears the link, and remembers the work', function () {
+    $lib = spvLibrary(['journal' => null, 'doi' => null]);
+    $this->mock(OpenAlexService::class, fn ($m) => $m->shouldReceive('metadataScore')->andReturn(['score' => 0.9]));
+
+    $linked = spvVerifyAgainstReview($lib);
+    expect($linked->title)->toBe('CanonV Review Of The Book');   // the damage
+    expect($linked->source_verify_undo)->not->toBeNull();          // …but now with a way back
+
+    $report = app(CanonicalSourceMatcher::class)->unlinkVerified($linked, 'tester');
+
+    $row = canonvDb()->table('library')->where('book', $lib->book)->first();
+    expect($report['had_snapshot'])->toBeTrue();
+    expect($row->canonical_source_id)->toBeNull();
+    expect($row->canonical_match_method)->toBe('user_unlinked');
+    expect($row->human_reviewed_at)->not->toBeNull();
+    expect($row->title)->toBe('CanonV Old Title');
+    expect($row->author)->toBe('Old, Author');
+    expect($row->doi)->toBeNull();
+    expect($row->openalex_id)->toBeNull();
+    expect($row->journal)->toBeNull();
+    expect($row->source_verify_undo)->toBeNull();
+
+    $rejected = json_decode($row->source_rejected_ids, true);
+    expect($rejected)->toHaveCount(1);
+    expect($rejected[0]['doi'])->toBe('10.2307/canonv-review');
+    expect($rejected[0]['openalex_id'])->toBe('W_canonv_review');
+});
+
+test('unlinkVerified keeps a field the owner edited after the verify', function () {
+    $lib = spvLibrary();
+    $this->mock(OpenAlexService::class, fn ($m) => $m->shouldReceive('metadataScore')->andReturn(['score' => 0.9]));
+
+    $linked = spvVerifyAgainstReview($lib);
+    canonvDb()->table('library')->where('book', $lib->book)->update(['title' => 'CanonV Owner Fixed Title']);
+    $linked->refresh();
+
+    $report = app(CanonicalSourceMatcher::class)->unlinkVerified($linked, 'tester');
+
+    $row = canonvDb()->table('library')->where('book', $lib->book)->first();
+    expect($row->title)->toBe('CanonV Owner Fixed Title');   // theirs — kept
+    expect($row->author)->toBe('Old, Author');               // still the verify's — restored
+    expect($report['kept'])->toContain('title');
+    expect($report['restored'])->toContain('author');
+});
+
+test('unlinkVerified on a link with no snapshot clears only the identifiers that came from it', function () {
+    // Verified before snapshots existed (or linked automatically): there is no `before` to restore.
+    $canonicalId = canonvSeedCanonical([
+        'title' => 'CanonV Legacy Review', 'doi' => '10.2307/canonv-legacy', 'openalex_id' => 'W_canonv_legacy',
+    ]);
+    $lib = spvLibrary([
+        'canonical_source_id'    => $canonicalId,
+        'canonical_match_method' => 'user_verified',
+        'doi'                    => '10.2307/canonv-legacy',
+        'openalex_id'            => 'W_canonv_legacy',
+        'year'                   => 2006,
+    ]);
+
+    $report = app(CanonicalSourceMatcher::class)->unlinkVerified($lib, 'tester');
+
+    $row = canonvDb()->table('library')->where('book', $lib->book)->first();
+    expect($report['had_snapshot'])->toBeFalse();
+    expect($row->canonical_source_id)->toBeNull();
+    expect($row->doi)->toBeNull();                  // left behind it would just re-match the review
+    expect($row->openalex_id)->toBeNull();
+    expect($row->title)->toBe('CanonV Old Title');  // no evidence it came from the canonical — kept
+    expect(json_decode($row->source_rejected_ids, true)[0]['doi'])->toBe('10.2307/canonv-legacy');
+});
+
+test('preview never offers a work the owner unlinked — not by its DOI, not in the shortlist', function () {
+    $lib = spvLibrary([
+        'title'               => 'CanonV Wealth Of Networks',
+        'author'              => null,
+        'doi'                 => '10.2307/canonv-review',   // the unlinked review's DOI is still on the row
+        'source_rejected_ids' => json_encode([['doi' => '10.2307/canonv-review', 'semantic_scholar_id' => 'S_review']]),
+    ]);
+
+    $this->mock(OpenAlexService::class, function ($m) {
+        $m->shouldNotReceive('fetchByDoi');                  // the DOI wave is skipped
+        $m->shouldReceive('extractIsbn')->andReturn(null);
+        $m->shouldReceive('fetchFromOpenAlex')->andReturn([]);
+        $m->shouldReceive('metadataScore')->andReturn(['score' => 0.9]);
+    });
+    $this->mock(OpenLibraryService::class, fn ($m) => $m->shouldReceive('search')->andReturn([]));
+    $this->mock(SemanticScholarService::class, function ($m) {
+        $m->shouldReceive('search')->andReturn([
+            canonvNormalisedWork(['title' => 'CanonV Wealth Of Networks', 'source' => 'semanticscholar', 'semantic_scholar_id' => 'S_review', 'openalex_id' => null, 'doi' => null]),
+            canonvNormalisedWork(['title' => 'CanonV Wealth Of Networks (book)', 'source' => 'semanticscholar', 'semantic_scholar_id' => 'S_book', 'openalex_id' => null, 'doi' => null]),
+        ]);
+    });
+
+    $res = app(CanonicalSourceMatcher::class)->preview($lib);
+
+    expect($res['candidate']['semantic_scholar_id'])->toBe('S_book');
+    expect($res['alternates'])->toBe([]);
+});
+
+test('the autonomous matcher leaves a row the owner unlinked alone', function () {
+    $lib = spvLibrary(['canonical_match_method' => 'user_unlinked', 'doi' => '10.2307/canonv-review']);
+
+    // Strict mocks with no expectations: any API call fails the test.
+    $this->mock(OpenAlexService::class);
+    $this->mock(OpenLibraryService::class);
+    $this->mock(SemanticScholarService::class);
+
+    $res = app(CanonicalSourceMatcher::class)->match($lib);
+
+    expect($res['status'])->toBe('no_match');
+    $row = canonvDb()->table('library')->where('book', $lib->book)->first();
+    expect($row->canonical_source_id)->toBeNull();
+    expect($row->canonical_match_method)->toBe('user_unlinked');   // not overwritten by a no_match stamp
+});
+
+test('a candidate carrying ANOTHER work\'s DOI has it dropped and described (the Benkler review)', function () {
+    $lib = spvLibrary(['title' => 'CanonV The Wealth Of Networks', 'author' => 'Benkler, Yochai']);
+
+    $this->mock(OpenAlexService::class, function ($m) {
+        $m->shouldReceive('extractIsbn')->andReturn(null);
+        $m->shouldReceive('extractDoi')->andReturn(null);
+        $m->shouldReceive('fetchFromOpenAlex')->andReturn([]);
+        // OpenAlex's record for the DOI Semantic Scholar attached: a review, by its reviewer.
+        $m->shouldReceive('fetchByDoiBatch')->once()->andReturn([0 => [
+            'title'   => 'CanonV The Wealth Of Networks',
+            'author'  => 'Lior Strahilevitz',
+            'journal' => 'CanonV Yale Law Journal',
+            'type'    => 'article',
+            'year'    => 2007,
+        ]]);
+        $m->shouldReceive('metadataScore')->andReturnUsing(fn ($meta, $cand) =>
+            str_contains((string) ($cand['author'] ?? ''), 'Strahilevitz')
+                ? ['score' => 0.0, 'reason' => 'author_hard_reject']
+                : ['score' => 0.9]);
+    });
+    $this->mock(OpenLibraryService::class, fn ($m) => $m->shouldReceive('search')->andReturn([]));
+    $this->mock(SemanticScholarService::class, function ($m) {
+        $m->shouldReceive('search')->andReturn([canonvNormalisedWork([
+            'title' => 'CanonV The Wealth Of Networks', 'author' => 'Y. Benkler', 'year' => 2006,
+            'type' => null, 'journal' => null, 'openalex_id' => null,
+            'doi' => '10.2307/canonv-20455766', 'source' => 'semanticscholar', 'semantic_scholar_id' => 'S_wealth',
+        ])]);
+    });
+
+    $res = app(CanonicalSourceMatcher::class)->preview($lib);
+
+    expect($res['candidate']['semantic_scholar_id'])->toBe('S_wealth');
+    expect($res['candidate'])->not->toHaveKey('doi');
+    expect($res['candidate']['doi_conflict']['doi'])->toBe('10.2307/canonv-20455766');
+    expect($res['candidate']['doi_conflict']['journal'])->toBe('CanonV Yale Law Journal');
+});
+
+test('a candidate whose DOI record IS the same work keeps its DOI', function () {
+    $lib = spvLibrary(['title' => 'CanonV Some Article', 'author' => 'Author, Real']);
+
+    $this->mock(OpenAlexService::class, function ($m) {
+        $m->shouldReceive('extractIsbn')->andReturn(null);
+        $m->shouldReceive('extractDoi')->andReturn(null);
+        $m->shouldReceive('fetchFromOpenAlex')->andReturn([]);
+        $m->shouldReceive('fetchByDoiBatch')->once()->andReturn([0 => [
+            'title' => 'CanonV Some Article', 'author' => 'Real Author', 'journal' => 'CanonV Journal', 'type' => 'article',
+        ]]);
+        $m->shouldReceive('metadataScore')->andReturn(['score' => 0.9]);
+    });
+    $this->mock(OpenLibraryService::class, fn ($m) => $m->shouldReceive('search')->andReturn([]));
+    $this->mock(SemanticScholarService::class, function ($m) {
+        $m->shouldReceive('search')->andReturn([canonvNormalisedWork([
+            'title' => 'CanonV Some Article', 'author' => 'Real Author', 'type' => 'journal-article', 'openalex_id' => null,
+            'doi' => '10.9999/canonv-same', 'source' => 'semanticscholar', 'semantic_scholar_id' => 'S_same',
+        ])]);
+    });
+
+    $res = app(CanonicalSourceMatcher::class)->preview($lib);
+
+    expect($res['candidate']['doi'])->toBe('10.9999/canonv-same');
+    expect($res['candidate'])->not->toHaveKey('doi_conflict');
+});
+
+test('for a book, a same-titled journal article ranks below the book but keeps its match %', function () {
+    $lib = spvLibrary(['title' => 'CanonV Wealth Of Networks', 'author' => null, 'type' => 'book']);
+
+    $this->mock(OpenAlexService::class, function ($m) {
+        $m->shouldReceive('extractIsbn')->andReturn(null);
+        $m->shouldReceive('fetchFromOpenAlex')->andReturn([
+            canonvNormalisedWork(['title' => 'CanonV Wealth Of Networks', 'type' => 'article', 'journal' => 'CanonV Law Journal', 'openalex_id' => 'W_rev', 'doi' => null]),
+        ]);
+        $m->shouldReceive('metadataScore')->andReturnUsing(fn ($meta, $cand) => ['score' => ($cand['type'] ?? null) === 'article' ? 0.9 : 0.8]);
+    });
+    $this->mock(OpenLibraryService::class, fn ($m) => $m->shouldReceive('search')->andReturn([
+        canonvNormalisedWork(['title' => 'CanonV Wealth Of Networks', 'type' => 'book', 'journal' => null, 'source' => 'openlibrary', 'open_library_key' => '/works/OLwealth', 'openalex_id' => null, 'doi' => null]),
+    ]));
+    $this->mock(SemanticScholarService::class, fn ($m) => $m->shouldReceive('search')->andReturn([]));
+
+    $res = app(CanonicalSourceMatcher::class)->preview($lib);
+
+    expect($res['candidate']['open_library_key'])->toBe('/works/OLwealth');
+    expect($res['alternates'][0]['openalex_id'])->toBe('W_rev');
+    expect($res['alternates'][0]['match_score'])->toEqual(0.9);   // honest score, just ordered lower
+});

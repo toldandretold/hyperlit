@@ -34,7 +34,7 @@ import { loadResearchWorkflows } from "./researchWorkflows";
 import { handleCommonsFeedback } from "./commonsFeedback";
 import { openHarvestVizOverlay, closeHarvestVizOverlay, fetchHarvestMap, renderHarvestViz } from "./creatorTools/harvestViz";
 import { loadAiReviewStatus, setAiReviewState, handleAiReviewGenerate, openAiReviewConfirm, ensureAiReviewLivePanel } from "./aiReview/index";
-import { handleCheckSource, wireSourceStatus } from "./checkSource";
+import { handleCheckSource, wireSourceStatus, wireSourceActions } from "./checkSource";
 import { handleAutoMetadata, handleAutoMetadataAi, applyAutoMetadata } from "./autoMetadata/index";
 import { startAiReviewPolling, stopAiReviewPolling, pollAiReviewStatus } from "./aiReview/polling";
 import { openAiReviewVizOverlay, closeAiReviewVizOverlay, fetchPipelineMap, renderPipelineViz, syncPipelineHighlights } from "./aiReview/pipelineViz";
@@ -222,15 +222,6 @@ export class SourceContainerManager extends (ContainerManager as any) {
       aiInfoToggle.addEventListener('keydown', (e: any) => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); toggle(); } });
     }
 
-    const checkSourceBtn = this.container.querySelector("#check-source-btn");
-    if (checkSourceBtn && !checkSourceBtn._listenerAttached) {
-      checkSourceBtn._listenerAttached = true;
-      checkSourceBtn.addEventListener("click", (e: any) => {
-        e.preventDefault();
-        e.stopPropagation();
-        this.handleCheckSource();
-      });
-    }
 
     // The wand: fills title/author/year from the text so the card — and then
     // [check source], which refuses an "Untitled" title — can actually work.
@@ -249,7 +240,11 @@ export class SourceContainerManager extends (ContainerManager as any) {
     // Delegated wiring for the verification-category pills (each expands its explanation).
     // Attached to the section element, which persists across the verify re-render.
     const sourceStatusSection = this.container.querySelector("#check-source-section");
-    if (sourceStatusSection) wireSourceStatus(sourceStatusSection);
+    if (sourceStatusSection) {
+      wireSourceStatus(sourceStatusSection);
+      // [check source] + unlink — delegated, so both survive the section's innerHTML re-renders.
+      wireSourceActions(this, sourceStatusSection);
+    }
 
     // Maintainer loop: for NON-owners this is the only loadReconvertInfo call
     // (Creator Tools never render) — it self-gates on the server's

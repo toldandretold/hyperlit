@@ -83,6 +83,35 @@ class AuthorLinker
     }
 
     /**
+     * Drop every link a canonical asserted for this book (source = 'canonical') — called when the
+     * book's source link is undone, since those identities came from the work it no longer is.
+     * Manifest / maintainer / import links are someone else's assertion and are left alone.
+     *
+     * @return int rows removed
+     */
+    public function unlinkCanonicalDerived(string $book): int
+    {
+        $authorIds = self::db()->table('book_authors')
+            ->where('book', $book)
+            ->where('source', 'canonical')
+            ->pluck('author_id')
+            ->unique()
+            ->all();
+
+        $deleted = 0;
+        foreach ($authorIds as $authorId) {
+            $deleted += self::db()->table('book_authors')
+                ->where('book', $book)
+                ->where('author_id', $authorId)
+                ->where('source', 'canonical')
+                ->delete();
+            AuthorShelf::sync($authorId);
+        }
+
+        return $deleted;
+    }
+
+    /**
      * Link a book to the authors its VERIFIED canonical names.
      *
      * Known authors are linked here with no network call: by id where the

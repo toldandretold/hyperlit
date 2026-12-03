@@ -2,11 +2,11 @@
   "meta": {
     "dbName": "MarkdownDB",
     "dbVersion": 28,
-    "fnCount": 2080,
+    "fnCount": 2082,
     "moduleCount": 435,
     "storeCount": 10,
     "tableCount": 10,
-    "edgeCount": 4346,
+    "edgeCount": 4357,
     "sources": [
       "exported functions (TS AST)",
       "indexedDB layer + hyperlights/hypercites/divEditor (DOM↔IDB modules)",
@@ -3014,6 +3014,17 @@
       ]
     },
     {
+      "id": "components/sourceContainer/checkSource:handleUnlinkSource",
+      "label": "handleUnlinkSource",
+      "kind": "fn",
+      "stage": "components",
+      "module": "components/sourceContainer/checkSource",
+      "leaf": false,
+      "types": [
+        "LibraryRecord"
+      ]
+    },
+    {
       "id": "components/sourceContainer/checkSource:isCitationLinked",
       "label": "isCitationLinked",
       "kind": "fn",
@@ -3067,6 +3078,14 @@
       "types": [
         "LibraryRecord"
       ]
+    },
+    {
+      "id": "components/sourceContainer/checkSource:wireSourceActions",
+      "label": "wireSourceActions",
+      "kind": "fn",
+      "stage": "components",
+      "module": "components/sourceContainer/checkSource",
+      "leaf": false
     },
     {
       "id": "components/sourceContainer/checkSource:wireSourceStatus",
@@ -19674,11 +19693,13 @@
       "fnIds": [
         "components/sourceContainer/checkSource:externalSourceLink",
         "components/sourceContainer/checkSource:handleCheckSource",
+        "components/sourceContainer/checkSource:handleUnlinkSource",
         "components/sourceContainer/checkSource:isCitationLinked",
         "components/sourceContainer/checkSource:isOfficialSourceText",
         "components/sourceContainer/checkSource:librarianHtml",
         "components/sourceContainer/checkSource:librarianSectionHtml",
         "components/sourceContainer/checkSource:sourceStatusSectionHtml",
+        "components/sourceContainer/checkSource:wireSourceActions",
         "components/sourceContainer/checkSource:wireSourceStatus"
       ]
     },
@@ -27698,6 +27719,49 @@
       "rel": "domwrite"
     },
     {
+      "id": "components/sourceContainer/checkSource:handleUnlinkSource__call__components/sourceContainer/checkSource:externalSourceLink",
+      "source": "components/sourceContainer/checkSource:handleUnlinkSource",
+      "target": "components/sourceContainer/checkSource:externalSourceLink",
+      "rel": "call"
+    },
+    {
+      "id": "components/sourceContainer/checkSource:handleUnlinkSource__call__components/sourceContainer/checkSource:isCitationLinked",
+      "source": "components/sourceContainer/checkSource:handleUnlinkSource",
+      "target": "components/sourceContainer/checkSource:isCitationLinked",
+      "rel": "call"
+    },
+    {
+      "id": "components/sourceContainer/checkSource:handleUnlinkSource__call__components/sourceContainer/checkSource:isOfficialSourceText",
+      "source": "components/sourceContainer/checkSource:handleUnlinkSource",
+      "target": "components/sourceContainer/checkSource:isOfficialSourceText",
+      "rel": "call"
+    },
+    {
+      "id": "components/sourceContainer/checkSource:handleUnlinkSource__call__components/sourceContainer/checkSource:librarianHtml",
+      "source": "components/sourceContainer/checkSource:handleUnlinkSource",
+      "target": "components/sourceContainer/checkSource:librarianHtml",
+      "rel": "call"
+    },
+    {
+      "id": "components/sourceContainer/checkSource:handleUnlinkSource__call__components/sourceContainer/helpers:getRecord",
+      "source": "components/sourceContainer/checkSource:handleUnlinkSource",
+      "target": "components/sourceContainer/helpers:getRecord",
+      "rel": "call"
+    },
+    {
+      "id": "components/sourceContainer/checkSource:handleUnlinkSource__call__indexedDB/core/connection:openDatabase",
+      "source": "components/sourceContainer/checkSource:handleUnlinkSource",
+      "target": "indexedDB/core/connection:openDatabase",
+      "rel": "call",
+      "dataPath": true
+    },
+    {
+      "id": "components/sourceContainer/checkSource:handleUnlinkSource__domwrite__dom",
+      "source": "components/sourceContainer/checkSource:handleUnlinkSource",
+      "target": "dom",
+      "rel": "domwrite"
+    },
+    {
       "id": "components/sourceContainer/checkSource:isOfficialSourceText__call__components/sourceContainer/checkSource:isCitationLinked",
       "source": "components/sourceContainer/checkSource:isOfficialSourceText",
       "target": "components/sourceContainer/checkSource:isCitationLinked",
@@ -27738,6 +27802,13 @@
       "source": "components/sourceContainer/checkSource:sourceStatusSectionHtml",
       "target": "components/sourceContainer/checkSource:isOfficialSourceText",
       "rel": "call"
+    },
+    {
+      "id": "components/sourceContainer/checkSource:wireSourceActions__call__components/sourceContainer/checkSource:handleUnlinkSource",
+      "source": "components/sourceContainer/checkSource:wireSourceActions",
+      "target": "components/sourceContainer/checkSource:handleUnlinkSource",
+      "rel": "call",
+      "dataPath": true
     },
     {
       "id": "components/sourceContainer/checkSource:wireSourceStatus__domwrite__dom",
@@ -28291,6 +28362,13 @@
       "id": "components/sourceContainer/index:SourceContainerManager.attachInternalListeners__call__components/sourceContainer/bookVersions:initBookVersions",
       "source": "components/sourceContainer/index:SourceContainerManager.attachInternalListeners",
       "target": "components/sourceContainer/bookVersions:initBookVersions",
+      "rel": "call",
+      "dataPath": true
+    },
+    {
+      "id": "components/sourceContainer/index:SourceContainerManager.attachInternalListeners__call__components/sourceContainer/checkSource:wireSourceActions",
+      "source": "components/sourceContainer/index:SourceContainerManager.attachInternalListeners",
+      "target": "components/sourceContainer/checkSource:wireSourceActions",
       "rel": "call",
       "dataPath": true
     },
@@ -32407,6 +32485,18 @@
       "id": "dom__domread__components/sourceContainer/checkSource:handleCheckSource",
       "source": "dom",
       "target": "components/sourceContainer/checkSource:handleCheckSource",
+      "rel": "domread"
+    },
+    {
+      "id": "dom__domread__components/sourceContainer/checkSource:handleUnlinkSource",
+      "source": "dom",
+      "target": "components/sourceContainer/checkSource:handleUnlinkSource",
+      "rel": "domread"
+    },
+    {
+      "id": "dom__domread__components/sourceContainer/checkSource:wireSourceActions",
+      "source": "dom",
+      "target": "components/sourceContainer/checkSource:wireSourceActions",
       "rel": "domread"
     },
     {

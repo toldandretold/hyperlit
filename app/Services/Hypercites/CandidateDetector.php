@@ -730,14 +730,17 @@ class CandidateDetector
         $db = DB::connection('pgsql_admin');
 
         $refToCanonical = [];
+        $refType = []; // what the citing bibliography says the reference IS (llm_metadata.type)
 
         foreach ($db->table('bibliography as b')
             ->leftJoin('library as l', 'l.book', '=', 'b.foundation_source')
             ->where('b.book', $citingBook)
-            ->get(['b.referenceId', 'b.canonical_source_id', 'l.canonical_source_id as stub_canonical_id']) as $r) {
+            ->get(['b.referenceId', 'b.canonical_source_id', 'b.llm_metadata', 'l.canonical_source_id as stub_canonical_id']) as $r) {
             $cid = $r->canonical_source_id ?: $r->stub_canonical_id;
             if ($cid && $cid !== $citingCanonicalId) {
                 $refToCanonical[$r->referenceId] = $cid;
+                $meta = is_string($r->llm_metadata) ? json_decode($r->llm_metadata, true) : null;
+                $refType[$r->referenceId] = is_array($meta) ? ($meta['type'] ?? null) : null;
             }
         }
 
@@ -765,16 +768,30 @@ class CandidateDetector
             $canonical = CanonicalSource::on('pgsql_admin')->find($cid);
             $resolved = $canonical ? $this->versions->bestPublicContentVersion($canonical) : null;
             if ($resolved) {
+                $lib = $db->table('library')->where('book', $resolved['book'])->first(['title', 'type']);
                 $held[$cid] = [
-                    'book'  => $resolved['book'],
-                    'title' => $canonical->title
-                        ?: $db->table('library')->where('book', $resolved['book'])->value('title'),
+                    'book'     => $resolved['book'],
+                    'title'    => $canonical->title ?: $lib?->title,
+                    'is_web'   => ($lib?->type ?? null) === 'web_source',
+                    'bookish'  => self::isBookType($canonical->type),
                 ];
             }
         }
 
         $out = [];
         foreach ($refToCanonical as $refId => $cid) {
+            // A web page held for a BOOK is a page ABOUT the book — a Wikipedia
+            // article, a publisher's shop page — never its text. Matching against
+            // it lands quotes on a table of contents (a chapter title IS the
+            // quoted phrase surprisingly often): tripleC's "Information is
+            // Physical" → Wikipedia's Decoding Reality, "the cybernetic
+            // imagination of capitalism" → Routledge's Times of the Technoculture
+            // listing, both rejected 2026-12-04. A web copy stays a target for
+            // what a web page can actually be: an article, a report, a site.
+            if (isset($held[$cid]) && $held[$cid]['is_web']
+                && ($held[$cid]['bookish'] || self::isBookType($refType[$refId] ?? null))) {
+                continue;
+            }
             if (isset($held[$cid]) && $held[$cid]['book'] !== $citingBook) {
                 $out[$refId] = [
                     'canonical_id' => $cid,
@@ -785,6 +802,15 @@ class CandidateDetector
         }
 
         return $out;
+    }
+
+    /** Reference / canonical types whose text a web page cannot be. */
+    public static function isBookType(?string $type): bool
+    {
+        return in_array(strtolower((string) $type), [
+            'book', 'book-chapter', 'book-section', 'monograph', 'edited-book',
+            'reference-book', 'book-part', 'thesis', 'dissertation',
+        ], true);
     }
 
     /**
