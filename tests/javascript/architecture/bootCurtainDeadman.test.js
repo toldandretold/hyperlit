@@ -15,7 +15,7 @@
  * that script and RUNS it, rather than grepping for it — the point is the
  * behaviour, and a grep would pass on a release function nothing ever calls.
  */
-import { describe, it, expect, beforeEach, vi } from 'vitest';
+import { describe, it, expect, beforeEach, afterEach, vi } from 'vitest';
 import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
 
@@ -41,6 +41,11 @@ function fireChunkError() {
   window.dispatchEvent(ev);
 }
 
+/** A failure is judged a beat after it arrives (see the leaving cases below). */
+function settle() {
+  vi.advanceTimersByTime(200);
+}
+
 describe('a failed boot cannot leave the curtain up', () => {
   beforeEach(() => {
     // Spies on window.location.reload persist (and accumulate calls) across
@@ -50,6 +55,11 @@ describe('a failed boot cannot leave the curtain up', () => {
     sessionStorage.clear();
     delete window.__hlReleaseCurtain;
     vi.spyOn(console, 'error').mockImplementation(() => {});
+    vi.useFakeTimers();
+  });
+
+  afterEach(() => {
+    vi.useRealTimers();
   });
 
   it('extracts the inline self-heal script (it must stay inline + blade-free)', () => {
@@ -67,6 +77,7 @@ describe('a failed boot cannot leave the curtain up', () => {
 
     new Function(healScript)();
     fireChunkError();
+    settle();
 
     expect(overlay.style.display).toBe('none');
     expect(overlay.dataset.hlHold).toBeUndefined();
@@ -77,21 +88,17 @@ describe('a failed boot cannot leave the curtain up', () => {
     // uncovers the page AND schedules a retry. The original one-shot version
     // quit forever here, which turned a ~30s transient (Safari failing every
     // load across a SW swap, prod 2026-11-02) into a dead tab.
-    vi.useFakeTimers();
-    try {
-      mountCurtain();
-      sessionStorage.setItem('hl_chunk_reload', String(Date.now()));
-      const reload = vi.spyOn(window.location, 'reload').mockImplementation(() => {});
+    mountCurtain();
+    sessionStorage.setItem('hl_chunk_reload', String(Date.now()));
+    const reload = vi.spyOn(window.location, 'reload').mockImplementation(() => {});
 
-      new Function(healScript)();
-      fireChunkError();
-      expect(reload).not.toHaveBeenCalled(); // too soon — released, not reloaded
+    new Function(healScript)();
+    fireChunkError();
+    settle();
+    expect(reload).not.toHaveBeenCalled(); // too soon — released, not reloaded
 
-      vi.advanceTimersByTime(70000); // spacing window reopens → retry fires
-      expect(reload).toHaveBeenCalled();
-    } finally {
-      vi.useRealTimers();
-    }
+    vi.advanceTimersByTime(70000); // spacing window reopens → retry fires
+    expect(reload).toHaveBeenCalled();
   });
 
   it('stops retrying once the reload budget is spent — no infinite loop', () => {
@@ -101,6 +108,7 @@ describe('a failed boot cannot leave the curtain up', () => {
 
     new Function(healScript)();
     fireChunkError();
+    settle();
 
     expect(reload).not.toHaveBeenCalled();
     expect(document.getElementById('initial-navigation-overlay').style.display).toBe('none');
@@ -118,6 +126,7 @@ describe('a failed boot cannot leave the curtain up', () => {
     script.type = 'module';
     document.head.appendChild(script);
     script.dispatchEvent(new Event('error')); // does not bubble — capture only
+    settle();
 
     expect(reload).toHaveBeenCalled();
     script.remove();
@@ -133,6 +142,7 @@ describe('a failed boot cannot leave the curtain up', () => {
     document.body.append(classic, img);
     classic.dispatchEvent(new Event('error'));
     img.dispatchEvent(new Event('error'));
+    settle();
 
     expect(reload).not.toHaveBeenCalled();
     classic.remove(); img.remove();
@@ -146,6 +156,7 @@ describe('a failed boot cannot leave the curtain up', () => {
     const ev = new Event('unhandledrejection');
     ev.reason = new Error('some unrelated promise blew up');
     window.dispatchEvent(ev);
+    settle();
 
     expect(overlay.style.display).toBe('block');
     expect(overlay.dataset.hlHold).toBe('1');
@@ -181,5 +192,38 @@ describe('a failed boot cannot leave the curtain up', () => {
     expect(armSite).toMatch(
       /if \(document\.readyState === 'loading'\) \(function \(\) \{(?:(?!\}\)\(\);)[\s\S])*setTimeout\(function \(\) \{(?:(?!\}\)\(\);)[\s\S])*$/,
     );
+  });
+
+  // Kept LAST: these dispatch beforeunload/pagehide on the shared window, which marks every
+  // script instance earlier tests installed as leaving too.
+  it('a page being navigated away does not heal: no reload, no budget spent, curtain untouched', () => {
+    // Safari rejects a leaving document's in-flight imports with the broken-deploy message.
+    // In a framed reader (/maintainer/hypercites panes) a reload here raced the host's new src
+    // and burned the reload budget every frame shares through sessionStorage.
+    const overlay = mountCurtain();
+    const reload = vi.spyOn(window.location, 'reload').mockImplementation(() => {});
+    new Function(healScript)();
+
+    fireChunkError();                              // the abort's rejection can arrive first…
+    window.dispatchEvent(new Event('beforeunload')); // …with the unload a moment behind it
+    settle();
+
+    expect(reload).not.toHaveBeenCalled();
+    expect(sessionStorage.getItem('hl_chunk_reload_n')).toBeNull();
+    expect(overlay.style.display).toBe('block');
+  });
+
+  it('a chunk failure long after a cancelled leave heals normally again', () => {
+    // beforeunload can be cancelled (the page stays) — the leaving mark expires.
+    mountCurtain();
+    const reload = vi.spyOn(window.location, 'reload').mockImplementation(() => {});
+    new Function(healScript)();
+    window.dispatchEvent(new Event('beforeunload'));
+
+    vi.advanceTimersByTime(6000);
+    fireChunkError();
+    settle();
+
+    expect(reload).toHaveBeenCalled();
   });
 });

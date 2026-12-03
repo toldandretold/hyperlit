@@ -2,6 +2,7 @@
 
 namespace App\Services\DocumentImport\Processors;
 
+use App\Jobs\ProcessDocumentImportJob;
 use App\Services\DocumentImport\SanitizationService;
 use App\Services\DocumentImport\FileHelpers;
 use App\Services\DocumentImport\FrontMatter;
@@ -127,7 +128,7 @@ class MarkdownProcessor implements ProcessorInterface
                 $conversionInput,
                 $htmlOutputPath
             ]);
-            $markdownProcess->setTimeout(900);
+            $markdownProcess->setTimeout(ProcessDocumentImportJob::SUBPROCESS_TIMEOUT);
             $markdownProcess->run();
 
             $mdToHtmlDuration = round((microtime(true) - $mdToHtmlStart) * 1000, 2);
@@ -183,7 +184,7 @@ class MarkdownProcessor implements ProcessorInterface
                 $outputPath,
                 $bookId,
             ], $authoredMarkdown ? ['--markdown-source'] : []));
-            $pythonProcess->setTimeout(900);
+            $pythonProcess->setTimeout(ProcessDocumentImportJob::SUBPROCESS_TIMEOUT);
             $this->runWithProgress($pythonProcess, $this->onProgress);
 
             $pythonScriptDuration = round((microtime(true) - $pythonScriptStart) * 1000, 2);

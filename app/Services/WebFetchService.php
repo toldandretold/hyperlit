@@ -619,7 +619,7 @@ class WebFetchService
                     // once content has actually landed.
                     $chunks = $this->chunkText($text);
                     try {
-                        $db->transaction(function () use ($db, $existing, $chunks, $text) {
+                        $db->transaction(function () use ($db, $existing, $chunks, $text, $contentGrade) {
                             $db->table('nodes')->where('book', $existing->book)->delete();
                             if ($chunks !== []) {
                                 $this->createNodes($db, $existing->book, $chunks);

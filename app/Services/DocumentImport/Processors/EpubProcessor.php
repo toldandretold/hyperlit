@@ -2,6 +2,7 @@
 
 namespace App\Services\DocumentImport\Processors;
 
+use App\Jobs\ProcessDocumentImportJob;
 use App\Services\DocumentImport\FileHelpers;
 use Illuminate\Support\Facades\File;
 use Illuminate\Support\Facades\Log;
@@ -157,7 +158,7 @@ class EpubProcessor implements ProcessorInterface
                     $outputPath,
                     $bookId
                 ]);
-                $process->setTimeout(900);
+                $process->setTimeout(ProcessDocumentImportJob::SUBPROCESS_TIMEOUT);
                 $this->runWithProgress($process, $this->onProgress);
 
                 if (!$process->isSuccessful()) {
@@ -232,7 +233,7 @@ class EpubProcessor implements ProcessorInterface
                 $path,      // output directory
                 $bookId     // book ID for image storage
             ]);
-            $process->setTimeout(900);
+            $process->setTimeout(ProcessDocumentImportJob::SUBPROCESS_TIMEOUT);
             $this->runWithProgress($process, $this->onProgress);
 
             // Always log the output for debugging purposes

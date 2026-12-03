@@ -35,6 +35,7 @@ function hxCleanup(): void
     hxDb()->table('hypercites')->where('book', 'LIKE', 'book_hx%')->delete();
     hxDb()->table('nodes')->where('book', 'LIKE', 'book_hx%')->delete();
     hxDb()->table('bibliography')->where('book', 'LIKE', 'book_hx%')->delete();
+    hxDb()->table('footnotes')->where('book', 'LIKE', 'book_hx%')->delete();
     hxDb()->table('canonical_source')->where('title', 'LIKE', 'HX %')->delete();
     hxDb()->table('library')->where('book', 'LIKE', 'book_hx%')->delete();
     hxDb()->table('shelf_items')->whereIn(
@@ -516,6 +517,122 @@ test('the ↗ steps over a closing bracket, but not a space or a following tag',
     $body4 = $this->postJson("/api/maintainer/hypercites/candidates/{$fx4['candidate_id']}/approve")->assertOk()->json();
     $content4 = hxDb()->table('nodes')->where('book', $fx4['citing']['book'])->value('content');
     expect($content4)->toContain('Benson (2021)</a>)' . "\u{2060}" . '<a href="/' . $fx4['cited']['book'] . '#' . $body4['hyperciteId'] . '"');
+});
+
+test('a footnote-cited candidate mints, with the ↗ after the footnote marker', function () {
+    // tripleC "Communicative Socialism/Digital Socialism": the paragraph reads
+    // `a "communism of capital".²` and it is footnote 2 that cites Bauwens 2014.
+    // CitationParser maps the <sup> to the bibliography refId, so the candidate
+    // carries `bauwens2014` — and approve searched only for <a href="#bauwens2014">,
+    // which is not in the paragraph: every such row refused marker_not_found while
+    // both panes showed the match (2026-12-04).
+    $this->loginUser(['is_admin' => true]);
+    $journal = hxSeedJournal();
+    $quote = 'the commons is not a tragedy but a shared achievement of governance';
+    $fx = hxSeedMatchedCandidate($journal, [], '<p id="10" data-node-id="{node}">As argued, a "' . $quote
+        . '".<sup fn-count-id="2" id="Fn_hx_2"><a class="footnote-ref" href="#Fn_hx_2_def">2</a></sup> This follows.</p>');
+    hxDb()->table('footnotes')->insert([
+        'book'       => $fx['citing']['book'],
+        'footnoteId' => 'Fn_hx_2',
+        'content'    => '<p>See <a class="in-text-citation" href="#ostrom1990">Ostrom 1990</a>, 12.</p>',
+        'created_at' => now(),
+        'updated_at' => now(),
+    ]);
+
+    $body = $this->postJson("/api/maintainer/hypercites/candidates/{$fx['candidate_id']}/approve")
+        ->assertOk()->json();
+    expect($body['applied'])->toBeTrue();
+
+    $content = hxDb()->table('nodes')
+        ->where('book', $fx['citing']['book'])
+        ->where('node_id', $fx['citing']['book'] . '_n1')
+        ->value('content');
+    expect(substr_count($content, 'class="open-icon"'))->toBe(1);
+    expect($content)->toContain('2</a></sup>' . "\u{2060}" . '<a href="/' . $fx['cited']['book'] . '#' . $body['hyperciteId'] . '"');
+});
+
+test('a footnote that cites some OTHER work is not taken for the marker', function () {
+    $this->loginUser(['is_admin' => true]);
+    $journal = hxSeedJournal();
+    $quote = 'the commons is not a tragedy but a shared achievement of governance';
+    $fx = hxSeedMatchedCandidate($journal, [], '<p id="10" data-node-id="{node}">As argued, a "' . $quote
+        . '".<sup fn-count-id="2" id="Fn_hx_2">2</sup></p>');
+    hxDb()->table('bibliography')->insert([
+        'book' => $fx['citing']['book'], 'referenceId' => 'hardin1968', 'content' => 'Hardin (1968).',
+        'created_at' => now(), 'updated_at' => now(),
+    ]);
+    hxDb()->table('footnotes')->insert([
+        'book' => $fx['citing']['book'], 'footnoteId' => 'Fn_hx_2',
+        'content' => '<p>Compare <a href="#hardin1968">Hardin 1968</a>.</p>',
+        'created_at' => now(), 'updated_at' => now(),
+    ]);
+
+    $this->postJson("/api/maintainer/hypercites/candidates/{$fx['candidate_id']}/approve")
+        ->assertStatus(422)->assertJson(['refusal' => 'marker_not_found']);
+});
+
+test('a re-detect deletes rows it no longer derives, so nothing it could refresh is left stale', function () {
+    // Re-running detect on tripleC (2026-12-04) left every `stale` row standing:
+    // rows are keyed (citing_book, ref, occurrence) and only ever updated, so a
+    // row the fresh run did not produce again — an occurrence a reconvert dropped,
+    // a copy that is no longer the work's best version — kept its dead node id.
+    $this->loginUser(['is_admin' => true]);
+    $journal = hxSeedJournal();
+    $citing = hxSeedHeldWork($journal->id, 'HX Prune Citing');
+    $cited = hxSeedHeldWork($journal->id, 'HX Prune Cited');
+    $quote = 'a genuinely distinctive passage about planetary social policy that is long enough';
+    $citingHtml = '<p id="10" data-node-id="' . $citing['book'] . '_n1">They argue that "' . $quote
+        . '" <a href="#smith2024" class="in-text-citation">(Smith 2024)</a>.</p>';
+    hxSeedNode($citing['book'], $citing['book'] . '_n1', 1, $citingHtml);
+    hxSeedNode($cited['book'], $cited['book'] . '_n3', 3,
+        '<p id="30" data-node-id="' . $cited['book'] . '_n3">We contend that ' . $quote . ', now and here.</p>');
+    foreach ([[$citing['book'], 'smith2024', $cited['canonical_id'], 'doi'], [$cited['book'], 'placeholder', null, 'no_match']] as [$b, $ref, $canon, $method]) {
+        hxDb()->table('bibliography')->insert([
+            'book' => $b, 'referenceId' => $ref, 'content' => $ref, 'canonical_source_id' => $canon,
+            'match_method' => $method, 'created_at' => now(), 'updated_at' => now(),
+        ]);
+    }
+    $detect = function () use ($journal) {
+        $runId = (string) Str::uuid();
+        hxDb()->table('hypercite_runs')->insert([
+            'id' => $runId, 'journal_source_id' => $journal->id, 'action' => 'detect',
+            'status' => 'running', 'counts' => '{}', 'created_at' => now(), 'updated_at' => now(),
+        ]);
+
+        return app(\App\Services\Hypercites\CandidateDetector::class)->detect(
+            \App\Services\Hypercites\DetectionScope::forJournal(\App\Models\JournalSource::find($journal->id)),
+            $runId,
+        );
+    };
+
+    $detect();
+    $live = hxDb()->table('hypercite_candidates')->where('citing_book', $citing['book'])->first();
+    expect($live->status)->toBe('matched');
+
+    $orphan = fn (array $o) => hxDb()->table('hypercite_candidates')->insert(array_merge((array) $live, [
+        'id' => (string) Str::uuid(), 'detection_run_id' => (string) Str::uuid(),
+    ], $o));
+    // (1) an occurrence the citing book no longer has, (2) a copy the scope no longer
+    // walks, (3) a dead row that still owns a minted ↗ — that one must survive.
+    $orphan(['occurrence_index' => 4, 'citing_node_id' => $citing['book'] . '_gone']);
+    $orphan(['citing_book' => 'book_hx_oldcopy', 'citing_node_id' => 'book_hx_oldcopy_n1']);
+    $orphan(['occurrence_index' => 5, 'citing_node_id' => $citing['book'] . '_gone2', 'hypercite_id' => 'hypercite_keepme', 'status' => 'pending']);
+
+    // A reconvert reproduces the paragraph byte for byte under a new node id, and the
+    // reviewer had rejected that row: the verdict stands, the row follows the paragraph.
+    hxDb()->table('hypercite_candidates')->where('id', $live->id)->update(['status' => 'rejected']);
+    hxDb()->table('nodes')->where('book', $citing['book'])->delete();
+    hxSeedNode($citing['book'], $citing['book'] . '_n9', 1, $citingHtml);
+
+    $counts = $detect();
+
+    expect($counts['pruned'])->toBe(2);
+    $rows = hxDb()->table('hypercite_candidates')
+        ->whereIn('citing_book', [$citing['book'], 'book_hx_oldcopy'])->get()->keyBy('id');
+    expect($rows)->toHaveCount(2);
+    expect($rows[$live->id]->status)->toBe('rejected');
+    expect($rows[$live->id]->citing_node_id)->toBe($citing['book'] . '_n9');
+    expect($rows->firstWhere('hypercite_id', 'hypercite_keepme'))->not->toBeNull();
 });
 
 test('revert removes the anchor, deletes the hypercite, and re-arms the candidate', function () {

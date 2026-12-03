@@ -9,6 +9,7 @@
 import { log } from '../../utilities/logger';
 import { csrfHeaders as sharedCsrfHeaders } from '../shared/http';
 import { drainResponse } from '../../utilities/drainResponse';
+import { downloadUrl } from '../shared/downloadUrl';
 
 interface FailureGroup {
   key: string;
@@ -199,7 +200,7 @@ function renderActions(group: FailureGroup): HTMLElement {
   bundle.title = 'Download trace + payloads + worker log for a dev machine';
   bundle.addEventListener('click', () => {
     setStatus('building bundle…');
-    window.location.href = `/api/maintainer/jobs/${group.key}/export`;
+    downloadUrl(`/api/maintainer/jobs/${group.key}/export`);
   });
 
   const retry = document.createElement('button');

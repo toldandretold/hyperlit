@@ -35,6 +35,18 @@ export class ReaderPane {
   private placeholder: HTMLElement | null;
   private label: HTMLElement | null;
   private current = '';
+  /**
+   * One generation per show(). Every timer a show() starts (blank-hop fallback, the two
+   * watchdogs, the mark poller and its keep-alive) belongs to its generation and is cleared by
+   * the next show(). They used to be guarded only by `this.current === url` — so going A → B → A
+   * inside the ~20s grace window REVIVED A's first poller next to the new one, and both marked
+   * the node (nested double marks), with every revisit adding another live loop. Found by
+   * tests/e2e/specs/maintainer/hypercite-review-soak.spec.js.
+   */
+  // Two lanes: a same-URL re-select restarts the MARKS but must not cancel a navigation that is
+  // still in flight (its watchdogs are what converge a dropped load).
+  private gen = { nav: 0, mark: 0 };
+  private timers = { nav: new Set<number>(), mark: new Set<number>() };
 
   constructor(frameId: string, placeholderId: string, labelId: string) {
     this.frame = document.getElementById(frameId) as HTMLIFrameElement;
@@ -63,10 +75,12 @@ export class ReaderPane {
     const url = `/${book}${target ? `#${target}` : ''}`;
     if (this.label) this.label.textContent = labelText;
     if (this.placeholder) this.placeholder.hidden = true;
+    const markGen = this.nextGeneration('mark');
     if (!force && url === this.current) {
-      if (marks.length) this.applyMarksWhenReady(url, marks);
+      if (marks.length) this.applyMarksWhenReady(markGen, marks);
       return;
     }
+    const gen = this.nextGeneration('nav');
     const prevPath = this.current.split('#')[0];
     this.current = url;
 
@@ -78,46 +92,57 @@ export class ReaderPane {
       // so the reader re-runs its load-time hash navigation.
       const onBlankLoad = () => {
         this.frame.removeEventListener('load', onBlankLoad);
-        if (this.current === url) this.frame.src = url;
+        if (this.gen.nav === gen) this.frame.src = url;
       };
       this.frame.addEventListener('load', onBlankLoad);
       this.frame.src = 'about:blank';
-      window.setTimeout(() => {
+      this.later('nav', gen, 200, () => {
         // The blank's load event can be missed if the frame was already
         // blank — converge regardless.
         this.frame.removeEventListener('load', onBlankLoad);
-        if (this.current === url && this.frameHref() === 'about:blank') {
-          this.frame.src = url;
-        }
-      }, 200);
+        if (this.frameHref() === 'about:blank') this.frame.src = url;
+      });
     }
 
-    window.setTimeout(() => {
-      if (this.current === url && this.frameHref() === 'about:blank') {
+    this.later('nav', gen, 2000, () => {
+      if (this.frameHref() === 'about:blank') {
         verbose.nav(`hypercites: pane stuck blank — reasserting ${url}`, '/workbenches/hypercites');
         this.frame.src = url;
       }
-    }, 2000);
+    });
 
     // Second-stage watchdog: the frame NAVIGATED but the reader died booting —
     // rapid selection churn aborts its module imports/fetches mid-flight and
     // the last document can come up empty (seen under WebKit: "Importing a
     // module script failed" + fresh-page-load pathway failure). One reload
     // from a settled frame recovers it.
-    window.setTimeout(() => {
-      if (this.current !== url) return;
+    this.later('nav', gen, 8000, () => {
       const doc = this.frame.contentDocument;
       const rendered = doc?.querySelector('[data-node-id], .chunk');
       if (doc && this.frameHref() !== 'about:blank' && !rendered) {
         verbose.nav(`hypercites: reader never rendered — reloading ${url}`, '/workbenches/hypercites');
         this.frame.src = 'about:blank';
-        window.setTimeout(() => {
-          if (this.current === url) this.frame.src = url;
-        }, 100);
+        this.later('nav', gen, 100, () => { this.frame.src = url; });
       }
-    }, 8000);
+    });
 
-    if (marks.length) this.applyMarksWhenReady(url, marks);
+    if (marks.length) this.applyMarksWhenReady(markGen, marks);
+  }
+
+  /** Start a new generation in one lane: every timer the previous one left there is cancelled. */
+  private nextGeneration(lane: 'nav' | 'mark'): number {
+    for (const id of this.timers[lane]) window.clearTimeout(id);
+    this.timers[lane].clear();
+    return ++this.gen[lane];
+  }
+
+  /** setTimeout owned by generation `gen` of `lane` — skipped once a newer one has started. */
+  private later(lane: 'nav' | 'mark', gen: number, ms: number, fn: () => void): void {
+    const id = window.setTimeout(() => {
+      this.timers[lane].delete(id);
+      if (this.gen[lane] === gen) fn();
+    }, ms);
+    this.timers[lane].add(id);
   }
 
   private frameHref(): string {
@@ -129,6 +154,8 @@ export class ReaderPane {
   }
 
   clear(placeholderText: string): void {
+    this.nextGeneration('nav');
+    this.nextGeneration('mark');
     this.current = '';
     this.frame.src = 'about:blank';
     if (this.placeholder) {
@@ -142,14 +169,14 @@ export class ReaderPane {
    * loads its chunk; neighbours ride along), then mark everything present.
    * Aborts silently if the selection moved on.
    */
-  private applyMarksWhenReady(url: string, marks: MarkSpec[], tries = 0): void {
+  private applyMarksWhenReady(gen: number, marks: MarkSpec[], tries = 0): void {
     const first = marks[0];
-    if (!first || this.current !== url || tries > MARK_POLL_TRIES) return;
+    if (!first || this.gen.mark !== gen || tries > MARK_POLL_TRIES) return;
 
     const doc = this.frame.contentDocument;
     const anchor = doc?.querySelector(`[data-node-id="${CSS.escape(first.nodeId)}"]`);
     if (!doc || !anchor) {
-      window.setTimeout(() => this.applyMarksWhenReady(url, marks, tries + 1), MARK_POLL_MS);
+      this.later('mark', gen, MARK_POLL_MS, () => this.applyMarksWhenReady(gen, marks, tries + 1));
       return;
     }
 
@@ -170,23 +197,23 @@ export class ReaderPane {
       }
     };
 
-    window.setTimeout(() => {
-      if (this.current !== url) return;
+    this.later('mark', gen, 600, () => {
       applyAll();
       let checks = 0;
       const keepAlive = () => {
-        if (this.current !== url || checks++ > 25) return; // ~20s grace
+        if (checks++ > 25) return; // ~20s grace
         const liveDoc = this.frame.contentDocument;
         if (liveDoc && !liveDoc.querySelector('[data-hx-mark]')) applyAll();
-        window.setTimeout(keepAlive, 800);
+        this.later('mark', gen, 800, keepAlive);
       };
-      window.setTimeout(keepAlive, 800);
-    }, 600);
+      this.later('mark', gen, 800, keepAlive);
+    });
   }
 
   private applyOne(doc: Document, spec: MarkSpec): void {
     const el = doc.querySelector(`[data-node-id="${CSS.escape(spec.nodeId)}"]`);
-    if (!el) return;
+    // Already marked (a re-render that kept it, or a second apply): never nest a mark in a mark.
+    if (!el || el.querySelector('[data-hx-mark]')) return;
 
     const text = el.textContent ?? '';
     let start: number | null = null;

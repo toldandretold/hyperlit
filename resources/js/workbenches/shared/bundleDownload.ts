@@ -8,6 +8,7 @@
  */
 
 import { getJson, postJson } from './http';
+import { downloadUrl } from './downloadUrl';
 
 export interface BundleRequest {
   book: string;
@@ -70,7 +71,7 @@ export async function downloadBundle(req: BundleRequest, onStatus: (text: string
 
     onStatus(`${label} ready${build.bytes ? ` (${megabytes(build.bytes)})` : ''} — downloading`);
     // An attachment response: the browser saves it and the page stays where it is.
-    window.location.href = base;
+    downloadUrl(base);
     return true;
   } catch (error) {
     onStatus(`${label} failed: ${error instanceof Error ? error.message : String(error)}`);

@@ -28,6 +28,7 @@ import {
   DETECTOR_LABELS, detectorDeltas, detectorLabel, lintTotals, summarize,
   type BookLint, type LintCompare, type LintFinding, type LintVerdict,
 } from './lintView';
+import { downloadUrl } from '../shared/downloadUrl';
 
 interface LintPayload {
   pending: number;
@@ -106,13 +107,13 @@ export function initLintPanel(opts: LintPanelOptions): void {
     if (!options) return;
     options.setStatus('building the cases archive…');
     // A plain navigation: the response is an attachment, so the page stays where it is.
-    window.location.href = `${options.apiBase()}/lint/cases`;
+    downloadUrl(`${options.apiBase()}/lint/cases`);
     window.setTimeout(() => options?.setStatus(''), 6000);
   });
   node<HTMLButtonElement>('ji-lint-sample')?.addEventListener('click', () => {
     if (!options) return;
     options.setStatus('building the sample archive — this can take a minute…');
-    window.location.href = `${options.apiBase()}/lint/cases?sample=1`;
+    downloadUrl(`${options.apiBase()}/lint/cases?sample=1`);
     window.setTimeout(() => options?.setStatus(''), 15000);
   });
   node<HTMLButtonElement>('ji-lint-clear')?.addEventListener('click', () => { void clearSnapshot(); });

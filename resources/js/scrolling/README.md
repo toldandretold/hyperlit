@@ -64,6 +64,8 @@ Both live in **localStorage**, so the decision survives the tab closing and a la
 - `navigatedAt` exists **and** `savedAt > navigatedAt` → the reader read past the target → **RESUME**.
 - otherwise (a deliberate deep-link has no `navigatedAt` on this device, OR they navigated here and haven't moved) → **JUMP**.
 
+**A FRAMED reader is exempt and always JUMPS** (`isEmbeddedReader()`): its URL is set by a host page (the `/maintainer/hypercites` panes, the journal-import lint pane), so every load is deliberate. Under the rule, each visit to another target moved `savedAt`, every revisit read as "read past it", and the panes resumed elsewhere more and more often as a review session went on (`tests/e2e/specs/maintainer/hypercite-review-soak.spec.js`).
+
 **Back/forward is unaffected** and never reaches this rule: `LinkNavigationHandler._handlePopstateInner` re-navigates directly (same-book → `navigateToInternalId`; cross-book → `navigateByStructure`), so `restore.ts` runs only on cold load / refresh / bfcache / SPA-entry. A carried `#HL_x` opened on a device that never navigated there (no local `navigatedAt`) JUMPs — matching "a pasted/shared internal-id link is deliberate"; everyday cross-device continuity is the **no-hash** library open, which resumes the server bookmark.
 
 ## The NAVIGATE engine (`internalNav.ts` `navigateToInternalId`)

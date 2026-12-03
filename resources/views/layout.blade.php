@@ -84,6 +84,27 @@
             };
             var retryArmed = false;
             var healFired = false;
+            // A page being navigated AWAY aborts its in-flight module imports, and
+            // Safari rejects them with "Importing a module script failed" — the
+            // exact words of a broken deploy. Healing that reloads a page that is
+            // already going: in an iframe the reload races the HOST's new src and
+            // can put the pane back on the previous book, and every attempt spends
+            // the reload budget in sessionStorage, which the host page and all its
+            // frames SHARE (/maintainer/hypercites: two reader panes re-pointed per
+            // row — after a few quick clicks no frame could heal a real failure).
+            // So a failure is judged a beat later (a document that is gone by then
+            // never runs the timer) and not at all while the page is leaving.
+            var LEAVE_GRACE_MS = 5000;
+            var leftAt = 0;
+            var markLeaving = function () { leftAt = Date.now(); };
+            window.addEventListener('beforeunload', markLeaving);
+            window.addEventListener('pagehide', markLeaving);
+            function onChunkFailure() {
+                setTimeout(function () {
+                    if (leftAt && Date.now() - leftAt < LEAVE_GRACE_MS) return;
+                    healChunkError();
+                }, 150);
+            }
             function readNum(key) {
                 try { return Number(sessionStorage.getItem(key) || 0); } catch (e) { return 0; }
             }
@@ -153,12 +174,12 @@
             // `Cannot destructure ... from undefined` half-loaded instead of
             // failing loudly. Let the error throw; just schedule the reload.
             window.addEventListener('vite:preloadError', function () {
-                healChunkError();
+                onChunkFailure();
             });
             window.addEventListener('unhandledrejection', function (e) {
                 var msg = String((e.reason && e.reason.message) || e.reason || '');
                 if (/Importing a module script failed|dynamically imported module|error loading dynamically imported/i.test(msg)) {
-                    healChunkError();
+                    onChunkFailure();
                 }
             });
             // The STATIC graph. Both listeners above see only lazy import()
@@ -173,7 +194,7 @@
             window.addEventListener('error', function (e) {
                 var el = e && e.target;
                 if (el && el.tagName === 'SCRIPT' && el.type === 'module') {
-                    healChunkError();
+                    onChunkFailure();
                 }
             }, true);
         })();

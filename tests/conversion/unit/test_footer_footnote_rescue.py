@@ -605,3 +605,58 @@ def test_split_superscript_digits_read_as_one_number():
     from ingestion.pdf.link_checks import _SPLIT_DIGITS_RE
     m = _SPLIT_DIGITS_RE.match('"1 4 Mr. Witteveen')
     assert m and m.group(2).replace(' ', '') == '14'
+
+
+# ── Page furniture is not a lost note (wealth-of-networks, prod 2026-12-03) ─────────────────
+# The layer printed a crop-mark artifact "/H11002 1 ⏎0⏎ /H11001 1" on 523 of 527 pages. Each lone
+# "0" became a double-loss candidate that scanned every page for a marker that cannot exist,
+# and the import sat in "Assembling document…" past the worker's timeout.
+
+_DOUBLE_LOSS_PAGE = ('The categories were mapped and determined (Chouhan et al., 2017).\n4\n'
+                     'The regulation states that koliwadas should be declared rural.\n4\n'
+                     'Including a distinction between CRZ1a and b zones in the notification.')
+_DOUBLE_LOSS_MD = ('The categories were mapped and determined (Chouhan et al., 2017). The regulation '
+                   'states that koliwadas should be declared rural.')
+
+
+def _furniture_page(i):
+    return (f'Running head {i}\n/H110021\n0\n/H110011\nBody prose on page {i} carries on with '
+            f'nothing in it that a footnote marker could ever be witnessed against at all.')
+
+
+def test_a_lone_number_on_most_pages_is_furniture_and_costs_no_seam_hunt(monkeypatch):
+    pages = {i: _furniture_page(i) for i in range(60)}
+    _with_stub(monkeypatch, pages)
+    calls = []
+    real = A._marker_seam_witnesses
+    monkeypatch.setattr(A, '_marker_seam_witnesses',
+                        lambda pt, n: (calls.append(n), real(pt, n))[1])
+    out, n = A._rescue_refless_footer_footnotes('Some body text.', {'pages': []}, '/fake.pdf')
+    assert n == 0 and out == 'Some body text.'
+    assert calls == []               # no candidate at all — not 60 candidates × 60 pages
+
+
+def test_a_real_double_loss_note_still_rescues_among_furniture(monkeypatch):
+    # Positive control: the furniture gate must not take the genuine double-loss shape with it.
+    pages = {i: _furniture_page(i) for i in range(60)}
+    pages[7] = _DOUBLE_LOSS_PAGE + '\n/H110021\n0\n/H110011'
+    _with_stub(monkeypatch, pages)
+    out, n = A._rescue_refless_footer_footnotes(_DOUBLE_LOSS_MD, {'pages': []}, '/fake.pdf')
+    assert n == 1
+    assert '2017).[^4] The regulation' in out
+    assert '[^4]: Including a distinction between CRZ1a and b' in out
+
+
+def test_witness_scans_are_memoized_per_page_and_number(monkeypatch):
+    # Several candidates sharing a number must not each re-scan the whole layer.
+    pages = {i: f'Unrelated page {i} prose with no seam for any marker whatsoever here.'
+             for i in range(10)}
+    for i in (2, 5, 8):
+        pages[i] += f'\n3\nA lost note body number {i} that the OCR never read at all.'
+    _with_stub(monkeypatch, pages)
+    calls = []
+    real = A._marker_seam_witnesses
+    monkeypatch.setattr(A, '_marker_seam_witnesses',
+                        lambda pt, n: (calls.append(n), real(pt, n))[1])
+    A._rescue_refless_footer_footnotes('Body.', {'pages': []}, '/fake.pdf')
+    assert len(calls) <= len(pages)  # at most one scan per (page, 3), not one per candidate

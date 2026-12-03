@@ -12,6 +12,7 @@
 
 import { log } from '../../utilities/logger';
 import { ensureCsrfToken } from '../../utilities/auth/csrf';
+import { downloadUrl } from '../shared/downloadUrl';
 
 interface Category {
   category: string;
@@ -827,7 +828,7 @@ el<HTMLButtonElement>('ms-rescan').addEventListener('click', () => void rescan()
 el<HTMLButtonElement>('ms-export').addEventListener('click', () => {
   // Full snapshot, every row — the page only ever shows top-N.
   setStatus('preparing json…');
-  window.location.href = '/api/maintainer/storage/export';
+  downloadUrl('/api/maintainer/storage/export');
 });
 el<HTMLButtonElement>('ms-detail-close').addEventListener('click', () => {
   el<HTMLElement>('ms-detail-section').hidden = true;

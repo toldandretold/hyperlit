@@ -18,6 +18,8 @@ import { showNavigationLoading } from './navOverlay';
 import { navigateToInternalId } from './internalNav';
 import { getSavedAnchor } from './readingAnchor';
 import { getNavigatedAt } from './navStamp';
+// Zero-import leaf — "is this reader framed by a host page?"
+import { isEmbeddedReader } from '../utilities/embeddedReader';
 import { syncEngagement, isPaginatorEngaged } from './paginator';
 // Zero-import leaf — flag-gated forensics (see scrollTrace). Every early
 // return below records WHY, so a "restore never positioned the reader" dump
@@ -192,8 +194,14 @@ async function restoreScrollPositionInner(): Promise<void> {
     targetId.startsWith('HL_') ||
     /^\d+(\.\d+)?$/.test(targetId)
   );
+  // EMBEDDED, the rule does not apply: a framed reader's URL is set by its HOST page (the
+  // /maintainer/hypercites panes, the journal-import lint pane), and every load is that host
+  // deliberately pointing at a target — there is no residual hash a reader left behind. The
+  // panes revisit targets constantly (row → row → back), and each visit to ANOTHER target moves
+  // savedAt, so under the rule every revisit read as "read past it" and the pane resumed
+  // somewhere else — the longer a review session ran, the more panes landed in the wrong place.
   let readPastHashTarget = false;
-  if (isInternalHash) {
+  if (isInternalHash && !isEmbeddedReader()) {
     const savedForDecision = getSavedAnchor(currentLazyLoader.bookId);
     const navAt = getNavigatedAt(currentLazyLoader.bookId, targetId);
     readPastHashTarget = navAt !== undefined

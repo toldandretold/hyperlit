@@ -520,3 +520,29 @@ test('a source-KIND verdict outranks the pooled pass even when it is a transient
         ->and($results['modi2024a']['reason'])->toContain('throttle')
         ->and($results['modi2024a']['channel'])->toBe('transcript');
 });
+
+test('a truncated stub is refreshed with the longer text and its new grade', function () {
+    // The refresh closure used to omit $contentGrade from its `use` list, so every refresh
+    // threw "Undefined variable $contentGrade", rolled back, and the stub stayed truncated
+    // forever (10× on prod 2026-11-13 → 2026-12-03, logged only as a warning).
+    $db = DB::connection('pgsql_admin');
+    $svc = app(WebFetchService::class);
+    $url = 'https://example.com/refresh-'.uniqid();
+    $short = str_repeat('A short first fetch of the page. ', 40);
+    $long = str_repeat("A much longer second fetch that carries the whole article.\n\n", 120);
+
+    $bookId = $svc->createWebStubWithNodes($db, 'Page', null, null, $short, $url, WebTextAcquirer::GRADE_THIN_EXTRACT);
+    try {
+        $again = $svc->createWebStubWithNodes($db, 'Page', null, null, $long, $url, WebTextAcquirer::GRADE_FULL_TEXT);
+        expect($again)->toBe($bookId);
+
+        $stored = (int) $db->table('nodes')->where('book', $bookId)
+            ->selectRaw('COALESCE(SUM(LENGTH("plainText")), 0) AS c')->value('c');
+        expect($stored)->toBeGreaterThan(strlen($short));
+        expect($db->table('library')->where('book', $bookId)->value('completeness'))->toBe('verified_full');
+    } finally {
+        $db->table('nodes')->where('book', $bookId)->delete();
+        $db->table('library')->where('book', $bookId)->delete();
+        \Illuminate\Support\Facades\File::deleteDirectory(resource_path("markdown/{$bookId}"));
+    }
+});

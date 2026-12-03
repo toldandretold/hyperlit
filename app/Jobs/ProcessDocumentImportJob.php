@@ -44,7 +44,27 @@ class ProcessDocumentImportJob implements ShouldQueue
      */
     public const QUEUE_INTERACTIVE = 'imports';
 
-    public $timeout = 900;
+    /**
+     * The job's hard ceiling (Laravel prefers this over the worker's --timeout).
+     *
+     * Every conversion SUBPROCESS gets SUBPROCESS_TIMEOUT — strictly less — so a hung
+     * converter dies inside handle() as a ProcessTimedOutException and takes the normal
+     * catch → failed-progress → failed() path. With the two equal (they used to be 900/900)
+     * the worker's alarm always won: it SIGKILLed itself, the Python child was orphaned and
+     * ran on, and — because $tries = 3 outranks the worker's --tries=1 — the timed-out
+     * attempt was NOT failed, just left reserved for retry_after (7500s), so the user's
+     * import read "processing" for two hours and then hung again (wealth-of-networks,
+     * prod 2026-12-03).
+     */
+    public const TIMEOUT = 900;
+
+    public const SUBPROCESS_TIMEOUT = self::TIMEOUT - 60;
+
+    public $timeout = self::TIMEOUT;
+
+    // If the alarm still fires (a PHP-side stage hung, not a subprocess), fail NOW so the
+    // user gets the failure email — never park a timed-out import for retry_after.
+    public $failOnTimeout = true;
 
     // Retry transient failures (the big one: a Mistral OCR eventual-consistency 404
     // that self-heals on a fresh attempt) before ever surfacing failure to the user.

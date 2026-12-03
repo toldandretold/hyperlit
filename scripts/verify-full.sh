@@ -114,7 +114,7 @@ printf '  \033[32m✓\033[0m dev server, Vite, import worker, config, .env.e2e a
 seed_all() {
   local ok=0 cmd
   for cmd in e2e:seed-fixtures e2e:seed-user-shelves e2e:seed-archivist-answer \
-             e2e:seed-hypercite-console e2e:seed-journal-lint e2e:seed-shelf-workbench \
+             e2e:seed-hypercite-console e2e:seed-hypercite-soak e2e:seed-journal-lint e2e:seed-shelf-workbench \
              e2e:seed-translation-fixture e2e:seed-foreign-single; do
     printf '  → php artisan %s\n' "$cmd"
     if ! php artisan "$cmd" >/dev/null; then

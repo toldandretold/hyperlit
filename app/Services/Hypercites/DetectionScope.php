@@ -58,6 +58,12 @@ class DetectionScope
         return $this;
     }
 
+    /** Whether citingEntries() walks every member (false for an owner-restricted walk). */
+    public function walksWholeScope(): bool
+    {
+        return $this->viewer === null;
+    }
+
     /** The scope columns every candidate/run row carries (exactly one set). */
     public function rowColumns(): array
     {

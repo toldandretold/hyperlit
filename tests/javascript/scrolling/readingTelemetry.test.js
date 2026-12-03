@@ -100,6 +100,21 @@ describe('readingTelemetry', () => {
     expect(global.fetch).not.toHaveBeenCalled();
   });
 
+  it('never records a reader framed by a host page (maintainer panes are tool views, not reads)', async () => {
+    const { recordVisibleChunks, flushReadingTelemetry } = await freshModule();
+    const container = makeContainer([0, 1], [0, 1]);
+    const topSpy = vi.spyOn(window, 'top', 'get').mockReturnValue({});
+    try {
+      recordVisibleChunks('book_A', container, window);
+    } finally {
+      topSpy.mockRestore();
+    }
+
+    flushReadingTelemetry();
+    expect(sendBeacon).not.toHaveBeenCalled();
+    expect(global.fetch).not.toHaveBeenCalled();
+  });
+
   it('a book switch flushes the old book, then starts a fresh set', async () => {
     const { recordVisibleChunks, flushReadingTelemetry } = await freshModule();
     const container = makeContainer([0, 5], [0]);

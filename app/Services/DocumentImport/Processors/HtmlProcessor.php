@@ -2,6 +2,7 @@
 
 namespace App\Services\DocumentImport\Processors;
 
+use App\Jobs\ProcessDocumentImportJob;
 use App\Services\DocumentImport\SanitizationService;
 use Illuminate\Support\Facades\File;
 use Illuminate\Support\Facades\Log;
@@ -144,7 +145,7 @@ class HtmlProcessor implements ProcessorInterface
                 $outputPath,
                 $bookId
             ]);
-            $pythonProcess->setTimeout(900);
+            $pythonProcess->setTimeout(ProcessDocumentImportJob::SUBPROCESS_TIMEOUT);
             $this->runWithProgress($pythonProcess, $this->onProgress);
 
             $pythonScriptDuration = round((microtime(true) - $pythonScriptStart) * 1000, 2);

@@ -596,7 +596,9 @@ async function checkAndUpdateIfNeeded(bookId: BookId, lazyLoader: any) {
 
     // Handle case where server request failed
     if (!serverRecord) {
-      log.error(`⚠️ Could not fetch server data for ${bookId}. Skipping timestamp check.`, '/pageLoad/loadHyperText.ts');
+      // Best-effort (see getLibraryRecordFromServer): cached data stands. Most often a fetch the
+      // navigation cancelled — a warning, not an error.
+      log.warn(`⚠️ Could not fetch server data for ${bookId}. Skipping timestamp check.`, '/pageLoad/loadHyperText.ts');
       return;
     }
 

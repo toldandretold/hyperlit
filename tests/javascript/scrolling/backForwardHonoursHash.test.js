@@ -147,4 +147,23 @@ describe('resume-vs-jump: the durable causal rule', () => {
     expect(navigateToInternalId).toHaveBeenCalledTimes(1);
     expect(navigateToInternalId.mock.calls[0][0]).toBe(HASH);
   });
+
+  it('EMBEDDED (a host page framed the reader): JUMPs even when the saved position moved after', async () => {
+    // /maintainer/hypercites and the journal-import lint pane point a framed reader at target
+    // after target in the same book. Each visit moves savedAt, so revisiting a target looked like
+    // "read past it" and the pane resumed elsewhere. Inside a frame the hash is always the host's
+    // deliberate choice.
+    recordNavigatedAt(BOOK, HASH);
+    const navAt = getNavigatedAt(BOOK, HASH);
+    seedSavedPosition('999', navAt + 10_000);
+    const topSpy = vi.spyOn(window, 'top', 'get').mockReturnValue({});
+    try {
+      await restoreScrollPosition();
+    } finally {
+      topSpy.mockRestore();
+    }
+
+    expect(navigateToInternalId).toHaveBeenCalledTimes(1);
+    expect(navigateToInternalId.mock.calls[0][0]).toBe(HASH);
+  });
 });

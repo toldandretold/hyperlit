@@ -356,12 +356,24 @@ class IntegrityReportController extends Controller
 
         Log::warning('Import failure report', array_diff_key($data, ['storedUploadPath' => 1]));
 
+        // Send NOW, not via the queue. The mailable is ShouldQueue, so Mail::send() parks it
+        // on `default` — whose only consumer is the serial IMPORT worker, i.e. usually the very
+        // job this report is about. A stalled import therefore held its own bug report until
+        // the worker's timeout killed it (9 minutes for wealth-of-networks, prod 2026-12-03).
+        // The queue stays as the fallback: a transient mail-provider blip is still retried.
         try {
-            Mail::send(new ImportFailureReportMail($data));
+            Mail::sendNow(new ImportFailureReportMail($data));
         } catch (\Throwable $e) {
-            Log::error('Failed to send import-failure report email', [
+            Log::warning('Import-failure report email: immediate send failed, queueing a retry', [
                 'error' => $e->getMessage(),
             ]);
+            try {
+                Mail::queue(new ImportFailureReportMail($data));
+            } catch (\Throwable $e2) {
+                Log::error('Failed to send import-failure report email', [
+                    'error' => $e2->getMessage(),
+                ]);
+            }
         }
 
         return response()->json(['status' => 'received']);

@@ -8,7 +8,9 @@ use App\Services\DocumentImport\ValidationService;
 use Illuminate\Support\Facades\File;
 use Illuminate\Support\Facades\Log;
 use Symfony\Component\Process\Process;
+use App\Jobs\ProcessDocumentImportJob;
 use Symfony\Component\Process\Exception\ProcessFailedException;
+use Symfony\Component\Process\Exception\ProcessTimedOutException;
 
 class PdfProcessor implements ProcessorInterface
 {
@@ -106,15 +108,35 @@ class PdfProcessor implements ProcessorInterface
 
         $script = base_path('app/Python/mistral_ocr.py');
         $args = ['python3', $script, $inputPath, $outputPath];
-        if (!empty($apiKey)) {
-            $args = array_merge($args, ['--api-key', $apiKey]);
-        }
         // Pin the OCR model from config (single source of truth) rather than the moving
         // `-latest` alias. Billing prices per the served model recorded in ocr_response.json.
         $args = array_merge($args, ['--ocr-model', config('services.mistral_ocr.model', 'mistral-ocr-2512')]);
-        $process = new Process($args);
-        $process->setTimeout(900);
-        $this->runWithProgress($process, $this->onProgress);
+        // The key rides the ENVIRONMENT, never argv: a command line is world-readable in
+        // `ps` / /proc/<pid>/cmdline to every user on the box. mistral_ocr.py reads
+        // MISTRAL_OCR_API_KEY when --api-key is absent.
+        $env = !empty($apiKey) ? ['MISTRAL_OCR_API_KEY' => $apiKey] : [];
+        $process = new Process($args, null, $env);
+        $process->setTimeout(ProcessDocumentImportJob::SUBPROCESS_TIMEOUT);
+        try {
+            $this->runWithProgress($process, $this->onProgress);
+        } catch (ProcessTimedOutException $e) {
+            // Symfony has already stopped the child. Once the OCR response is cached, what
+            // timed out is ASSEMBLY — deterministic on the same input, so a retry would only
+            // hang again for another SUBPROCESS_TIMEOUT. Before that (the page scan itself
+            // was slow) a fresh attempt can still succeed, so it stays retryable.
+            Log::error('PDF conversion subprocess timed out', [
+                'book' => $bookId,
+                'timeout_s' => ProcessDocumentImportJob::SUBPROCESS_TIMEOUT,
+                'ocr_cached' => File::exists("{$outputPath}/ocr_response.json"),
+                'stdout_tail' => mb_substr($process->getOutput(), -2000),
+            ]);
+            if (File::exists("{$outputPath}/ocr_response.json")) {
+                throw new PermanentImportException(
+                    'Converting this PDF took too long and was stopped. Please press "Send report" so we can look into it.'
+                );
+            }
+            throw $e;
+        }
 
         $ocrDuration = round((microtime(true) - $processStart) * 1000, 2);
 
@@ -199,8 +221,15 @@ class PdfProcessor implements ProcessorInterface
 
         $ocrJson = "{$outputPath}/ocr_response.json";
         $process = new Process([$binary, $inputPath, $ocrJson, '--progress']);
-        $process->setTimeout(900);
-        $this->runWithProgress($process, $this->onProgress);
+        $process->setTimeout(ProcessDocumentImportJob::SUBPROCESS_TIMEOUT);
+        try {
+            $this->runWithProgress($process, $this->onProgress);
+        } catch (ProcessTimedOutException $e) {
+            if ($provider === 'native') {
+                throw $e;
+            }
+            // auto: fall through to the failure branch below → Mistral fallback.
+        }
 
         if (!$process->isSuccessful() || !File::exists($ocrJson)) {
             Log::warning('Native OCR CLI failed' . ($provider === 'auto' ? ' — falling back to Mistral' : ''), [

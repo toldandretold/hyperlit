@@ -7,7 +7,7 @@ Browser-driven tests against the real dev server and the real dev Postgres DB. T
 With `npm run dev:all` running in another terminal, `npm run verify:full` (`scripts/verify-full.sh`) runs EVERY automated suite in order and prints one ✓/✗ summary with durations. It never starts its own server or workers, so it can't fight yours.
 
 - **0. Preflight** — refuses to start (exit 2, naming what's missing) unless: `.env.e2e` exists with every required key, the dev server answers at `E2E_BASE_URL`, Vite answers on the `public/hot` port, a `queue:work --queue=imports,default` worker is running, and the Laravel config is NOT cached. A missing Mailpit is a warning only.
-- **1. Seed** — every idempotent fixture command: `e2e:seed-fixtures`, `e2e:seed-user-shelves`, `e2e:seed-archivist-answer`, `e2e:seed-hypercite-console`, `e2e:seed-journal-lint`, `e2e:seed-shelf-workbench`, `e2e:seed-translation-fixture`, `e2e:seed-foreign-single`.
+- **1. Seed** — every idempotent fixture command: `e2e:seed-fixtures`, `e2e:seed-user-shelves`, `e2e:seed-archivist-answer`, `e2e:seed-hypercite-console`, `e2e:seed-hypercite-soak`, `e2e:seed-journal-lint`, `e2e:seed-shelf-workbench`, `e2e:seed-translation-fixture`, `e2e:seed-foreign-single`.
 - **2–7. The unit/feature suites** — `npm run viz:idb` (flow-map + no-cycle gate), `npx tsc --noEmit`, `npx vitest run`, `npm run test:tdz` (production build + TDZ probe), `php artisan test`, `python3 -m pytest`.
 - **8. `npm run test:e2e`** — every project below.
 - **9. a11y report merge** — `node tests/e2e/scripts/merge-a11y-report.mjs`.
@@ -66,7 +66,7 @@ The full run takes about an hour and is serial (`workers: 1`, `fullyParallel: fa
    - `E2E_AIREVIEW_BOOK`, `E2E_AIREVIEW_HYPERCITE` — a book of yours that has had an AI citation review run on it (the grand tour's AI-review round-trip and paginated-reading use it; there is no cheap fixture, a review takes 10–15 minutes).
    - `E2E_ENCRYPTED_BOOK=book_e2e_encrypted_fixture`, `E2E_A11Y_BOOK=book_e2e_a11y_fixture` — from `php artisan e2e:seed-fixtures`.
    - `E2E_TRANSLATION_BOOK=book_e2e_translation_fixture` — from `php artisan e2e:seed-translation-fixture`.
-5. **The seed commands** — `verify:full` runs them all; specs that need a fresh fixture per run also seed themselves (`e2e:seed-foreign-single`, `e2e:seed-shelf-workbench`, `e2e:seed-user-shelves`, `e2e:seed-archivist-answer`, `e2e:seed-translation-fixture`, `e2e:seed-license-fixtures`, `e2e:seed-hypercite-console`, `e2e:seed-journal-lint`). A seed that FAILS fails its spec — it never skips.
+5. **The seed commands** — `verify:full` runs them all; specs that need a fresh fixture per run also seed themselves (`e2e:seed-foreign-single`, `e2e:seed-shelf-workbench`, `e2e:seed-user-shelves`, `e2e:seed-archivist-answer`, `e2e:seed-translation-fixture`, `e2e:seed-license-fixtures`, `e2e:seed-hypercite-console`, `e2e:seed-hypercite-soak`, `e2e:seed-journal-lint`). A seed that FAILS fails its spec — it never skips.
 6. **The GSCJ journal** in the registry for `specs/journal/` and the journal arms elsewhere: `php artisan journal:sync-registry --issn=2752-3349` (those specs skip with that hint when `/j/global-social-challenges-journal` 404s).
 7. **`tests/conversion/import-samples/dropbox/rockhill.epub`** — the real long EPUB the cross-book tour and citation-walk stress import.
 8. **Stripe test-mode keys** in `.env` (`sk_test_…`) and `STRIPE_WEBHOOK_SECRET` for `specs/stripe/` — see `specs/stripe/README.md`.
@@ -223,6 +223,7 @@ Each navigates through the real UI affordance and asserts the new structure, reg
 ### `specs/maintainer/`
 
 - **`hypercite-console.spec.js`** — `/maintainer/hypercites`: walking the candidate list loads both panes, selecting marks the quote in both, approve splices the ↗ outside the brackets, the applied row survives a reload with an enabled revert, and revert restores the text (`e2e:seed-hypercite-console`).
+- **`hypercite-review-soak.spec.js`** — `/maintainer/hypercites` worked like a long review session (`e2e:seed-hypercite-soak`: 3 cited books, 6 citing, 10 candidates). Three laps of select → step occurrences → reject (case download) → next, plus flick bursts faster than the panes load. At every stop it checks that the RIGHT book is in each pane (`<main id>`), at the right node, with exactly one evidence mark. Across the session it gates on page/console errors from every frame, 4xx/5xx/429, laravel.log, requests left in flight, the deploy self-heal firing, and growth in documents, listeners, DOM, heap, live timers and time-to-ready. It runs twice (service worker blocked, and on as prod users have it) and under the webkit config too. It caught four bugs that only show after a while: a revisited pane target resuming elsewhere, pane timers revived by A→B→A (double marks), WebKit cancelling the list refetch after a reject download, and the self-heal misreading a re-pointed frame's aborted imports as a broken deploy.
 - **`journal-import-lint.spec.js`** — `/maintainer/journal-import` conversion lint (`e2e:seed-journal-lint`).
 
 ### `specs/mobile/` (`mobile-chromium` project)

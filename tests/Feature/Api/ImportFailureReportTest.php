@@ -13,6 +13,10 @@
  *  - The mailable carries its own $tries/$backoff because the default-queue
  *    worker runs --tries=1, which would one-shot this diagnostic email on any
  *    transient SMTP hiccup.
+ *  - The report is SENT NOW, not queued: `default`'s only consumer is the serial
+ *    import worker, so a queued report about a stalled import waited behind that
+ *    very import until the worker's timeout killed it (prod 2026-12-03, 9 min).
+ *    The queue is only the fallback when the immediate send throws.
  */
 
 use App\Mail\ImportFailureReportMail;
@@ -32,10 +36,11 @@ test('POST /api/integrity/import-failure accepts a report without a file', funct
         'source' => 'poll_failure',
     ])->assertStatus(200)->assertJson(['status' => 'received']);
 
-    Mail::assertQueued(ImportFailureReportMail::class);
+    Mail::assertSent(ImportFailureReportMail::class);
+    Mail::assertNotQueued(ImportFailureReportMail::class);
 });
 
-test('report with an uploaded file stores it and queues the mail with the path', function () {
+test('report with an uploaded file stores it and sends the mail with the path', function () {
     Mail::fake();
     $this->loginUser();
 
@@ -47,7 +52,7 @@ test('report with an uploaded file stores it and queues the mail with the path',
     ])->assertStatus(200);
 
     $storedPath = null;
-    Mail::assertQueued(ImportFailureReportMail::class, function ($mail) use (&$storedPath) {
+    Mail::assertSent(ImportFailureReportMail::class, function ($mail) use (&$storedPath) {
         $storedPath = $mail->data['storedUploadPath'] ?? null;
 
         return $storedPath
@@ -84,4 +89,20 @@ test('mailable carries its own retry budget (worker runs --tries=1)', function (
     $mail = new ImportFailureReportMail([]);
     expect($mail->tries)->toBe(3);
     expect($mail->backoff)->toBe([30, 120]);
+});
+
+
+test('a failed immediate send falls back to the queue', function () {
+    Mail::fake();
+    // The fake's sendNow() records a send; make it throw once so the controller's
+    // fallback is what this exercises.
+    Mail::shouldReceive('sendNow')->once()->andThrow(new \RuntimeException('provider down'));
+    Mail::shouldReceive('queue')->once()->withArgs(fn ($m) => $m instanceof ImportFailureReportMail);
+    $this->loginUser();
+
+    $this->postJson('/api/integrity/import-failure', [
+        'bookId' => 'apitest_book',
+        'status' => 'poll_failure',
+        'source' => 'poll_failure',
+    ])->assertStatus(200)->assertJson(['status' => 'received']);
 });

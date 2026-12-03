@@ -16,6 +16,7 @@ import {
 } from './api';
 import { ReaderPane, type MarkSpec } from './panes';
 import { purgeBookFromIdb } from './idbPurge';
+import { downloadUrl } from '../shared/downloadUrl';
 
 interface ConsoleBoot {
   slug: string | null;
@@ -325,7 +326,7 @@ function initDetail(boot: ConsoleBoot): void {
       const b = document.createElement('span');
       b.className = 'hx-badge hx-badge-failed';
       b.textContent = 'stale';
-      b.title = 'The citing paragraph no longer exists — the book was reconverted or edited since detection. ↻ re-detect or run a full detect.';
+      b.title = 'The citing paragraph no longer exists — the book was reconverted or edited since detection. Run “detect candidates”: it re-keys this citation if it still exists and deletes the row if it does not.';
       row.appendChild(b);
     }
 
@@ -665,7 +666,7 @@ function initDetail(boot: ConsoleBoot): void {
   function downloadCase(id: string): boolean {
     const url = api.caseUrl(id);
     if (!url) return false;
-    window.location.href = url;
+    downloadUrl(url);
     return true;
   }
 

@@ -73,6 +73,8 @@ class CandidateDetector
             // scan was deferred for want of budget. Both are reported rather than silent:
             // a run that quietly declined to scan its biggest books reads as full coverage.
             'skipped_oversized' => 0, 'deferred_scans' => 0,
+            // Rows this run did not re-derive (their citation is gone) — deleted, see pruneUnseen().
+            'pruned' => 0,
         ];
         if ($billing) {
             // A requester-pays run (the shelf-owner workbench): scans declined because the
@@ -92,6 +94,7 @@ class CandidateDetector
         // Cache of cited-book node lists (one cited work is typically cited by
         // many books of the same collection).
         $citedNodesCache = [];
+        $walked = [];
 
         foreach ($citing as $i => $entry) {
             if ($deadline !== null && time() >= $deadline && $counts['articles'] > 0) {
@@ -101,6 +104,7 @@ class CandidateDetector
             $citingBook = $entry['book'];
             $citingCanonicalId = $entry['canonical_id'];
             $counts['articles']++;
+            $walked[$citingBook] = true;
 
             $title = Str::limit((string) ($entry['title'] ?? ''), 80);
             $this->step($db, $runId, "scanning {$citingBook} — " . Str::limit((string) ($entry['title'] ?? ''), 60), $counts, [
@@ -180,6 +184,7 @@ class CandidateDetector
             // ── refId → held cited work ──
             $refMap = $this->heldCitedWorksByRefId($citingBook, $citingCanonicalId);
             if ($refMap === []) {
+                $counts['pruned'] += $this->pruneUnseen($db, $citingBook, $runId);
                 continue;
             }
             $counts['pairs'] += count(array_unique(array_column($refMap, 'canonical_id')));
@@ -187,6 +192,7 @@ class CandidateDetector
             // ── Parse markers + neighbouring-node context ──
             $parsed = $this->parser->parseCitationNodes($citingBook);
             if ($parsed === []) {
+                $counts['pruned'] += $this->pruneUnseen($db, $citingBook, $runId);
                 continue;
             }
             $nodesById = [];
@@ -305,9 +311,56 @@ class CandidateDetector
                     $counts['candidates']++;
                 }
             }
+
+            $counts['pruned'] += $this->pruneUnseen($db, $citingBook, $runId);
+        }
+
+        // The walk reached the end of the scope: rows on books it no longer walks (a copy that
+        // is not the work's best version any more, a member that left the shelf) describe
+        // candidates no detect will ever refresh. A budget-capped slice that stopped early
+        // proves nothing about the books it did not reach, and an owner-restricted walk
+        // skips books it cannot see, so neither prunes.
+        if (! isset($counts['stopped_early']) && $scope->walksWholeScope()) {
+            $counts['pruned'] += $this->pruneOutsideWalk($db, $scope, array_keys($walked));
         }
 
         return $counts;
+    }
+
+    /**
+     * Delete this book's candidates that the run just finished did NOT re-derive.
+     *
+     * A row is keyed (citing_book, reference_id, occurrence_index), so a re-detect
+     * updates in place every citation it still finds — including the new node id after a
+     * reconvert. A row it does not find again (the reconvert dropped or renumbered that
+     * occurrence, the reference stopped resolving to a held work) used to be left alone,
+     * pointing at a paragraph that no longer exists: the console flagged it `stale` and
+     * "re-run detect" — which is exactly what could never clear it. Re-detecting the whole
+     * journal on 2026-12-04 left every one of those rows standing.
+     *
+     * A row that still owns a minted hypercite is never deleted here — its ↗ is live in a
+     * book, and only an explicit revert gives that up.
+     */
+    private function pruneUnseen($db, string $citingBook, string $runId): int
+    {
+        return $db->table('hypercite_candidates')
+            ->where('citing_book', $citingBook)
+            ->whereNull('hypercite_id')
+            ->where(fn ($q) => $q->whereNull('detection_run_id')->orWhere('detection_run_id', '!=', $runId))
+            ->delete();
+    }
+
+    /** @param list<string> $walkedBooks */
+    private function pruneOutsideWalk($db, DetectionScope $scope, array $walkedBooks): int
+    {
+        $column = $scope->journalSourceId !== null ? 'journal_source_id' : 'shelf_id';
+        $id = $scope->journalSourceId ?? $scope->shelfId;
+
+        return $db->table('hypercite_candidates')
+            ->where($column, $id)
+            ->whereNull('hypercite_id')
+            ->when($walkedBooks !== [], fn ($q) => $q->whereNotIn('citing_book', $walkedBooks))
+            ->delete();
     }
 
     public const SCAN_OK = 'scan';
@@ -854,6 +907,8 @@ class CandidateDetector
         $hashChanged = $existing->citing_content_hash !== $row['citing_content_hash'];
 
         if ($existing->status === 'rejected' && ! $hashChanged) {
+            $this->markSeen($db, $existing->id, $row);
+
             return;
         }
         // Keyed on OWNERSHIP (hypercite_id), not on status. A row that still
@@ -871,6 +926,8 @@ class CandidateDetector
         // revert (HyperciteMinter::unmint).
         if ($existing->hypercite_id) {
             if ($existing->status === 'applied' && ! $hashChanged) {
+                $this->markSeen($db, $existing->id, $row);
+
                 return;
             }
             $row['status'] = 'pending';
@@ -881,6 +938,24 @@ class CandidateDetector
 
         $row['updated_at'] = now();
         $db->table('hypercite_candidates')->where('id', $existing->id)->update($row);
+    }
+
+    /**
+     * A row whose verdict stands (rejected, or applied, with unchanged content) is left
+     * as it is — except for WHERE it is and WHICH run saw it. A reconvert that reproduces a
+     * paragraph byte for byte still mints it a new node id, and without the new id the row
+     * reads `stale`; without the run id pruneUnseen() would delete a live verdict.
+     *
+     * @param array<string, mixed> $row
+     */
+    private function markSeen($db, string $id, array $row): void
+    {
+        $db->table('hypercite_candidates')->where('id', $id)->update([
+            'citing_node_id'   => $row['citing_node_id'],
+            'marker_offset'    => $row['marker_offset'],
+            'quote_node_id'    => $row['quote_node_id'],
+            'detection_run_id' => $row['detection_run_id'],
+        ]);
     }
 
     /**

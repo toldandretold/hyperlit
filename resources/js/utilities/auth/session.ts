@@ -2,7 +2,7 @@
 // Was the init/state/csrf/user portion of utilities/auth.js. Shared state lives
 // in ./state; permissions + crossTab build on these.
 import { getLibraryObjectFromIndexedDB, clearDatabase } from '../../indexedDB/index';
-import { verbose } from '../logger';
+import { log, verbose } from '../logger';
 import { authState, editPermissionCache } from './state';
 import { getCsrfTokenFromCookie } from './csrf';
 
@@ -135,7 +135,15 @@ export async function initializeAuth() {
 
     authState.authInitialized = true;
   } catch (error) {
-    console.error("Error initializing auth:", error);
+    // A fetch-level TypeError ("Failed to fetch") is the NETWORK, not this code: offline, the
+    // server unreachable, or the request cancelled because the page navigated away mid-load —
+    // which a framed reader does constantly (the /maintainer/hypercites panes reload per row).
+    // The page carries on anonymous either way; a status or body failure is the real error.
+    if (error instanceof TypeError) {
+      log.warn(`Auth session check did not complete (${error.message})`, '/utilities/auth/session.ts');
+    } else {
+      log.error('Error initializing auth', '/utilities/auth/session.ts', error);
+    }
   }
 }
 

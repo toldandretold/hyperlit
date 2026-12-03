@@ -17,6 +17,7 @@
 import { isWithinViewport } from '../lazyLoader/utilities/windowChunks';
 import { parseChunkId } from '../indexedDB/types';
 import { drainResponse } from '../utilities/drainResponse';
+import { isEmbeddedReader } from '../utilities/embeddedReader';
 
 const FLUSH_DEBOUNCE_MS = 15000;
 
@@ -47,6 +48,11 @@ export function recordVisibleChunks(
   // recording while a popover is open.
   if (bookId.includes('/')) return;
   if (document.body.getAttribute('data-page') !== 'reader') return;
+  // A reader FRAMED by a host page (the /maintainer/hypercites panes, the journal-import lint
+  // pane) is a tool view, not a read: a reviewer stepping through candidates is not reading
+  // those books, and every pane reload flushed a beacon — a review session ran the
+  // `reading-telemetry` limiter into 429s and inflated those books' reading depth.
+  if (isEmbeddedReader()) return;
 
   if (state && state.bookId !== bookId) {
     // Book switch mid-session: flush what the old book accumulated, then reset.

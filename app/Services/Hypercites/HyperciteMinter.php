@@ -138,6 +138,7 @@ class HyperciteMinter
                 $candidate->cited_book,
                 $hyperciteId,
                 $anchorId,
+                $candidate->citing_book,
             );
             if ($newContent === null) {
                 return $this->refuse($db, $candidate, 'marker_not_found');
@@ -415,15 +416,17 @@ class HyperciteMinter
      * punctuation. The word joiner keeps the ↗ glued to whatever it lands
      * after; format matches the client's paste convention (hyperciteHandler.ts).
      */
-    private function spliceAnchor(string $content, string $refId, ?string $quoteText, string $citedBook, string $hyperciteId, string $anchorId): ?string
+    private function spliceAnchor(string $content, string $refId, ?string $quoteText, string $citedBook, string $hyperciteId, string $anchorId, ?string $citingBook = null): ?string
     {
         $pattern = '/<a\s[^>]*href="#' . preg_quote($refId, '/') . '"[^>]*>.*?<\/a>/is';
-        if (! preg_match($pattern, $content, $m, PREG_OFFSET_CAPTURE)) {
+        if (preg_match($pattern, $content, $m, PREG_OFFSET_CAPTURE)) {
+            $markerStart = $m[0][1];
+            $markerEnd = $markerStart + strlen($m[0][0]); // byte offsets — same haystack throughout
+        } elseif ($citingBook !== null && ($fn = $this->footnoteMarkerFor($content, $citingBook, $refId)) !== null) {
+            [$markerStart, $markerEnd] = $fn;
+        } else {
             return null;
         }
-
-        $markerStart = $m[0][1];
-        $markerEnd = $markerStart + strlen($m[0][0]); // byte offsets — same haystack throughout
 
         // NARRATIVE CITATION ("Author (2026) … critiques 'QUOTE' (IMT)."):
         // the marker opens the sentence and the quote comes later, so anchoring
@@ -435,6 +438,40 @@ class HyperciteMinter
         $anchor = "\u{2060}<a href=\"/{$citedBook}#{$hyperciteId}\" id=\"{$anchorId}\" class=\"open-icon\">↗</a>";
 
         return substr($content, 0, $insertAt) . $anchor . substr($content, $insertAt);
+    }
+
+    /**
+     * The citation is a FOOTNOTE: the paragraph carries `<sup fn-count-id … id="Fn…">`,
+     * and it is the footnote's own text that cites the work. CitationParser maps such a
+     * marker to the bibliography refId it names (FootnoteCitationMapper — the footnote
+     * links `#refId`, or its author + year match an entry), and the detector stores that
+     * refId, so there is no `<a href="#refId">` in the paragraph to find. Before this,
+     * every footnote-cited candidate refused `marker_not_found` at approve while both
+     * panes showed a perfect match. The ↗ goes after the footnote marker, so it reads
+     * `"communism of capital".²↗`.
+     *
+     * Same map the detector used, so approve agrees with what was detected.
+     *
+     * @return array{0:int,1:int}|null byte offsets of the `<sup>` tag
+     */
+    private function footnoteMarkerFor(string $content, string $citingBook, string $refId): ?array
+    {
+        if (! preg_match_all('/<sup\b[^>]*\bfn-count-id="[^"]*"[^>]*>.*?<\/sup>/is', $content, $sups, PREG_OFFSET_CAPTURE | PREG_SET_ORDER)) {
+            return null;
+        }
+        // Built per call, not cached on the service: the minter can live in a long-running
+        // worker, and a reconvert rewrites the footnotes table under it.
+        $map = app(\App\Services\CitationReview\Matching\FootnoteCitationMapper::class)->buildMap($citingBook);
+
+        foreach ($sups as $sup) {
+            // (?<![\w-]) not \b — see CitationParser: \b matches inside fn-count-id=".
+            if (preg_match('/(?<![\w-])id="([^"]+)"/', $sup[0][0], $id)
+                && in_array($refId, $map[$id[1]] ?? [], true)) {
+                return [$sup[0][1], $sup[0][1] + strlen($sup[0][0])];
+            }
+        }
+
+        return null;
     }
 
     /**

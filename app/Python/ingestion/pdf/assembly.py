@@ -1407,11 +1407,25 @@ def _rescue_refless_footer_footnotes(combined, response_dict, pdf_path,
     # MARKER renders identically ("2017).⏎4⏎The regulation states…"), so the decisive gate is
     # that a candidate's text must be ABSENT from the OCR body — a body continuation exists in
     # the markdown; a wholesale-dropped def does not.
+    # A lone number on its own line on MANY pages is page furniture, not a note: a crop-mark
+    # artifact ("/H11002 1 ⏎0⏎ /H11001 1", wealth-of-networks — on 523 of 527 pages) or a
+    # running folio. Each such line used to become a candidate that then scanned every page of
+    # the layer for a marker that cannot exist: 523 candidates × 527 pages × 14 seam shapes held
+    # the serial import worker in "Assembling document…" past the job timeout (prod 2026-12-03).
+    # A real page-bottom note number repeats on a handful of pages at most (numbering restarts
+    # per chapter); a FURNITURE number is on a large share of them.
+    _lone_pages = {}
+    for page_idx, ptext in page_texts.items():
+        for n in {int(x) for x in re.findall(r'(?m)^\s*(\d{1,2})\s*$', ptext or '')}:
+            _lone_pages.setdefault(n, set()).add(page_idx)
+    _furniture_floor = max(8, len(page_texts) // 5)
+    _furniture_nums = {n for n, pp in _lone_pages.items() if len(pp) >= _furniture_floor}
     for page_idx, ptext in page_texts.items():
         lines = ptext.split('\n')
         for k, line in enumerate(lines):
             lm = re.match(r'^\s*(\d{1,2})\s*$', line)
-            if not lm or int(lm.group(1)) > 30:
+            # There is no note 0, and a furniture number is nobody's note.
+            if not lm or not 1 <= int(lm.group(1)) <= 30 or int(lm.group(1)) in _furniture_nums:
                 continue
             body_lines = []
             for nxt in lines[k + 1:]:
@@ -1450,6 +1464,7 @@ def _rescue_refless_footer_footnotes(combined, response_dict, pdf_path,
     renumbered = any((page_local_to_global or {}).values())
     rescued_defs = []
     rescued = 0
+    _witness_cache = {}
     for page_idx, num, def_text, printed_space in candidates:
         if printed_space and renumbered:
             # None = this page built no map, or the printed number's marker was lost on it —
@@ -1515,13 +1530,19 @@ def _rescue_refless_footer_footnotes(combined, response_dict, pdf_path,
         # planted (ad752a46).
         ordered = []
         if page_idx is not None and page_texts.get(page_idx):
-            ordered.append(page_texts[page_idx])
-        ordered += [pt for i, pt in sorted(page_texts.items())
+            ordered.append((page_idx, page_texts[page_idx]))
+        ordered += [(i, pt) for i, pt in sorted(page_texts.items())
                     if pt and i != page_idx]
         seams = []
-        for ptext in ordered:
-            seams = [(sh, re.sub(r'\s+', ' ', ptext[mm.end():mm.end() + 60]).strip())
-                     for mm, sh in _marker_seam_witnesses(ptext, seam_num)]
+        for p_i, ptext in ordered:
+            # Memoized: the witnesses depend only on (page, number), and many candidates share
+            # a number — without this every one of them re-scans the whole layer.
+            key = (p_i, seam_num)
+            if key not in _witness_cache:
+                _witness_cache[key] = [
+                    (sh, re.sub(r'\s+', ' ', ptext[mm.end():mm.end() + 60]).strip())
+                    for mm, sh in _marker_seam_witnesses(ptext, seam_num)]
+            seams = _witness_cache[key]
             if seams:
                 break
         if not seams and not (def_text is None and page_idx is not None):
