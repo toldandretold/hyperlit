@@ -9,6 +9,7 @@ use App\Jobs\ImportCitedSourceJob;
 use App\Models\JournalSource;
 use App\Services\Connections\ConnectionRefresher;
 use App\Services\Hypercites\AutoApprovePolicy;
+use App\Services\Hypercites\CandidateDetector;
 use App\Services\Hypercites\CitedWorksQuery;
 use App\Services\Hypercites\HyperciteCaseBuilder;
 use App\Services\Hypercites\HyperciteMinter;
@@ -752,6 +753,34 @@ class HyperciteConsoleController extends Controller
         }
 
         return response()->json(['rejected' => true]);
+    }
+
+    /**
+     * POST /api/maintainer/hypercites/candidates/{id}/redetect — re-run today's
+     * matcher on this ONE citation and update its row in place
+     * (CandidateDetector::redetectOne), so a matcher fix reaches the case that
+     * prompted it without re-scanning the collection. Operator-only.
+     */
+    public function redetect(string $id, CandidateDetector $detector)
+    {
+        $result = $detector->redetectOne($id);
+        if (! $result['ok']) {
+            return response()->json([
+                'message' => match ($result['refusal']) {
+                    'not_found'          => 'Candidate not found.',
+                    'owns_hypercite'     => 'This candidate owns a minted hypercite — ↩ revert first.',
+                    'citation_not_found' => 'The citation is no longer in the citing book (edited or reconverted) — run a full detect.',
+                    default              => 'Could not re-detect.',
+                },
+                'refusal' => $result['refusal'],
+            ], match ($result['refusal']) {
+                'not_found' => 404,
+                'owns_hypercite' => 409,
+                default => 422,
+            });
+        }
+
+        return response()->json($result);
     }
 
     /**

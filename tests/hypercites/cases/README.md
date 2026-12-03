@@ -21,7 +21,8 @@ One candidate citation, self-contained and replayable with no database:
 3. Decide which layer is wrong. Wrong span chosen → `QuoteDetector` (`detectInline`, `spanOwner`, the title-span rule). Right span offered but not first → the reading order in `CandidateDetector::resolveQuote`. Right span, wrong place or no place → `QuoteLocator` (stages, `rank`). Thresholds → `config/hypercites.php` (try them first with `hypercite:replay --case-config` vs current).
 4. Fix, then `php artisan hypercite:replay tests/hypercites/cases/ingested/<file>` until it PASSes (exit 1 while it FAILs).
 5. Lock it in: copy the file back here and run `php artisan hypercite:import-cases --fixture`. It goes to `tests/Feature/Hypercites/fixtures/cases/` (run by `HyperciteCaseReplayTest`) when both books' licences allow committing them, otherwise to the git-ignored `tests/hypercites/cases-local/`. The cited book is trimmed to the nodes that matter, but only if the trimmed copy replays to the same outcome. A fixture needs an `expected_quote` or `expected_status`, or it asserts nothing. For a case whose text can't be committed, write a SYNTHETIC fixture of the same shape (see `title-then-quote-gotha.json`).
-6. Run `php artisan test tests/Feature/Hypercites` — every earlier case must still pass. Then re-detect the journal on prod; rejected rows stay rejected unless the citing paragraph changed.
+6. Run `php artisan test tests/Feature/Hypercites` — every earlier case must still pass.
+7. After deploying, put the fix onto the case itself without re-scanning the journal: **↻ re-detect** on the candidate in the workbench, or `php artisan hypercite:redetect <candidate.id>` on prod. It re-derives that one row in place, rejected or not (a row owning a minted hypercite must be reverted first). A full journal detect still leaves rejected rows alone unless the citing paragraph changed.
 
 ## Rules
 

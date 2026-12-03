@@ -274,6 +274,13 @@ export const api = {
       why,
     ),
 
+  /** Re-run today's matcher on ONE candidate, in place (operator console only). */
+  redetect: (id: string) =>
+    postJson<{ ok?: boolean; status?: string; quote_text?: string | null; occurrences?: number; readings?: number; refusal?: string; message?: string }>(
+      `/api/maintainer/hypercites/candidates/${encodeURIComponent(id)}/redetect`,
+      {},
+    ),
+
   /**
    * The candidate's offline-replayable matching case (operator console only —
    * the shelf-owner workbench has no case route). A plain GET returning an

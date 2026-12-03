@@ -955,6 +955,10 @@ Route::middleware(['auth:sanctum', 'admin'])->group(function () {
         ->where('id', '[0-9a-f-]{36}');
     Route::post('/maintainer/hypercites/candidates/{id}/reject', [\App\Http\Controllers\Maintainer\HyperciteConsoleController::class, 'reject'])
         ->where('id', '[0-9a-f-]{36}');
+    // Re-run today's matcher on ONE citation, in place — no collection re-scan.
+    Route::post('/maintainer/hypercites/candidates/{id}/redetect', [\App\Http\Controllers\Maintainer\HyperciteConsoleController::class, 'redetect'])
+        ->where('id', '[0-9a-f-]{36}')
+        ->middleware('throttle:30,1,hypercite-redetect');
     // The candidate as an offline-replayable case file (`hypercite:import-cases`).
     Route::get('/maintainer/hypercites/candidates/{id}/case', [\App\Http\Controllers\Maintainer\HyperciteConsoleController::class, 'caseDownload'])
         ->where('id', '[0-9a-f-]{36}')

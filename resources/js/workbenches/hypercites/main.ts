@@ -551,6 +551,13 @@ function initDetail(boot: ConsoleBoot): void {
     // Reject and revert are writes about the citing book too — same bar.
     const reject = el<HTMLButtonElement>('hx-reject');
     if (reject) reject.disabled = barred;
+    const redetect = el<HTMLButtonElement>('hx-redetect');
+    if (redetect) {
+      redetect.disabled = owns;
+      redetect.title = owns
+        ? 'This citation owns a minted hypercite — ↩ revert first, then re-detect.'
+        : "Re-run today's matcher on THIS citation only and update it in place — no journal re-scan.";
+    }
     // Reject reasons belong to ONE candidate: clear them when the selection
     // moves, not when select() re-runs for the same row (occurrence moves).
     if (reasonsFor !== c.id) {
@@ -643,6 +650,36 @@ function initDetail(boot: ConsoleBoot): void {
     window.location.href = url;
     return true;
   }
+
+  el<HTMLButtonElement>('hx-redetect')?.addEventListener('click', async () => {
+    const c = state.selected;
+    const status = el<HTMLSpanElement>('hx-selected-status');
+    const button = el<HTMLButtonElement>('hx-redetect');
+    if (!c || !button) return;
+    button.disabled = true;
+    if (status) status.textContent = '↻ re-detecting…';
+    try {
+      const { data } = await api.redetect(c.id);
+      if (!data.ok) {
+        if (status) status.textContent = data.message ?? `refused (${data.refusal ?? 'error'})`;
+        return;
+      }
+      await loadCandidates();
+      // Re-select the fresh row; it may have left the current filter (a
+      // rejected row comes back matched), in which case say where it went.
+      const fresh = state.candidates.find((x) => x.id === c.id);
+      if (fresh) select(fresh, true);
+      const where = data.readings && data.readings > 1 ? ` · ${data.occurrences} matches across ${data.readings} quotes` : '';
+      if (status) {
+        status.textContent = `↻ ${data.status}${where}` + (fresh ? '' : ' (now outside this filter)');
+      }
+    } catch (err) {
+      log.error('hypercites: re-detect failed', 'maintainer', err);
+      if (status) status.textContent = 're-detect failed — see console';
+    } finally {
+      button.disabled = false;
+    }
+  });
 
   el<HTMLButtonElement>('hx-case')?.addEventListener('click', () => {
     const c = state.selected;

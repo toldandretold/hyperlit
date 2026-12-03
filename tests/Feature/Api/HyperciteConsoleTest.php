@@ -801,6 +801,49 @@ test('stepping onto the other quotation of a sentence switches the candidate\'s 
         ->assertOk()->assertJson(['quote_text' => $fx['quote']]);
 });
 
+// ── Re-detect one candidate ──
+
+test('re-detect re-derives ONE candidate with today\'s matcher, even a rejected one', function () {
+    $this->loginUser(['is_admin' => true]);
+    $journal = hxSeedJournal();
+    $fx = hxSeedMatchedCandidate($journal, [
+        // What an older matcher left behind: the wrong words, rejected by a reviewer.
+        'status'      => 'rejected',
+        'quote_text'  => 'some other words entirely',
+        'review_note' => json_encode(['expected_quote' => 'x']),
+    ]);
+    $other = hxSeedMatchedCandidate($journal, ['quote_text' => 'untouched']);
+
+    $this->postJson("/api/maintainer/hypercites/candidates/{$fx['candidate_id']}/redetect")
+        ->assertOk()->assertJson(['ok' => true, 'status' => 'matched', 'quote_text' => $fx['quote'], 'occurrences' => 1]);
+
+    $row = hxDb()->table('hypercite_candidates')->where('id', $fx['candidate_id'])->first();
+    $locations = json_decode($row->match_locations, true);
+    expect($row->status)->toBe('matched')
+        ->and($row->quote_text)->toBe($fx['quote'])
+        ->and($locations[0]['quote'])->toBe($fx['quote'])
+        ->and($row->match_method)->toBe('exact')
+        ->and($row->cited_content_hash)->not->toBeNull()
+        // The reviewer's note survives as labelled data.
+        ->and(json_decode($row->review_note, true))->toBe(['expected_quote' => 'x']);
+
+    // Nothing else in the collection was touched.
+    expect(hxDb()->table('hypercite_candidates')->where('id', $other['candidate_id'])->value('quote_text'))->toBe('untouched');
+});
+
+test('re-detect refuses a candidate that owns a minted hypercite, and is operator-only', function () {
+    $journal = hxSeedJournal();
+    $fx = hxSeedMatchedCandidate($journal, ['hypercite_id' => 'hypercite_xyz', 'status' => 'applied']);
+
+    $this->loginUser(['is_admin' => false]);
+    expect($this->postJson("/api/maintainer/hypercites/candidates/{$fx['candidate_id']}/redetect")->status())->toBeIn([403, 404]);
+
+    $this->loginUser(['is_admin' => true]);
+    $this->postJson("/api/maintainer/hypercites/candidates/{$fx['candidate_id']}/redetect")
+        ->assertStatus(409)->assertJson(['refusal' => 'owns_hypercite']);
+    expect(hxDb()->table('hypercite_candidates')->where('id', $fx['candidate_id'])->value('status'))->toBe('applied');
+});
+
 // ── Case download ──
 
 test('the case download is a self-contained replayable case carrying the reviewer\'s answer', function () {

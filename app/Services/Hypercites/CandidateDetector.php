@@ -431,6 +431,100 @@ class CandidateDetector
         return ['locations' => $merged, 'matched_text' => $matched];
     }
 
+    /**
+     * Re-run detection for ONE candidate with today's code, in place — so a
+     * matcher fix can be applied to the citation that prompted it without
+     * re-scanning a whole collection. Same pipeline as detect() (QuoteDetector
+     * → resolveQuote → MatchLocations::mirror), against the books' CURRENT
+     * content, writing the same columns detect() writes.
+     *
+     * Unlike a collection re-detect, an explicit re-detect DOES re-derive a
+     * `rejected` row: the operator asked for this one by name (the review note
+     * is kept as labelled data). A row that owns a minted hypercite is refused —
+     * revert first — for the same reason upsert() never re-derives one: a fresh
+     * `matched` would put a second ↗ one click away.
+     *
+     * @return array{ok: bool, refusal?: string, status?: string, quote_text?: ?string, occurrences?: int, readings?: int}
+     */
+    public function redetectOne(string $candidateId): array
+    {
+        $db = DB::connection('pgsql_admin');
+        $c = $db->table('hypercite_candidates')->where('id', $candidateId)->first();
+        if (! $c) {
+            return ['ok' => false, 'refusal' => 'not_found'];
+        }
+        if ($c->hypercite_id) {
+            return ['ok' => false, 'refusal' => 'owns_hypercite'];
+        }
+
+        $input = $this->detectorInputFor($c->citing_book, $c->citing_node_id, (string) $c->reference_id);
+        if ($input === null) {
+            // The citing node or its marker is gone (edited / reconverted): only a
+            // collection re-detect can re-key the citation.
+            return ['ok' => false, 'refusal' => 'citation_not_found'];
+        }
+
+        $citedTitle = $this->citedTitleFor($c->cited_canonical_source_id, $c->cited_book);
+        $quote = $this->quotes->detect(
+            $input['plainText'],
+            $input['marker_offset'],
+            $input['node'],
+            $input['prev_nodes'],
+            $input['next_nodes'],
+            $input['marker_offsets'],
+            $citedTitle,
+        );
+        [$claimStart, $claimEnd] = $this->quotes->sentenceBounds($input['plainText'], $input['marker_offset']);
+
+        $row = [
+            'marker_offset'      => $input['marker_offset'],
+            'claim_start'        => $claimStart,
+            'claim_end'          => $claimEnd,
+            'has_quote'          => $quote !== null,
+            'quote_kind'         => $quote['kind'] ?? null,
+            'quote_text'         => $quote['text'] ?? null,
+            'quote_node_id'      => $quote['node_id'] ?? null,
+            'citing_content_hash' => sha1((string) ($input['node']['content'] ?? '')),
+            'match_locations'    => null,
+            'match_occurrences'  => null,
+            'status'             => 'pending',
+            'error'              => null,
+            'updated_at'         => now(),
+        ] + MatchLocations::mirror([], 0);
+
+        $readings = 0;
+        if ($quote !== null) {
+            $citedNodes = $db->table('nodes')->where('book', $c->cited_book)
+                ->orderBy('startLine')->get(['node_id', 'content', 'plainText', 'type'])->all();
+            ['locations' => $locations, 'matched_text' => $matched] = $this->resolveQuote($quote, $citedNodes, $citedTitle);
+
+            if ($locations !== []) {
+                foreach ($locations as $i => $location) {
+                    $locations[$i]['cited_content_hash'] = $this->hashNodes($citedNodes, $location['node_ids']);
+                }
+                $row = array_merge($row, [
+                    'quote_text'        => $matched,
+                    'match_locations'   => json_encode($locations),
+                    'match_occurrences' => count($locations),
+                    'status'            => 'matched',
+                ], MatchLocations::mirror($locations, 0));
+                $readings = count(array_unique(array_column($locations, 'quote')));
+            } else {
+                $row['status'] = 'no_match';
+            }
+        }
+
+        $db->table('hypercite_candidates')->where('id', $candidateId)->whereNull('hypercite_id')->update($row);
+
+        return [
+            'ok'          => true,
+            'status'      => $row['status'],
+            'quote_text'  => $row['quote_text'],
+            'occurrences' => (int) ($row['match_occurrences'] ?? 0),
+            'readings'    => $readings,
+        ];
+    }
+
     /** Do two locations cover any of the same characters of the same node? */
     private static function overlaps(array $a, array $b): bool
     {
