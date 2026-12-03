@@ -13,7 +13,13 @@
 
 use App\Services\Hypercites\HyperciteCaseReplayer;
 
-$fixtures = glob(__DIR__ . '/fixtures/cases/*.json') ?: [];
+// Committed fixtures (open licences), plus the git-ignored ones promoted from
+// works whose licence forbids redistribution — those run on a machine that has
+// them and are simply absent in CI, like tests/conversion/fixtures-local.
+$fixtures = array_merge(
+    glob(__DIR__ . '/fixtures/cases/*.json') ?: [],
+    glob(dirname(__DIR__, 2) . '/hypercites/cases-local/*.json') ?: [],
+);
 
 test('a promoted case replays to the reviewer\'s answer', function (string $file) {
     $case = json_decode((string) file_get_contents($file), true);

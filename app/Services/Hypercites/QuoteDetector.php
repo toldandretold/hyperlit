@@ -542,6 +542,7 @@ class QuoteDetector
         $window = mb_substr($plainText, $scanStart, $scanEnd - $scanStart);
 
         $spans = [];
+        $signedOff = false;
         $chars = mb_str_split($window);
         $n = count($chars);
 
@@ -553,6 +554,15 @@ class QuoteDetector
             // Straight single-quote apostrophes are indistinguishable from quote
             // marks mid-word; only treat ' / ‘ as an opener at a word boundary.
             if (($open === "'" || $open === "\u{2018}") && $i > 0 && preg_match('/[\p{L}\p{N}]/u', $chars[$i - 1])) {
+                continue;
+            }
+            // A straight double quote is its own closer, so every closer also
+            // reads as an opener of the NEXT pair — `"A". Similarly, X (2018)
+            // … the "B"` yields the bogus span `. Similarly, X (2018) … the`,
+            // which then competes as a reading (and once won). An opener
+            // starts a word: line start, whitespace or an opening bracket/dash
+            // before it, a non-space after it.
+            if ($open === '"' && ! $this->opensStraightQuote($chars, $i)) {
                 continue;
             }
             $close = self::CLOSE_FOR[$open];
@@ -568,20 +578,29 @@ class QuoteDetector
                 if ($singleQuoted && $j + 1 < $n && preg_match('/[\p{L}\p{N}]/u', $chars[$j + 1])) {
                     continue;
                 }
+                // Likewise a straight double quote glued to a following letter
+                // opens the next quotation rather than closing this one.
+                if ($close === '"' && $j + 1 < $n && preg_match('/[\p{L}\p{N}]/u', $chars[$j + 1])) {
+                    continue;
+                }
                 $inner = implode('', array_slice($chars, $i + 1, $j - $i - 1));
                 $normLen = mb_strlen(AnnotationReattachmentService::normalize($inner)['text']);
                 $openAbs = $scanStart + $i;
                 $closeAbs = $scanStart + $j;
                 $distance = abs($markerOffset - $closeAbs);
-                $owner = $this->spanOwner($markerOffsets, $openAbs, $closeAbs, $maxGap);
+                [$owner, $how] = $this->spanOwner($plainText, $markerOffsets, $openAbs, $closeAbs, $maxGap);
+                if ($owner === $markerOffset && $how === 'signed') {
+                    $signedOff = true;
+                }
                 $refusal = match (true) {
                     $normLen < $minChars        => 'too_short',
                     $distance > $maxGap         => 'too_far_from_marker',
+                    $owner === null             => 'no_attribution',
                     $owner !== $markerOffset    => 'owned_by_other_marker',
                     default                     => null,
                 };
                 if ($refusal === null) {
-                    $spans[] = ['text' => trim($inner), 'distance' => $distance, 'len' => $normLen];
+                    $spans[] = ['text' => trim($inner), 'distance' => $distance, 'len' => $normLen, 'how' => $how];
                 }
                 $this->logSpan([
                     'text'     => trim($inner),
@@ -590,6 +609,7 @@ class QuoteDetector
                     'distance' => $distance,
                     'len'      => $normLen,
                     'owner'    => $owner,
+                    'how'      => $how,
                     'kept'     => $refusal === null,
                     'reason'   => $refusal,
                 ]);
@@ -604,52 +624,119 @@ class QuoteDetector
             }
         }
 
+        // A quotation this citation SIGNS OFF (closing mark, then only the
+        // citation's own parenthesis) is what it is offered for — even one too
+        // short to locate. A quotation it merely shares a sentence with, prose
+        // in between, is then someone else's words or the author's own term:
+        // `the 'technetronic society' in which the "new technology … a new
+        // age" (Dyer-Witheford, 1999, p. 9)` — the citation is for the second;
+        // the first, Brzezinski's coinage, matched elsewhere in the book and
+        // was minted. Better no link than that one.
+        if ($signedOff) {
+            $spans = array_values(array_filter($spans, fn ($s) => $s['how'] !== 'sentence'));
+            foreach ($this->spanLog as $k => $entry) {
+                if (($entry['kept'] ?? false) && ($entry['how'] ?? null) === 'sentence' && $entry['owner'] === $markerOffset) {
+                    $this->spanLog[$k]['kept'] = false;
+                    $this->spanLog[$k]['reason'] = 'citation_signs_off_another_quote';
+                }
+            }
+        }
+
         return $spans;
     }
 
     /**
-     * Which citation marker OWNS this quoted span?
+     * Does the straight `"` at $i open a quotation? Only at a word start.
      *
-     * Academic prose attributes a quotation to the citation that FOLLOWS it —
-     * "…'quoted words' (Author 2020: 5)" — and only when nothing follows does
-     * a preceding narrative citation own it — "Author (2020) writes that
-     * '…'". So: the nearest marker after the closing mark wins; failing that,
-     * the nearest before the opening mark. Both live failures this settles
-     * come from one GSCJ paragraph:
-     *
-     *   …praxis is understood as a 'QUOTE' (Mehta et al, 2021a: 112). The
-     *   articles in this collection (especially Srivastava et al, 2026)…
-     *
-     * — Srivastava is inside the gap window and their article quotes Mehta
-     * too, so the words located there and minted a hypercite claiming they
-     * were Srivastava's. Mehta follows the quote, so Mehta owns it. And:
-     *
-     *   Masaka (2019) … needs to go beyond 'QUOTE' (Keet, 2014: 27) to…
-     *
-     * — a preceding-marker-wins rule would hand Keet's words to Masaka.
-     *
-     * @param int[] $markers every citation-marker offset in the node
+     * @param string[] $chars
      */
-    private function spanOwner(array $markers, int $openAbs, int $closeAbs, int $maxGap): ?int
+    private function opensStraightQuote(array $chars, int $i): bool
     {
-        $after = null;
-        foreach ($markers as $pos) {
-            if ($pos >= $closeAbs && $pos - $closeAbs <= $maxGap && ($after === null || $pos < $after)) {
-                $after = $pos;
-            }
+        $next = $chars[$i + 1] ?? '';
+        if ($next === '' || preg_match('/\s/u', $next)) {
+            return false;
         }
-        if ($after !== null) {
-            return $after;
+        if ($i === 0) {
+            return true;
         }
 
+        return (bool) preg_match('/[\s(\[{\x{2014}\x{2013}\/-]/u', $chars[$i - 1]);
+    }
+
+    /**
+     * Does a sentence end inside plainText[$from, $to)? Initials ("Robert W.
+     * Cox") and page abbreviations ("p. 9") are not sentence ends.
+     */
+    private function sentenceEndsBetween(string $plainText, int $from, int $to): bool
+    {
+        if ($to <= $from) {
+            return false;
+        }
+        $text = mb_substr($plainText, $from, $to - $from);
+        if (! preg_match_all('/(?<![\s.]\p{Lu})(?<!\bp)(?<!\bpp)[.!?]["\'\x{201D}\x{2019})\]]*\s+(?=["\'\x{201C}\x{2018}(\[]?\p{Lu})/u', $text)) {
+            return false;
+        }
+
+        return true;
+    }
+
+    /**
+     * Which citation marker OWNS this quoted span, and how?
+     *
+     * Returns [markerOffset|null, how], `how` one of:
+     *
+     *  - `signed`   — the marker SIGNS OFF the quotation: after the closing
+     *    mark only punctuation and the citation's own parenthesis — "…'quoted
+     *    words' (Author 2020: 5)". Strongest; checked first. (Same test as
+     *    ClaimSpanExtractor::quotationClosedBy.)
+     *  - `narrative` — a marker before the opening mark in the SAME sentence:
+     *    "Author (2020) describes this as '…'".
+     *  - `sentence` — a marker after the closing mark, prose between, same
+     *    sentence: "'…', in the words of Vedral (Vedral 2010)". Weakest.
+     *
+     * Nothing across a sentence boundary — neither "'…'. The object status of
+     * users … (Fuchs and Sevignani 2013)" nor a quote two sentences back.
+     *
+     * Order matters, and each live failure pins one step. GSCJ: "…a 'QUOTE'
+     * (Mehta et al, 2021a: 112). The articles … (especially Srivastava et al,
+     * 2026)" — Mehta signs it off, Srivastava is a new sentence. "Masaka (2019)
+     * … beyond 'QUOTE' (Keet, 2014: 27)" — Keet signs off, so Masaka's earlier
+     * narrative marker loses. tripleC: "Delanty and Harris (2021, 91) describe
+     * this process as "modern technological rationality". Similarly, Bilić
+     * (2018) examines … the "technological rationality of algorithmic
+     * capitalism"; and Benyera (2021, 69-70) explores…" — the old nearest-
+     * marker-after rule gave Delanty's words to Bilić and Bilić's to Benyera.
+     *
+     * @param int[] $markers every citation-marker offset in the node
+     * @return array{0: ?int, 1: ?string}
+     */
+    private function spanOwner(string $plainText, array $markers, int $openAbs, int $closeAbs, int $maxGap): array
+    {
+        $after = null;
         $before = null;
         foreach ($markers as $pos) {
+            if ($pos > $closeAbs && $pos - $closeAbs <= $maxGap && ($after === null || $pos < $after)) {
+                $after = $pos;
+            }
             if ($pos <= $openAbs && $openAbs - $pos <= $maxGap && ($before === null || $pos > $before)) {
                 $before = $pos;
             }
         }
 
-        return $before;
+        if ($after !== null) {
+            $gap = mb_substr($plainText, $closeAbs + 1, $after - $closeAbs - 1);
+            if (preg_match('/^["\'\x{201D}\x{2019}]?\s*[,;:.\-\x{2014}\x{2013}]?\s*[(\[][^)\]]{0,120}$/u', $gap)) {
+                return [$after, 'signed'];
+            }
+        }
+        if ($before !== null && ! $this->sentenceEndsBetween($plainText, $before, $openAbs)) {
+            return [$before, 'narrative'];
+        }
+        if ($after !== null && ! $this->sentenceEndsBetween($plainText, $closeAbs + 1, $after)) {
+            return [$after, 'sentence'];
+        }
+
+        return [null, null];
     }
 
     /**

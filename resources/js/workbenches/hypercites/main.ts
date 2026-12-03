@@ -238,13 +238,23 @@ function initDetail(boot: ConsoleBoot): void {
     list.textContent = '';
 
     let lastCiting = '';
+    // Titles already headed by a DIFFERENT book: a second library copy of the
+    // same work (duplicate journal lanes) — say so instead of repeating the
+    // header as if the list had glitched.
+    const headedTitles = new Map<string, string>();
     for (const c of state.candidates) {
       if (c.citing_book !== lastCiting) {
         lastCiting = c.citing_book;
+        const title = c.citing_title ?? c.citing_book;
         const group = document.createElement('div');
         group.className = 'hx-citing-group';
-        group.textContent = c.citing_title ?? c.citing_book;
-        group.title = `${c.citing_author ?? ''} ${c.citing_year ?? ''}`.trim();
+        const firstBook = headedTitles.get(title);
+        const isCopy = firstBook !== undefined && firstBook !== c.citing_book;
+        if (!isCopy) headedTitles.set(title, c.citing_book);
+        group.textContent = isCopy ? `${title} · another copy` : title;
+        group.title = [`${c.citing_author ?? ''} ${c.citing_year ?? ''}`.trim(), `book ${c.citing_book}`,
+          isCopy ? `same title as book ${firstBook} — a duplicate copy (php artisan journal:dedupe-lanes)` : '']
+          .filter(Boolean).join('\n');
         list.appendChild(group);
       }
       const row = buildRow(c);
@@ -308,6 +318,14 @@ function initDetail(boot: ConsoleBoot): void {
       const b = document.createElement('span');
       b.className = `hx-badge hx-badge-${c.status}`;
       b.textContent = s;
+      row.appendChild(b);
+    }
+
+    if (c.citing_missing) {
+      const b = document.createElement('span');
+      b.className = 'hx-badge hx-badge-failed';
+      b.textContent = 'stale';
+      b.title = 'The citing paragraph no longer exists — the book was reconverted or edited since detection. ↻ re-detect or run a full detect.';
       row.appendChild(b);
     }
 

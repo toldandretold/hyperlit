@@ -261,6 +261,7 @@ class HyperciteConsoleController extends Controller
             ->leftJoin('library as citing_lib', 'citing_lib.book', '=', 'hc.citing_book')
             ->leftJoin('library as cited_lib', 'cited_lib.book', '=', 'hc.cited_book')
             ->where("hc.{$scope['column']}", $scope['id']);
+        $this->onlyLiveBooks($q);
 
         if ($request->filled('status') && in_array($request->query('status'), self::CANDIDATE_STATUSES, true)) {
             $q->where('hc.status', $request->query('status'));
@@ -291,7 +292,12 @@ class HyperciteConsoleController extends Controller
             $q->where('hc.citing_canonical_source_id', $request->query('citing'));
         }
 
+        // Copies of ONE work (duplicate journal lanes: same article, two
+        // library rows) sort together — keyed by canonical before book id —
+        // otherwise a tie on cited_by_count lets another book's uuid fall
+        // between them and the page shows the same title as two groups.
         $rows = $q->orderByRaw('citing.cited_by_count DESC NULLS LAST')
+            ->orderByRaw('COALESCE(hc.citing_canonical_source_id::text, hc.citing_book)')
             ->orderBy('hc.citing_book')
             ->orderBy('hc.citing_node_id')
             ->orderBy('hc.occurrence_index')
@@ -330,6 +336,12 @@ class HyperciteConsoleController extends Controller
         // of the first matched cited node, looked up at read time — startLines
         // are positional and shift on reconvert, so they are never stored.
         $this->attachStartLines($rows);
+        // The citation's paragraph is gone (the citing book was reconverted or
+        // edited since detection, so its node ids changed): the row describes
+        // text that no longer exists. Shown, flagged, for ↻ re-detect.
+        foreach ($rows as $r) {
+            $r->citing_missing = $r->citing_start_line === null;
+        }
         // Applied rows also carry the citing-side anchor id (the ↗'s element
         // id, parsed from the hypercite row's citedIN) so the citing pane can
         // deep-link to the exact arrow rather than just the paragraph.
@@ -340,9 +352,12 @@ class HyperciteConsoleController extends Controller
         $this->actor($request)->annotate($rows);
 
         $statusCounts = [];
-        foreach ($db->table('hypercite_candidates')
-            ->where($scope['column'], $scope['id'])
-            ->selectRaw('status, COUNT(*) as n')->groupBy('status')->get() as $r) {
+        $counts = $db->table('hypercite_candidates as hc')
+            ->leftJoin('library as citing_lib', 'citing_lib.book', '=', 'hc.citing_book')
+            ->leftJoin('library as cited_lib', 'cited_lib.book', '=', 'hc.cited_book')
+            ->where("hc.{$scope['column']}", $scope['id']);
+        $this->onlyLiveBooks($counts);
+        foreach ($counts->selectRaw('hc.status, COUNT(*) as n')->groupBy('hc.status')->get() as $r) {
             $statusCounts[$r->status] = (int) $r->n;
         }
 
@@ -370,6 +385,27 @@ class HyperciteConsoleController extends Controller
             'active_run'    => $activeRun,
             'candidates'    => $rows,
         ]);
+    }
+
+    /**
+     * Candidates whose citing or cited book was DELETED (a duplicate journal
+     * lane retracted by `journal:dedupe-lanes`, a retracted harvest) are
+     * ghosts: no text to review, and listed beside the surviving copy they
+     * read as the same work twice. A row that still OWNS a hypercite stays
+     * visible — the ↗ needs reverting, and hiding it is how a live link gets
+     * forgotten.
+     */
+    private function onlyLiveBooks($q): void
+    {
+        $q->where(function ($w) {
+            $w->whereNotNull('hc.hypercite_id')
+                ->orWhere(function ($live) {
+                    $live->whereNotNull('citing_lib.book')
+                        ->whereNotNull('cited_lib.book')
+                        ->whereRaw("citing_lib.visibility IS DISTINCT FROM 'deleted'")
+                        ->whereRaw("cited_lib.visibility IS DISTINCT FROM 'deleted'");
+                });
+        });
     }
 
     /**

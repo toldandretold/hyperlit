@@ -440,3 +440,98 @@ test('title matching tolerates spelling drift and subtitles, but not a quotation
         ->and($qd->isTitleSpan('the Critique of the Gotha Programme is a critique of the draft programme of the party', 'Critique of the Gotha Programme'))->toBeFalse()
         ->and($qd->isTitleSpan('the last form of state of bourgeois society', 'Critique of the Gotha Programme'))->toBeFalse();
 });
+
+// ── Who owns a quotation (tripleC cases, 2026-12) ────────────────────────────
+// Markers sit at the YEAR, as the parser reports them.
+
+/** Offsets of every `(…YEAR` marker, keyed by the year text that follows. */
+function qdMarkers(string $plain, array $years): array
+{
+    $out = [];
+    $from = 0;
+    foreach ($years as $year) {
+        $at = mb_strpos($plain, $year, $from);
+        $out[] = $at;
+        $from = $at + 1;
+    }
+
+    return $out;
+}
+
+const QD_BILIC = 'Delanty and Harris (2021, 91) describe this process as "modern technological rationality". '
+    . 'Similarly, Bilić (2018) examines the growth of Google as an instance of the "technological rationality '
+    . 'of algorithmic capitalism"; and Benyera (2021, 69-70) explores the role of technology companies in '
+    . '"alienating Africans from their data" and the new colonisers of Africa.';
+
+test('a narrative citation owns the quotation in its own sentence, not the one closing the sentence before', function () {
+    [$delanty, $bilic, $benyera] = qdMarkers(QD_BILIC, ['2021, 91', '2018', '2021, 69']);
+
+    // Bilić: their own quotation, never Delanty's — the old nearest-marker-
+    // after rule handed Bilić "modern technological rationality".
+    $hit = (new QuoteDetector)->detect(QD_BILIC, $bilic, qdNode('n1', QD_BILIC), [], [], [$delanty, $bilic, $benyera]);
+    expect($hit['candidates'])->toBe(['technological rationality of algorithmic capitalism']);
+
+    // Delanty and Harris: the quotation their narrative citation introduces.
+    $hit = (new QuoteDetector)->detect(QD_BILIC, $delanty, qdNode('n1', QD_BILIC), [], [], [$delanty, $bilic, $benyera]);
+    expect($hit['candidates'])->toBe(['modern technological rationality']);
+
+    // Benyera: prose ("; and Benyera") stands between Bilić's closing mark and
+    // the marker, so that quotation is not theirs; their own one is.
+    $hit = (new QuoteDetector)->detect(QD_BILIC, $benyera, qdNode('n1', QD_BILIC), [], [], [$delanty, $bilic, $benyera]);
+    expect($hit['candidates'])->toBe(['alienating Africans from their data']);
+});
+
+test('straight double quotes never pair a closer with the next opener', function () {
+    [, $bilic] = qdMarkers(QD_BILIC, ['2021, 91', '2018']);
+    $trace = null;
+    (new QuoteDetector)->detect(QD_BILIC, $bilic, qdNode('n1', QD_BILIC), [], [], [$bilic], null, $trace);
+
+    $texts = array_column($trace['spans'], 'text');
+    foreach ($texts as $t) {
+        expect($t)->not->toContain('Similarly')->not->toContain('Benyera');
+    }
+});
+
+test('a quotation the citation signs off beats one it merely shares a sentence with', function () {
+    // The citation is for the second quotation (which may not be locatable);
+    // Brzezinski's coinage must not stand in for it.
+    $plain = "Zbigniew Brzezinski wrote of the 'technetronic society' in which the \"new technology of "
+        . 'electronic communications [ushered in] a new age" (Dyer-Witheford, 1999, p. 9); Japanese writers followed.';
+    $marker = mb_strpos($plain, '1999');
+
+    $hit = (new QuoteDetector)->detect($plain, $marker, qdNode('n1', $plain), [], [], [$marker]);
+    expect($hit['candidates'])->toBe(['new technology of electronic communications [ushered in] a new age']);
+});
+
+test('a signed-off term too short to be a quotation still disowns the longer quotation earlier in the sentence', function () {
+    $plain = 'The idea of “mass intellectuality” erupts from within the Autonomist Marxist tradition, tracing its '
+        . "lineage to Marx's notion of the “general intellect” (Dyer-Witheford 1999; Virno 1996). Marx argued otherwise.";
+    [$dw, $virno] = qdMarkers($plain, ['1999', '1996']);
+
+    expect((new QuoteDetector)->detect($plain, $dw, qdNode('n1', $plain), [], [], [$dw, $virno]))->toBeNull();
+});
+
+test('a quotation in the previous sentence is not the citation\'s', function () {
+    $plain = 'Alienation from oneself (i.e. living labour as “alien vis-à-vis living labour capacity”). It is along '
+        . 'these lines that Fuchs and Sevignani (2013) detect and list the various variables of alienation.';
+    $marker = mb_strpos($plain, '2013');
+
+    expect((new QuoteDetector)->detect($plain, $marker, qdNode('n1', $plain), [], [], [$marker]))->toBeNull();
+});
+
+test('prose between a quotation and its citation is fine inside one sentence', function () {
+    $plain = 'Information becomes central even within the physical sciences - "Information is Physical", in the words '
+        . 'that inspired the Oxford Physicist, Vlatko Vedral (Vedral 2010, 3).';
+    $marker = mb_strpos($plain, '2010');
+
+    $hit = (new QuoteDetector)->detect($plain, $marker, qdNode('n1', $plain), [], [], [$marker]);
+    expect($hit['text'])->toBe('Information is Physical');
+});
+
+test('an initial is not a sentence end between a narrative citation and its quotation', function () {
+    $plain = 'Following Robert W. Cox (1981), the order is described as "a historical structure of thought and material capability".';
+    $marker = mb_strpos($plain, '1981');
+
+    $hit = (new QuoteDetector)->detect($plain, $marker, qdNode('n1', $plain), [], [], [$marker]);
+    expect($hit['text'])->toBe('a historical structure of thought and material capability');
+});

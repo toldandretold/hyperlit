@@ -54,6 +54,8 @@ export interface Candidate {
   occurrence_index: number;
   citing_node_id: string;
   citing_start_line: number | string | null;
+  /** The citing paragraph no longer exists (reconverted since detection) — re-detect. */
+  citing_missing?: boolean;
   cited_start_line: number | string | null;
   marker_offset: number;
   claim_start: number | null;

@@ -89,7 +89,7 @@ class HyperciteReplayCommand extends Command
         if (is_array($in)) {
             $plain = (string) $in['plainText'];
             $m = (int) $in['marker_offset'];
-            $out->line('  paragraph: …' . mb_substr($plain, max(0, $m - 220), 220) . '<fg=yellow>⟦marker⟧</>' . mb_substr($plain, $m, 160) . '…');
+            $out->line('  paragraph: …' . mb_substr($plain, max(0, $m - 220), min(220, $m)) . '<fg=yellow>⟦marker⟧</>' . mb_substr($plain, $m, 160) . '…');
         }
 
         $out->line('  stored:   ' . ($c['status'] ?? '?') . ' / ' . ($c['match_method'] ?? '-') . ' — "' . Str::limit((string) ($c['quote_text'] ?? ''), 90) . '"');

@@ -389,6 +389,30 @@ test('candidates come back with both sides resolved and filters apply', function
 
 // ── Approve: the load-bearing path ──
 
+test('a deleted copy\'s candidates are hidden (unless they own a hypercite) and a vanished citing node is flagged stale', function () {
+    $this->loginUser(['is_admin' => true]);
+    $journal = hxSeedJournal();
+    $live = hxSeedMatchedCandidate($journal);
+    // A duplicate lane, retracted: same work, library row marked deleted.
+    $ghost = hxSeedMatchedCandidate($journal);
+    hxDb()->table('library')->where('book', $ghost['citing']['book'])->update(['visibility' => 'deleted']);
+    // A deleted copy whose row still OWNS a ↗ stays listed — it needs reverting.
+    $mintedGhost = hxSeedMatchedCandidate($journal, ['status' => 'applied', 'hypercite_id' => 'hypercite_hxghost']);
+    hxDb()->table('library')->where('book', $mintedGhost['citing']['book'])->update(['visibility' => 'deleted']);
+    // Reconverted since detection: the citing node id no longer exists.
+    $stale = hxSeedMatchedCandidate($journal, ['citing_node_id' => 'gone_node']);
+
+    $body = $this->getJson("/api/maintainer/hypercites/{$journal->slug}/candidates")->assertOk()->json();
+    $ids = array_column($body['candidates'], 'id');
+    expect($ids)->toContain($live['candidate_id'], $mintedGhost['candidate_id'], $stale['candidate_id'])
+        ->not->toContain($ghost['candidate_id']);
+    expect($body['status_counts']['matched'])->toBe(2);
+
+    $byId = array_column($body['candidates'], null, 'id');
+    expect($byId[$stale['candidate_id']]['citing_missing'])->toBeTrue();
+    expect($byId[$live['candidate_id']]['citing_missing'])->toBeFalse();
+});
+
 test('approve mints the hypercite, splices one anchor after the marker, and bumps both clocks', function () {
     $admin = $this->loginUser(['is_admin' => true]);
     $journal = hxSeedJournal();
