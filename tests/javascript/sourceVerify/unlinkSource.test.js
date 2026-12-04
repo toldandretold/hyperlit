@@ -9,7 +9,7 @@ import { describe, it, expect, beforeEach, afterEach, vi } from 'vitest';
 import { installFreshIndexedDB, seedStore } from '../indexedDB/idbHarness.js';
 import { openDatabase } from '../../../resources/js/indexedDB/index';
 import { unlinkSource } from '../../../resources/js/sourceVerify/verify';
-import { candidateNotesHtml } from '../../../resources/js/sourceVerify/prompt';
+import { candidateNotesHtml, candidateRecordUrl } from '../../../resources/js/sourceVerify/prompt';
 
 const json = (status, body) => ({ ok: status < 400, status, json: async () => body });
 
@@ -87,5 +87,33 @@ describe('candidateNotesHtml', () => {
 
   it('renders nothing when there is nothing to say', () => {
     expect(candidateNotesHtml({ title: 'X' })).toBe('');
+  });
+});
+
+describe('book reviews and record links', () => {
+  it('flags a book review in words — Choice Reviews Online looked exactly like the book', () => {
+    const html = candidateNotesHtml({ title: 'The wealth of networks', type: 'book-review', journal: 'Choice Reviews Online' });
+    expect(html).toContain('book review');
+    expect(html).toContain('not the work itself');
+  });
+
+  it('links every candidate to a record a person can open', () => {
+    expect(candidateRecordUrl({ doi: '10.12987/9780300127232' })).toBe('https://doi.org/10.12987/9780300127232');
+    expect(candidateRecordUrl({ doi: 'https://doi.org/10.5860/choice.44-0999' })).toBe('https://doi.org/10.5860/choice.44-0999');
+    expect(candidateRecordUrl({ openalex_id: 'W142345412' })).toBe('https://openalex.org/works/W142345412');
+    expect(candidateRecordUrl({ open_library_key: '/works/OL98117W' })).toBe('https://openlibrary.org/works/OL98117W');
+    expect(candidateRecordUrl({ semantic_scholar_id: 'a'.repeat(40) })).toBe(`https://www.semanticscholar.org/paper/${'a'.repeat(40)}`);
+  });
+
+  it('never links an identifier of an unexpected shape', () => {
+    expect(candidateRecordUrl({ doi: 'javascript:alert(1)' })).toBeNull();
+    expect(candidateRecordUrl({ open_library_key: '//evil.example/works/OL1W' })).toBeNull();
+    expect(candidateRecordUrl({ title: 'X' })).toBeNull();
+  });
+
+  it('puts a new-tab view link in the notes', () => {
+    const html = candidateNotesHtml({ title: 'X', openalex_id: 'W1' });
+    expect(html).toContain('href="https://openalex.org/works/W1"');
+    expect(html).toContain('target="_blank"');
   });
 });

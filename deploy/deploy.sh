@@ -95,6 +95,25 @@ confirm() { # confirm "question" → 0 = yes
     case "${reply}" in y|Y|yes|YES) return 0 ;; *) return 1 ;; esac
 }
 
+# For a question whose "no" leaves prod broken: no default. Enter re-asks, and only
+# an explicit y or n answers. The migration prompt used [y/N] — a stray Enter skipped
+# a pending migration while the code that needed it was already live (2026-12-04:
+# every source verify/unlink 500'd on the missing column).
+confirm_explicit() { # confirm_explicit "question" → 0 = yes
+    [ "${ASSUME_YES}" = 1 ] && return 0
+    [ "${DRY_RUN}" = 1 ] && return 0
+    local reply
+    while true; do
+        printf "  ${BOLD}%s [y/n]${OFF} " "$1"
+        read -r reply || return 1   # stdin closed (non-interactive) → no
+        case "${reply}" in
+            y|Y|yes|YES) return 0 ;;
+            n|N|no|NO)   return 1 ;;
+            *) echo "  ${YEL}type y or n — the new code is already live, so skipping leaves it running against the old schema${OFF}" ;;
+        esac
+    done
+}
+
 # Artisan must write bootstrap/cache + storage as the web user, or php-fpm ends
 # up with cache files it can't rewrite. Pick the runner ONCE, up front.
 WEB_USER="${HYPERLIT_WEB_USER:-www-data}"
@@ -314,7 +333,7 @@ step "Database migrations"
 if [ "${DO_MIGRATE}" = 1 ]; then
     echo "  ${DIM}pending:${OFF}"
     "${ARTISAN[@]}" migrate:status 2>/dev/null | grep -i 'pending' | sed 's/^/    /' || echo "    (migrate:status unavailable)"
-    if confirm "Run these migrations against PRODUCTION?"; then
+    if confirm_explicit "Run these migrations against PRODUCTION?"; then
         artisan migrate --force
         DID_MIGRATE=yes
         ok "migrated"

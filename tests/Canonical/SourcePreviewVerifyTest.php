@@ -516,3 +516,26 @@ test('for a book, a same-titled journal article ranks below the book but keeps i
     expect($res['alternates'][0]['openalex_id'])->toBe('W_rev');
     expect($res['alternates'][0]['match_score'])->toEqual(0.9);   // honest score, just ordered lower
 });
+
+test('a book review ranks below the work it reviews even when the row has no type (Choice Reviews)', function () {
+    $lib = spvLibrary(['title' => 'CanonV Wealth Of Networks', 'author' => 'Benkler, Yochai', 'type' => null, 'bibtex' => null]);
+
+    $this->mock(OpenAlexService::class, function ($m) {
+        $m->shouldReceive('extractIsbn')->andReturn(null);
+        $m->shouldReceive('extractDoi')->andReturn(null);
+        $m->shouldReceive('fetchFromOpenAlex')->andReturn([
+            canonvNormalisedWork(['title' => 'CanonV Wealth Of Networks', 'type' => 'book-review', 'journal' => 'CanonV Choice Reviews Online', 'openalex_id' => 'W_choice', 'doi' => null]),
+            canonvNormalisedWork(['title' => 'CanonV Wealth Of Networks', 'type' => 'book', 'journal' => 'CanonV Yale University Press eBooks', 'openalex_id' => 'W_book', 'doi' => null]),
+        ]);
+        $m->shouldReceive('metadataScore')->andReturnUsing(fn ($meta, $cand) => ['score' => ($cand['type'] ?? null) === 'book-review' ? 0.9 : 0.8]);
+    });
+    $this->mock(OpenLibraryService::class, fn ($m) => $m->shouldReceive('search')->andReturn([]));
+    $this->mock(SemanticScholarService::class, fn ($m) => $m->shouldReceive('search')->andReturn([]));
+
+    $res = app(CanonicalSourceMatcher::class)->preview($lib);
+
+    expect($res['candidate']['openalex_id'])->toBe('W_book');
+    expect($res['alternates'][0]['openalex_id'])->toBe('W_choice');
+    expect($res['alternates'][0]['match_score'])->toEqual(0.9);
+});
+

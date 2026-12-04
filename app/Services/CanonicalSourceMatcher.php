@@ -794,10 +794,11 @@ class CanonicalSourceMatcher
         ];
 
         $isBook = self::libraryIsBook($library);
+        $rowType = strtolower(trim((string) ($library->type ?? '')));
         $best = null;
         foreach ($candidates as $normalised) {
             $scoreResult = $this->openAlex->metadataScore($libMeta, $normalised);
-            $score = self::bookTypeAdjusted((float) ($scoreResult['score'] ?? 0), $isBook, $normalised);
+            $score = self::bookTypeAdjusted((float) ($scoreResult['score'] ?? 0), $isBook, $normalised, $rowType);
             if ($best === null || $score > $best['score']) {
                 $best = ['normalised' => $normalised, 'score' => $score];
             }
@@ -1160,7 +1161,16 @@ class CanonicalSourceMatcher
     private const DOI_CROSSCHECK_MAX = 8;
 
     /** Candidate types that are journal pieces — never the record OF a book. */
-    private const JOURNAL_PIECE_TYPES = ['article', 'journal-article', 'review', 'peer-review', 'editorial', 'letter', 'erratum'];
+    private const JOURNAL_PIECE_TYPES = ['article', 'journal-article', 'review', 'book-review', 'peer-review', 'editorial', 'letter', 'erratum'];
+
+    /**
+     * Types that are a review OF another work and carry its title — OpenAlex/Crossref `book-review`
+     * (Choice Reviews Online files one for nearly every academic book: "The wealth of networks…",
+     * 2006, 90% match, ranked above the book itself) and `peer-review`. Demoted whatever the row's
+     * type, because most uploads have NO type and the book-only rule never fires for them. Plain
+     * `review` is NOT here: in OpenAlex that is a review ARTICLE (a survey), a legitimate source.
+     */
+    private const REVIEW_OF_WORK_TYPES = ['book-review', 'peer-review'];
 
     /**
      * Aggregators attach DOIs that belong to OTHER works. Semantic Scholar tags Benkler's *The Wealth
@@ -1270,25 +1280,28 @@ class CanonicalSourceMatcher
         ];
 
         $isBook = self::libraryIsBook($library);
+        $rowType = strtolower(trim((string) ($library->type ?? '')));
         $scored = [];
         foreach ($candidates as $normalised) {
             $score = (float) ($this->openAlex->metadataScore($libMeta, $normalised)['score'] ?? 0);
             // `score` stays the honest metadata match (shown as "N% match", tested against the
             // junk floor); `rank` only decides ORDER, so a review can't outrank the book it reviews.
-            $scored[] = ['normalised' => $normalised, 'score' => $score, 'rank' => self::bookTypeAdjusted($score, $isBook, $normalised)];
+            $scored[] = ['normalised' => $normalised, 'score' => $score, 'rank' => self::bookTypeAdjusted($score, $isBook, $normalised, $rowType)];
         }
         usort($scored, fn($a, $b) => $b['rank'] <=> $a['rank']);
         return $scored;
     }
 
-    /** Apply BOOK_VS_JOURNAL_PIECE_PENALTY when the row is a book and the candidate a journal piece. */
-    private static function bookTypeAdjusted(float $score, bool $libraryIsBook, array $candidate): float
+    /**
+     * Apply BOOK_VS_JOURNAL_PIECE_PENALTY when the candidate is a review of a work (unless the row is
+     * itself one), or when the row is a book and the candidate a journal piece.
+     */
+    private static function bookTypeAdjusted(float $score, bool $libraryIsBook, array $candidate, string $rowType = ''): float
     {
-        if (!$libraryIsBook) return $score;
         $type = strtolower(trim((string) ($candidate['type'] ?? '')));
-        return in_array($type, self::JOURNAL_PIECE_TYPES, true)
-            ? $score * self::BOOK_VS_JOURNAL_PIECE_PENALTY
-            : $score;
+        $reviewOfWork = in_array($type, self::REVIEW_OF_WORK_TYPES, true) && !in_array($rowType, self::REVIEW_OF_WORK_TYPES, true);
+        $pieceVsBook = $libraryIsBook && in_array($type, self::JOURNAL_PIECE_TYPES, true);
+        return ($reviewOfWork || $pieceVsBook) ? $score * self::BOOK_VS_JOURNAL_PIECE_PENALTY : $score;
     }
 
     /** Present a stored canonical as a normalised-work-shaped candidate (carries the identifiers). */

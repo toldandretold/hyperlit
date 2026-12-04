@@ -119,8 +119,8 @@
   "tests/conversion/corpus/production_power_and_world_order_social_forces_i/ocr_response.json": {
     "classification": "chapter_endnotes",
     "confidence": 1.0,
-    "md_len": 1234364,
-    "md_sha256": "440bf6e48b880f9a5ccb2765834c4a10233a7b9d6d7ee7f5c635d507409b0f4a",
+    "md_len": 1234380,
+    "md_sha256": "9cd4ce1290631032bdfc9bdb22e5ea0f8e6511d27f1d6b6ea44055a91d7ca14a",
     "segments": [],
     "signals": {
       "back_citation_count": 66,
@@ -149,8 +149,8 @@
   "tests/conversion/corpus/soviet_marxism_a_critical_analysis_herbert_marcu/ocr_response.json": {
     "classification": "page_bottom",
     "confidence": 0.95,
-    "md_len": 460252,
-    "md_sha256": "b51214a6113537b2f750d99054f2a47a1254f3c67b5ce99c35fc8cdce1b0685b",
+    "md_len": 460246,
+    "md_sha256": "dee42dcbf5376b54267b24cfdf99bd8da4ab95b631b228a0dc474e29aa3da389",
     "segments": [
       86,
       101,
@@ -186,8 +186,8 @@
   "tests/conversion/corpus/towards_a_new_international_economic_order_pour_/ocr_response.json": {
     "classification": "page_bottom",
     "confidence": 0.8,
-    "md_len": 772193,
-    "md_sha256": "4a418aa7d1b703061c1f82ce74b73a27ff2ec2748d2d93b5aea6d6e55bd081a4",
+    "md_len": 772183,
+    "md_sha256": "c5f89a16006b55d9db9071b8c146ece0e3d67f37de47bea47fccfb0bee6dd432",
     "segments": [
       29,
       189
@@ -581,8 +581,8 @@
   "tests/conversion/fixtures-local/pdf/sequential/bedjaoui0000towards-ocr3/ocr_response.json": {
     "classification": "page_bottom",
     "confidence": 0.8,
-    "md_len": 764586,
-    "md_sha256": "df5f5c63456d6fb2e76e89f2165e89c40d1538e71527e7bf6caeae66440f903d",
+    "md_len": 764576,
+    "md_sha256": "96d863fc741a23b978117d6f9e9fdb20679ca881bdc01885ff3dbcd36e53e72e",
     "segments": [],
     "signals": {
       "back_citation_count": 2,

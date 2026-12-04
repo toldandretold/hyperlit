@@ -216,3 +216,99 @@ def test_no_correction_without_a_layer_witness():
                 + '\n'.join(f'[^{n}]: note {n}' for n in range(1, 7)))
     out, n = A.correct_misread_chapter_markers(combined, {0: 'nothing relevant here'}, [0], [0, 5], [0])
     assert n == 0 and out == combined
+
+
+# --- the heading HIERARCHY (follow-up: the ToC was flat) -------------------------------------
+#
+# The OCR set Parts and Chapters at #, the capitals A-heads and mixed-case B-heads both at ##.
+# The Contents normaliser then demoted every chapter (its "Chapter 2 …" matched no "2. …" entry)
+# and the numbered-section nester demoted every Part, so the whole book came out at ##.
+
+def test_contents_key_ignores_the_chapter_word_and_part_punctuation():
+    assert A._toc_key('Chapter 2 Some Basic Economics') == A._toc_key('2. Some Basic Economics')
+    assert A._toc_key('Part One The Networked Information Economy') == \
+        A._toc_key('Part One. The Networked Information Economy')
+
+
+_WORDS = ['ONE', 'TWO', 'THREE', 'FOUR']
+
+
+def _book_outline(chapters=4):
+    out = ['# Contents', '']
+    for c in range(chapters):
+        w = _WORDS[c]
+        out += [f'# {c + 1}. Chapter Title {w.title()}', '', 'prose', '',
+                f'## FIRST CAPITALS SECTION {w}', '', 'prose', '',
+                f'## A Mixed Case Subsection {w.lower()}', '', 'prose', '',
+                f'## Another Mixed Subsection {w.lower()}', '', 'prose', '',
+                f'## SECOND CAPITALS SECTION {w}', '', 'prose', '']
+    return '\n'.join(out)
+
+
+def test_mixed_case_subheadings_go_under_their_capitals_section():
+    out, n = A._tier_headings_by_case(_book_outline())
+    assert n == 8
+    assert '### A Mixed Case Subsection one' in out
+    assert '## FIRST CAPITALS SECTION ONE' in out
+    assert '# 1. Chapter Title One' in out
+
+
+def test_numbered_sections_switch_case_tiering_off():
+    md = _book_outline().replace('## A Mixed Case', '## 1.1 A Mixed Case')
+    md = md.replace('## Another Mixed', '## 1.2 Another Mixed')
+    out, n = A._tier_headings_by_case(md)
+    assert n == 0 and out == md
+
+
+def test_capitals_that_are_not_a_chapter_tier_change_nothing():
+    # caps PART dividers + caps running heads over numbered chapters (fabrizio2023the shape)
+    md = '\n\n'.join(['## PART I DISCIPLINES', '## 2. The historical transformations',
+                      '## The OECD as Think Tank', '## The OECD as Platform',
+                      '## PART II MECHANISMS', '## 3. Corporate consensus',
+                      '## Peer reviews', '## Indicators', '## PART III ISSUES',
+                      '## Public management', '## Benchmarking', '## Trade', '## PART IV MORE'])
+    assert A._tier_headings_by_case(md) == (md, 0)
+
+
+def test_contents_entry_promoted_to_a_heading_returns_to_text():
+    titles = {'1. Introduction: A Moment of Opportunity and Challenge',
+              'Introduction: A Moment of Opportunity and Challenge'}
+    md = '# Contents\n\n# 1. Introduction: A Moment of Opportunity and Challenge 1\n\nprose'
+    out, n = A._demote_toc_entry_headings(md, titles)
+    assert n == 1 and '\n1. Introduction: A Moment of Opportunity and Challenge 1\n' in out
+
+
+def test_a_bare_chapter_label_heading_is_not_a_contents_entry():
+    md = '# Chapter 1\n\n## Classes, Nations, and the State\n\nprose'
+    assert A._demote_toc_entry_headings(md, {'Chapter'}) == (md, 0)
+
+
+def test_contents_guides_a_chapter_title_wrapped_over_two_headings():
+    numbered = {A._toc_key('10. Social Ties: Networking Together'): ('10. Social Ties: Networking Together', 1)}
+    out = A._rejoin_toc_wrapped_headings('# Chapter 10 Social Ties: Networking\n\n## Together\n\nprose', numbered)
+    assert out.startswith('# Chapter 10 Social Ties: Networking Together\n')
+
+
+def test_a_bare_label_over_its_title_is_not_rejoined():
+    numbered = {A._toc_key('1 Introduction to data'): ('1 Introduction to data', 1)}
+    src = '# Chapter 1\n\n## Introduction to data\n\n1.1 Case study'
+    assert A._rejoin_toc_wrapped_headings(src, numbered) == src
+
+
+def test_notes_section_chapter_subheadings_are_siblings():
+    md = ('# Notes\n\n## CHAPTER 1. Intro\n\n[^1]: a\n\n## PART I. One\n\n[^2]: b\n\n'
+          '# CHAPTER 10. Social Ties\n\n[^3]: c\n\n## CHAPTER 11. Battle\n\n[^4]: d\n\n# Index')
+    out, n = A._level_notes_section_subheadings(md)
+    assert n == 1 and '## CHAPTER 10. Social Ties' in out and out.endswith('# Index')
+
+
+def test_a_tables_lettered_notes_are_not_a_section():
+    out, n = A._demote_table_notes_headings('| a | b |\n\n# Notes\n\na. Large ambiguity results')
+    assert n == 1 and '\nNotes\n\na. Large' in out
+
+
+def test_part_divider_is_never_nested_under_numbered_chapters():
+    import ingestion.pdf.heading_geometry as G
+    assert G._DIVIDER_HEADING_RE.match('Part One The Networked Information Economy')
+    assert G._DIVIDER_HEADING_RE.match('PART III')
+    assert not G._DIVIDER_HEADING_RE.match('Participation and its limits')

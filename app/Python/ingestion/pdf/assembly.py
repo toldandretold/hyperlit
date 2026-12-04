@@ -3480,8 +3480,232 @@ def _toc_key(t):
     casefolded, leading chapter number stripped ('6. Writing…' and 'WRITING…' both key
     'writing copyright licenses')."""
     t = _norm_title(t)
+    # "Chapter 2 Some Basic Economics…" is the Contents' "2. Some Basic Economics…" with the
+    # word spelled out; without this every chapter opening of the-wealth-of-networks matched no
+    # entry and was DEMOTED to h2 alongside its own subsections, flattening the whole ToC.
+    t = re.sub(r'(?i)^chapter\s+(?:\d+|[ivxlc]+|[a-z]+)\s*[.:]?\s+', '', t)
     t = re.sub(r'^\d+[.)]?\s+', '', t)
+    # "Part One. The Networked…" (Contents) vs "Part One The Networked…" (body divider).
+    t = re.sub(r'(?i)^(part\s+\S+?)[.:]\s+', r'\1 ', t)
     return t.casefold()
+
+
+def _rejoin_toc_wrapped_headings(md, toc_numbered):
+    """'# Chapter 10 Social Ties: Networking' + '## Together' is ONE chapter title wrapped over
+    two lines (the Contents prints '10. Social Ties: Networking Together'). Merge two stacked
+    headings only when the first matches no Contents entry and the pair together does."""
+    lines = md.split('\n')
+    for a in range(len(lines)):
+        ha = re.match(r'^(#{1,6})\s+(.+?)\s*$', lines[a] or '')
+        if not ha or _toc_key(ha.group(2)) in toc_numbered:
+            continue
+        # A bare label over its title ('# Chapter 1' / '## Introduction to data') is two headings
+        # by design; merging it pulled open-intro-statistics' chapter mini-contents into a note.
+        if re.fullmatch(r'(?i)[*_\s]*(?:chapter|part|book|section|volume)\s+\S+[*_\s]*', ha.group(2)):
+            continue
+        b = a + 1
+        while b < len(lines) and not (lines[b] or '').strip():
+            b += 1
+        if b >= len(lines):
+            continue
+        hb = re.match(r'^#{1,6}\s+(.+?)\s*$', lines[b] or '')
+        if hb and _toc_key(ha.group(2) + ' ' + hb.group(1)) in toc_numbered:
+            lines[a] = f'{ha.group(1)} {ha.group(2)} {hb.group(1)}'
+            for k in range(a + 1, b + 1):
+                lines[k] = None
+    return '\n'.join(l for l in lines if l is not None)
+
+
+def _demote_toc_entry_headings(combined, toc_titles):
+    """A Contents ENTRY never becomes a heading: '# 1. Introduction: A Moment of Opportunity
+    and Challenge 1' (the-wealth-of-networks, promoted by the geometry pass because the Contents
+    page is set in the heading face). The trailing page number is the tell — a body heading
+    does not print its own folio — and the title must be a Contents title."""
+    if not toc_titles:
+        return combined, 0
+    n = 0
+
+    def _fix(m):
+        nonlocal n
+        text = m.group(2)
+        e = _TOC_ENTRY_RE.match(text)
+        # A bare LABEL ("Chapter 1", "Part 2") has the entry shape too, but it is the body's
+        # own chapter label (class_and_nation: '# Chapter 1' over its title).
+        if e and re.fullmatch(r'(?i)\W*(?:chapter|part|book|section|volume|appendix)\W*', e.group(1)):
+            return m.group(0)
+        if e and re.search(r'\d\s*$', text):
+            t = _norm_title(e.group(1))
+            if t in toc_titles or re.sub(r'^\d+[.)]\s*', '', t) in toc_titles:
+                n += 1
+                return text
+        return m.group(0)
+    combined = re.sub(r'(?m)^(#{1,6})[ \t]+(.+?)[ \t]*$', _fix, combined)
+    # …and a heading inside the Contents block that is followed straight by a Contents entry is
+    # a Contents line itself ('## Part One. The Networked Information Economy' over
+    # '2. Some Basic Economics… 35'). A real section heading is followed by prose.
+    lines = combined.split('\n')
+    start = next((k for k, l in enumerate(lines) if re.match(r'(?i)^#{1,6}\s+(table of )?contents\s*$', l)), None)
+    if start is not None:
+        for k in range(start + 1, min(start + 150, len(lines))):
+            m = re.match(r'^#{1,6}[ \t]+(.+?)[ \t]*$', lines[k])
+            if not m:
+                continue
+            t = _norm_title(m.group(1))
+            if t not in toc_titles:
+                continue
+            nxt = next((l.strip() for l in lines[k + 1:] if l.strip()), '')
+            if _TOC_ENTRY_RE.match(re.sub(r'^#{1,6}\s+', '', nxt)) and not nxt.startswith('#'):
+                lines[k] = m.group(1)
+                n += 1
+        combined = '\n'.join(lines)
+    return combined, n
+
+
+def _demote_table_notes_headings(combined):
+    """A table's source notes ('Notes' over 'a. Large ambiguity results…') are not a section:
+    as '# Notes' they opened a top-level division in the middle of chapter 9. A Notes heading
+    whose first line is a LETTERED note stays as a plain label."""
+    n = 0
+
+    def _fix(m):
+        nonlocal n
+        n += 1
+        return m.group(2) + m.group(3)
+    combined = re.sub(r'(?m)^(#{1,6})[ \t]+((?:Table )?Notes?)[ \t]*$(\n\s*\n[a-z]\.\s)', _fix, combined)
+    return combined, n
+
+
+def _level_notes_section_subheadings(combined):
+    """Inside the back-of-book notes, the per-chapter / per-part subheadings are siblings:
+    the OCR set 'CHAPTER 10.' at # among a run of ## ('## CHAPTER 1.', '## PART I.' …), which
+    made one chapter's notes a top-level division of its own."""
+    lines = combined.split('\n')
+    start = None
+    for k in range(len(lines) - 1, -1, -1):
+        if re.match(r'(?i)^#\s+(?:end)?notes\s*$', lines[k]):
+            start = k
+            break
+    if start is None:
+        return combined, 0
+    levels = {}
+    for k in range(start + 1, len(lines)):
+        m = re.match(r'^(#{1,6})\s+((?:CHAPTER|PART)\b.*)$', lines[k], re.I)
+        if m:
+            levels.setdefault(len(m.group(1)), []).append(k)
+        elif re.match(r'^#\s', lines[k]):
+            break                                    # the next top-level division (Index)
+    if len(levels) < 2:
+        return combined, 0
+    common = max(levels, key=lambda l: len(levels[l]))
+    n = 0
+    for lvl, ks in levels.items():
+        if lvl == common:
+            continue
+        for k in ks:
+            lines[k] = re.sub(r'^#{1,6}', '#' * common, lines[k])
+            n += 1
+    return '\n'.join(lines), n
+
+
+_STRUCTURAL_TIER_EXEMPT_RE = re.compile(
+    r'(?i)^(?:(?:foot|end)?notes|references|bibliography|works cited|index|contents|'
+    r'acknowledg\w*|appendix\b.*|preface|foreword|introduction|conclusions?)\b')
+
+
+def _tier_headings_by_case(combined, min_each=5, max_orphan_share=0.2):
+    """Restore the A-head / B-head split the OCR flattened, from letter CASE.
+
+    Books that set A-heads in capitals and B-heads in upper-and-lower case come back from the OCR
+    with both at one level (the-wealth-of-networks: 51 'THE EMERGENCE OF…' and 67 'Enhanced
+    Autonomy' all at ##, so the ToC was one undifferentiated list per chapter). The PDF's type
+    styles cannot tell them apart there (both StoneSans semibold), but the case can — IF the
+    document really uses it as a tier: both kinds are common at the same level, and the mixed-
+    case ones sit UNDER a capitals one within their chapter (at most a fifth occur before the
+    chapter's first capitals heading). Then mixed-case headings at that level go one deeper.
+    Front/back matter names (Notes, Index, Acknowledgments, Introduction …) never move, and
+    nothing happens past the back-of-book notes. Returns (combined, demoted)."""
+    lines = combined.split('\n')
+    heads = []      # (line idx, level, text)
+    for idx, line in enumerate(lines):
+        m = re.match(r'^(#{1,6})[ \t]+(.+?)[ \t]*$', line)
+        if m:
+            heads.append((idx, len(m.group(1)), m.group(2)))
+    # stop at the back-of-book notes / bibliography / index
+    # The back matter starts at the LAST back-of-book divider run: a table's own "Notes" heading
+    # mid-chapter (the-wealth-of-networks ch. 9) is not where the body ends.
+    cut = len(heads)
+    for k in range(len(heads) - 1, -1, -1):
+        _i, lvl, t = heads[k]
+        if lvl == 1 and re.match(r'(?i)^(?:(?:foot|end)?notes|bibliography|references|index)\b', t):
+            cut = k
+        elif lvl == 1 and k < cut:
+            break
+    body = heads[:cut]
+
+    # A NUMBERED or LABELLED heading carries its own level ('2. The historical…', '1.1 …',
+    # 'Example 1.14.', 'CHAPTER 1. INTRODUCTION…', 'PART I') — it never moves and never counts
+    # as the capitals tier. Without this, a caps PART divider (fabrizio2023the) and caps running
+    # heads (open-intro-statistics) passed for A-heads and dragged numbered chapters under them.
+    def labelled(t):
+        # 'GUIDED PRACTICE 1.2', 'EXAMPLE 1.5' — a short label number; a four-digit YEAR ends
+        # real titles ('Executive Board Discussions in November–December 1974', IMF history)
+        if re.search(r'(?<![\d–-])\d{1,3}(?:\.\d+)*\.?\s*$', t):
+            return True
+        return bool(re.match(r'(?i)^[*_\s]*(?:\(?\d+(?:\.\d+)*[.):]?\s|[ivxlc]+\.\s|'
+                             r'(?:chapter|part|book|section|volume|appendix|example|exercise|'
+                             r'figure|table|box|case)\b)', t))
+
+    def caps(t):
+        letters = [c for c in re.sub(r'\[\^\d+\]', '', t) if c.isalpha()]
+        return len(letters) >= 4 and all(c.isupper() for c in letters) and not labelled(t)
+
+    # A book that NUMBERS its sections ('1.2 Data basics', '2.1.5 …') has its hierarchy in the
+    # numbers; its capitals headings are boxed definitions or callouts (open-intro-statistics:
+    # 'ADDITION RULE OF DISJOINT OUTCOMES'), not a tier.
+    if sum(1 for _i, _l, t in body if re.match(r'^[*_\s]*\d+\.\d+', t)) >= 5:
+        return combined, 0
+
+    demoted_total = 0
+    for level in (2, 3):
+        caps_n = sum(1 for _i, l, t in body if l == level and caps(t))
+        mixed = [(i, t) for i, l, t in body
+                 if l == level and not caps(t) and not labelled(t)
+                 and not _STRUCTURAL_TIER_EXEMPT_RE.match(t)]
+        if caps_n < min_each or len(mixed) < min_each:
+            continue
+        # The capitals must be a tier OF the chapters: at least three chapters above this level,
+        # and capitals sections in most of them.
+        segs, cur = [], None
+        for _i, l, t in body:
+            if l < level:
+                cur = [False]
+                segs.append(cur)
+            elif cur is not None and l == level and caps(t):
+                cur[0] = True
+        if len(segs) < 3 or sum(1 for s_ in segs if s_[0]) < 0.6 * len(segs):
+            continue
+        # chapters = segments between headings ABOVE this level
+        orphans = 0
+        seen_caps = False
+        mixed_set = {i for i, _t in mixed}
+        for i, l, t in body:
+            if l < level:
+                seen_caps = False
+            elif l == level and caps(t):
+                seen_caps = True
+            elif i in mixed_set and not seen_caps:
+                orphans += 1
+        if orphans > max_orphan_share * len(mixed):
+            continue
+        # Only from the document's first capitals heading on: front matter before it (a
+        # cataloguing-data heading, an epigraph title) belongs to no section.
+        first_caps = next(i for i, l, t in body if l == level and caps(t))
+        moved = [(i, t) for i, t in mixed if i > first_caps]
+        for i, t in moved:
+            lines[i] = '#' * (level + 1) + ' ' + t
+        demoted_total += len(moved)
+        break
+    return '\n'.join(lines), demoted_total
 
 
 def _collect_toc_titles(pages):
@@ -3534,7 +3758,13 @@ def _collect_toc_titles(pages):
                     # (law-review abstracts) must not leak its prose paragraphs into the
                     # title set (ad752a46 promoted an abstract paragraph to h1).
                     t = _norm_title(l)
-                    if not (len(t) <= 60 and (re.match(r'(?i)^part\b', t) or t.isupper())):
+                    # A PART line is allowed a full title's length: "Part Three. Policies of
+                    # Freedom at a Moment of Transformation" is 61 characters, and at the old
+                    # 60 cap it dropped out of the Contents and its body divider was demoted.
+                    if re.search(r'(?i)\((?:continued|cont\.?)\)\s*$', t):
+                        continue        # a Contents page repeating its part header, not a title
+                    if not ((len(t) <= 120 and re.match(r'(?i)^part\s+\S+', t))
+                            or (len(t) <= 60 and t.isupper())):
                         continue
                 if t:
                     ordered.append(t)
@@ -3924,6 +4154,21 @@ def assemble_markdown(response_dict, classification="unknown", footnote_meta=Non
     # appeared hundreds of pages earlier (f07b7fff).
     _recent_headings = []
 
+    def _blocked_running_head(name):
+        # A header-field name recognised ONCE as the short form of a recent heading is that
+        # chapter's running head for good: remember it, or it is injected a few pages later
+        # once the full heading has scrolled out of the window (Cox: '## SOCIAL RELATIONS OF
+        # PRODUCTION' surfaced mid-chapter 3).
+        if name in _blocked_heads:
+            return True
+        if _running_head_of_seen_heading(
+                name, {h for h in _recent_headings if h.lower() not in _toc_heading_keys}):
+            _blocked_heads.add(name)
+            return True
+        return False
+
+    _blocked_heads = set()
+
     def _body_seen():
         return {x for x in ctx.seen_sections if x.lower() not in _toc_heading_keys}
     margin_mark_pages = folio_head_pages = caps_headings_joined = 0
@@ -4148,8 +4393,7 @@ def assemble_markdown(response_dict, classification="unknown", footnote_meta=Non
                                        and _lead_text != _sec_norm)
         if (section_name
                 and _sec_norm not in ctx.seen_sections
-                and not _running_head_of_seen_heading(
-                    _sec_norm, {h for h in _recent_headings if h.lower() not in _toc_heading_keys})
+                and not _blocked_running_head(_sec_norm)
                 and (not _body_opens_heading or _structural_over_subsection)
                 and md_stripped
                 and (md_stripped[0].isupper() or _structural_over_subsection)
@@ -4173,6 +4417,7 @@ def assemble_markdown(response_dict, classification="unknown", footnote_meta=Non
         #    demotes to h2 — prefix-matching keeps 'CONCLUSION' under the printed
         #    'Conclusion: The Cultural Consequences…' at h1.
         if toc_numbered and not ctx.in_notes_section and toc_pages and i > max(toc_pages):
+            md = _rejoin_toc_wrapped_headings(md, toc_numbered)
             _lines = md.split('\n')
             _changed = False
             for _li, _line in enumerate(_lines):
@@ -4190,6 +4435,7 @@ def assemble_markdown(response_dict, classification="unknown", footnote_meta=Non
                         ctx.toc_chapters_used.add(_key)
                         _part = toc_part_before.get(_key)
                         if (_part and _norm_heading(_part) not in ctx.seen_sections
+                                and _toc_key(_part) not in {_toc_key(x) for x in ctx.seen_sections}
                                 and _norm_title(_part) not in ctx.promoted_toc_titles):
                             _lines[_li] = f'# {_part}\n\n{_hashes} {_full}'
                         else:
@@ -4381,6 +4627,15 @@ def assemble_markdown(response_dict, classification="unknown", footnote_meta=Non
                       + (' …' if len(_demoted) > 5 else ''))
     except Exception as e:
         print(f"  Geometry heading pass skipped ({e.__class__.__name__})")
+    combined, _n_toc_dem = _demote_toc_entry_headings(combined, toc_titles)
+    if _n_toc_dem:
+        print(f"  Returned {_n_toc_dem} Contents entr(y/ies) promoted to a heading back to text")
+    combined, _n_tablenotes = _demote_table_notes_headings(combined)
+    combined, _n_notes_lvl = _level_notes_section_subheadings(combined)
+    combined, _n_tier = _tier_headings_by_case(combined)
+    if _n_tier:
+        print(f"  Case tiers: {_n_tier} mixed-case heading(s) moved one level under their "
+              f"ALL-CAPS section heading (the OCR had flattened the two tiers)")
     # A boxed side-section dropped mid-sentence by the print layout → rejoin the sentence and
     # move the box after it.
     combined = _relocate_sentence_interrupting_boxes(combined)

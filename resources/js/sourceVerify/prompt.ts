@@ -74,19 +74,56 @@ const TYPE_LABELS: Record<string, string> = {
 };
 
 /**
+ * Types that are a review OF a work, sharing its title — flagged in words, because "Choice Reviews
+ * Online, 90% match" looked exactly like the book it reviews. Mirrors the server's REVIEW_OF_WORK_TYPES.
+ */
+const REVIEW_OF_WORK_LABELS: Record<string, string> = {
+  'book-review': 'book review — a review of this work, not the work itself',
+  'peer-review': 'peer review report — not the work itself',
+};
+
+/**
+ * Where a person can SEE the record a candidate stands for, before saying "This one": the DOI
+ * resolver (the publisher's own page), else the OpenAlex / Open Library / Semantic Scholar record.
+ * Identifiers are shape-checked so nothing but a known record page is ever linked.
+ */
+export function candidateRecordUrl(c: SourceCandidate): string | null {
+  const doi = typeof c.doi === 'string' ? c.doi.trim().replace(/^https?:\/\/(dx\.)?doi\.org\//i, '') : '';
+  if (/^10\.\d{4,9}\/\S+$/.test(doi)) return `https://doi.org/${doi.split('/').map(encodeURIComponent).join('/')}`;
+  const oa = typeof c.openalex_id === 'string' ? c.openalex_id.trim().replace(/^https?:\/\/openalex\.org\//i, '') : '';
+  if (/^W\d+$/.test(oa)) return `https://openalex.org/works/${oa}`;
+  const ol = typeof c.open_library_key === 'string' ? c.open_library_key.trim() : '';
+  if (/^\/(works|books)\/OL\d+[WM]$/.test(ol)) return `https://openlibrary.org${ol}`;
+  const s2 = typeof c.semantic_scholar_id === 'string' ? c.semantic_scholar_id.trim() : '';
+  if (/^[0-9a-f]{40}$/i.test(s2)) return `https://www.semanticscholar.org/paper/${s2}`;
+  return null;
+}
+
+const LINK_STYLE = 'color: var(--hyperlit-aqua); text-decoration: underline; white-space: nowrap;';
+
+/**
  * The small print under a candidate: its work type, and — when the server found the candidate's DOI
  * belongs to a different work (Semantic Scholar pinning a review's DOI on the book it reviews) —
  * whose DOI it really is. Both exist so a wrong match is visible BEFORE "This one" is clicked.
  */
 export function candidateNotesHtml(c: SourceCandidate): string {
   const notes: string[] = [];
-  const type = typeof c.type === 'string' ? TYPE_LABELS[c.type.toLowerCase()] : undefined;
-  if (type) notes.push(escapeHtml(type));
+  const typeKey = typeof c.type === 'string' ? c.type.toLowerCase() : '';
+  const review = REVIEW_OF_WORK_LABELS[typeKey];
+  const type = TYPE_LABELS[typeKey];
+  if (review) notes.push(`<strong>${escapeHtml(review)}</strong>`);
+  else if (type) notes.push(escapeHtml(type));
   const conflict = c.doi_conflict;
   if (conflict && conflict.doi) {
     const whose = [conflict.title, conflict.author, conflict.journal].filter(Boolean).map((v) => String(v)).join(', ');
     notes.push(
       `DOI ${escapeHtml(conflict.doi)} not used — it belongs to ${whose ? `“${escapeHtml(whose)}”` : 'a different work'}`,
+    );
+  }
+  const url = candidateRecordUrl(c);
+  if (url) {
+    notes.push(
+      `<a class="source-match-view" href="${escapeHtml(url)}" target="_blank" rel="noopener noreferrer" style="${LINK_STYLE}">view record ↗</a>`,
     );
   }
   return notes.length ? `<span class="source-match-notes" style="${NOTE_STYLE}">${notes.join(' · ')}</span>` : '';

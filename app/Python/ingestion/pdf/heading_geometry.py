@@ -375,6 +375,9 @@ _BACK_MATTER_HEADING_RE = re.compile(
 MIN_NESTED_CLASS = 3
 
 
+_DIVIDER_HEADING_RE = re.compile(r'(?i)^[*_]*(?:part|book|volume)\s+(?:\d+|[ivxlc]+|[a-z]+)\b')
+
+
 def nest_unnumbered_style_under_numbered(md, heading_info):
     """Put a document's UNNUMBERED sub-headings one level below its NUMBERED sections.
 
@@ -427,6 +430,11 @@ def nest_unnumbered_style_under_numbered(md, heading_info):
     inside, after = [], []
     for i, (lvl, t) in sorted(heads.items()):
         if i == title_idx or i < first or _TOP_NUMBER_RE.match(t):
+            continue
+        # A PART / BOOK / VOLUME divider sits ABOVE the numbered chapters, never inside one —
+        # nesting it demoted the-wealth-of-networks' "Part One The Networked Information
+        # Economy" below chapter 1, beside chapter 1's own sub-headings.
+        if _DIVIDER_HEADING_RE.match(t):
             continue
         if _BACK_MATTER_HEADING_RE.match(t):
             if i > last:
