@@ -92,3 +92,15 @@ def test_guard_records_orphan_marker_suppression(soup):
     rec = ASSESSMENT.records[-1]
     assert rec['decision'].startswith('suppress')
     assert rec['evidence']['orphan_markers'] == [4]
+
+
+def test_explicit_pandoc_footnotes_ignore_bracket_numbered_paragraphs(soup):
+    # Word footnotes via pandoc + body paragraphs quoting numbered judgment paragraphs ("[80] …").
+    # The quotations used to read as definitions → 'sectioned' → marker 80 got the quotation.
+    body = ('<p>Claim<a href="#fn1" class="footnote-ref" id="fnref1"><sup>1</sup></a>.</p>'
+            + ''.join(f'<p>[{n}] ... It may be that in modern times, quoted paragraph {n}.</p>' for n in range(1, 14))
+            + '<hr/><section id="footnotes" class="footnotes"><ol>'
+              '<li id="fn1"><p>ADA, s 19.<a href="#fnref1" class="footnote-back">↩︎</a></p></li></ol></section>')
+    strategy, info = analyze_document_structure(soup(_doc(body)))
+    assert strategy == 'no_footnotes'
+    assert info.get('explicit_footnote_items') == 1

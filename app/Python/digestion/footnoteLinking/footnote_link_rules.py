@@ -696,6 +696,7 @@ class AnchorLinkConverter(LinkRule):
             text_content = a_tag.get_text(strip=True)
             footnote_data = ctx.find_footnote_data(identifier, a_tag)
             if footnote_data and text_content == identifier:
+                ctx.__dict__.setdefault('anchor_linked_ids', set()).add(identifier)
                 new_sup = ctx.soup.new_tag('sup', id=footnote_data['unique_fn_id'])
                 new_sup['fn-count-id'] = identifier
                 new_sup['class'] = 'footnote-ref'
@@ -714,6 +715,13 @@ class SupTagLinkConverter(LinkRule):
             if 'footnote-ref' in sup_tag.get('class', []) or sup_tag.find('a', class_='footnote-ref'):
                 continue
             identifier = sup_tag.get_text(strip=True)
+            # A bare <sup>N</sup> whose note an EXPLICIT marker already cites is typed text, not
+            # a second marker: Federal Discrimination Law's tables carry "interest²⁸¹⁶" and "No
+            # damages awarded²²⁹", superscripts left over from an earlier draft, while Word's own
+            # footnotes 2816 and 229 are cited elsewhere. Linking them wired two stray numbers to
+            # unrelated notes.
+            if identifier in ctx.__dict__.get('anchor_linked_ids', ()):
+                continue
             footnote_data = ctx.find_footnote_data(identifier, sup_tag)
             if footnote_data:
                 sup_tag['id'] = footnote_data['unique_fn_id']
@@ -733,10 +741,19 @@ class BracketTextNodeLinker(LinkRule):
         del _fn_full_text
         if not _has_bracket_fn:
             print("  ⏭️ No [^identifier] patterns found — skipping text node scan for footnotes")
+        # A bare "[N]" is a marker only in a document that HAS no explicit markers (pasted text,
+        # where the bracket is the only form there is). Once the anchor / sup rules have linked
+        # real markers, a bracketed number in the prose is something else — and in law it is
+        # everywhere: "[1979] 2 NZLR 531", "[2000] FCA 1775". Federal Discrimination Law (Word
+        # footnotes, 3,381 real markers) came out with 8,711: every bracketed year and paragraph
+        # number below 3,382 was wired to the note of that number, one note to 290 places. Only
+        # the unambiguous "[^N]" form survives explicit markers.
+        explicit = ctx.soup.find('sup', class_='footnote-ref') is not None
+        bracket_re = re.compile(r'\[\^(\w+)\]' if explicit else r'\[\^?(\w+)\]')
         for text_node in (ctx.soup.find_all(string=True) if _has_bracket_fn else []):
             if not text_node.parent.name in ['style', 'script', 'a']:
                 text = str(text_node)
-                matches = list(re.finditer(r'\[\^?(\w+)\]', text))
+                matches = list(bracket_re.finditer(text))
                 if matches:
                     new_content = []
                     last_index = 0

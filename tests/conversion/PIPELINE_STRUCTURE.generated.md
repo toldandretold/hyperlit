@@ -2,7 +2,7 @@
 
 > Built by `gen_pipeline_tree.py` from the actual `app/Python/{ingestion,digestion,shared}/`
 > tree + the decision registries in each module. Do NOT hand-edit — re-run the generator. A
-> no-drift test pins it. (53 per-unit `plain` notes feed the LLM report + the viewer.)
+> no-drift test pins it. (56 per-unit `plain` notes feed the LLM report + the viewer.)
 
 ## ingestion/ — read each input format → the common HTML (one folder per format)
 ```
@@ -63,6 +63,7 @@ footnoteLinking/
   footnote_link_pass.py — Digestion — footnote-LINKING DocPass (link markers to definitions via MARKER_LINK_RULES)
   footnote_link_rules.py — EPUB footnote LINKING as an ordered registry of LinkRule units (was the monolithic `Foot…  · registries: FOOTNOTE_LINK_RULES, MARKER_LINK_RULES
 load/
+  heading_outline.py — Repair the heading OUTLINE every HTML-borne book shares (docx, epub, html, md — and pdf,…
   load.py — Digestion — LOAD / input prep (the first DocPasses)
 markdownSource/
   markdown_source_passes.py — Digestion — passes that run ONLY for a user's own Markdown file (`--markdown-source`)

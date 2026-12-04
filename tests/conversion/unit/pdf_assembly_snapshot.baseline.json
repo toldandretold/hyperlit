@@ -329,8 +329,8 @@
   "tests/conversion/fixtures-local/pdf/bibliography/stem_bibliography_example/ocr_response.json": {
     "classification": "wackSTEMbibliographyNotes",
     "confidence": 0.7,
-    "md_len": 149831,
-    "md_sha256": "6c39ef9e133ad6195d14e0191c60ce96b1cc52a32d4c45adc8290b8fe934e56f",
+    "md_len": 149826,
+    "md_sha256": "eeb258b0bade5fefdf8d4a99504fd63b0c31e7661df51c0f6a5ca34abaae1602",
     "segments": [],
     "signals": {
       "back_citation_count": 19,

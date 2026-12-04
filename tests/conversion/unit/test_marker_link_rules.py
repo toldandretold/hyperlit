@@ -130,3 +130,43 @@ def test_link_marker_footnotes_noop_with_empty_map(soup):
 
 def test_marker_registry_order():
     assert [r.name for r in MARKER_LINK_RULES] == ['anchor_link', 'sup_link', 'bracket_link']
+
+
+# ---------------------------------------------------------------------------
+# Explicit markers present → bracketed / superscript numbers in the prose are NOT markers
+# (Federal Discrimination Law: law-report citations "[1979] 2 NZLR" and stale table superscripts
+# were wired to the notes of those numbers — 8,711 markers for 3,381 notes)
+# ---------------------------------------------------------------------------
+def test_bracketed_year_is_not_a_marker_once_explicit_markers_exist(soup):
+    fmap = {'1': {'unique_fn_id': 'FnONE'}, '1979': {'unique_fn_id': 'FnYEAR'}}
+    s, ctx = _whole_doc_ctx(soup, '<body><p>Claim<a href="#fn1">1</a>. King-Ansell v Police [1979] 2 NZLR 531.</p></body>', fmap)
+    for rule in MARKER_LINK_RULES:
+        rule.apply(ctx)
+    assert [x['id'] for x in s.find_all('sup', class_='footnote-ref')] == ['FnONE']
+    assert '[1979]' in s.get_text()
+
+
+def test_caret_bracket_marker_still_links_beside_explicit_markers(soup):
+    fmap = {'1': {'unique_fn_id': 'FnONE'}, '2': {'unique_fn_id': 'FnTWO'}}
+    s, ctx = _whole_doc_ctx(soup, '<body><p>A<a href="#fn1">1</a>. B[^2].</p></body>', fmap)
+    for rule in MARKER_LINK_RULES:
+        rule.apply(ctx)
+    assert [x['id'] for x in s.find_all('sup', class_='footnote-ref')] == ['FnONE', 'FnTWO']
+
+
+def test_bare_bracket_still_links_when_it_is_the_only_marker_form(soup):
+    # Pasted text: "[1]" is the marker — nothing explicit exists to say otherwise.
+    s, ctx = _whole_doc_ctx(soup, '<body><p>Claim [1].</p></body>', {'1': {'unique_fn_id': 'FnONE'}})
+    for rule in MARKER_LINK_RULES:
+        rule.apply(ctx)
+    assert s.find('sup', class_='footnote-ref')['id'] == 'FnONE'
+
+
+def test_bare_sup_duplicating_an_explicitly_cited_note_is_left_alone(soup):
+    fmap = {'229': {'unique_fn_id': 'FnREAL'}}
+    s, ctx = _whole_doc_ctx(soup, '<body><p>Claim<a href="#fn229">229</a>.</p>'
+                                  '<table><tr><td>No damages awarded<sup>229</sup></td></tr></table></body>', fmap)
+    for rule in MARKER_LINK_RULES:
+        rule.apply(ctx)
+    refs = s.find_all('sup', class_='footnote-ref')
+    assert [x['id'] for x in refs] == ['FnREAL']

@@ -154,6 +154,9 @@ def discover_fixtures(filter_name=None):
 # the string 'skipped' when a tool is unavailable)
 # ---------------------------------------------------------------------------
 
+_TMP_MEDIA_PREFIX_RE = re.compile(r'[^"\'\s]*/conv_test_[^/"\']*/')   # a local fixture's dir holds ' [local]'
+
+
 def variant_cache_key(fixture):
     """Directory key under engine-cache/ for this fixture — the full fixture name
     with path separators flattened (leaf names alone collide: many pathways have
@@ -416,6 +419,9 @@ def normalize_outputs(tmp_dir):
         # (images, latex blocks). Random Fn ids are remapped first so the hash
         # is deterministic across runs.
         text = node.get('plainText') or node.get('content') or ''
+        # pandoc writes extracted media under the run's random temp dir, so an image-only node's
+        # HTML differed on every run (gene_tech_review_2018's cover image) — drop that prefix.
+        text = _TMP_MEDIA_PREFIX_RE.sub('', text)
         text_hashes.append(hashlib.sha1(remap(text).encode('utf-8')).hexdigest()[:10])
 
     summary = {
@@ -515,12 +521,24 @@ def compare_heading_outline(fixture, tmp_dir):
     `expected.heading_lint` ({check: n}; absent = 0). A count above its baseline fails; one
     below it passes with a note to lower the baseline. --update-heading-baseline records the
     current counts (debt made visible, never silent); --heading-report prints the corpus view."""
-    md_path = os.path.join(tmp_dir, 'main-text.md')
-    if not os.path.isfile(md_path):
-        return None
     if PY_DIR not in sys.path:
         sys.path.insert(0, PY_DIR)
-    from ingestion.heading_outline_lint import lint_outline, counts
+    from ingestion.heading_outline_lint import lint_outline, counts, outline_from_nodes, epub_nav_entries
+    md_path = os.path.join(tmp_dir, 'main-text.md')
+    nodes_path = os.path.join(tmp_dir, 'nodes.jsonl')
+    if os.path.isfile(md_path):
+        md = open(md_path, encoding='utf-8').read()
+    elif os.path.isfile(nodes_path):
+        # epub / docx / html never write a main-text.md — judge the outline the reader actually gets
+        md = outline_from_nodes(nodes_path)
+    else:
+        return None
+    nav = None
+    if fixture.get('pipeline') == 'epub':
+        src = os.path.join(fixture['dir'], 'epub_original')
+        if not os.path.isdir(src):
+            src = os.path.join(fixture['dir'], 'input.epub')
+        nav = epub_nav_entries(src)
     pages = None
     ocr = os.path.join(tmp_dir, 'ocr_response.json')
     if os.path.isfile(ocr):
@@ -528,7 +546,7 @@ def compare_heading_outline(fixture, tmp_dir):
             pages = json.load(open(ocr, encoding='utf-8')).get('pages')
         except Exception:
             pages = None
-    findings = lint_outline(open(md_path, encoding='utf-8').read(), pages)
+    findings = lint_outline(md, pages, nav)
     HEADING_REPORT[fixture['name']] = findings
     now = counts(findings)
     if UPDATE_HEADING_BASELINE:

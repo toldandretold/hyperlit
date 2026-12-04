@@ -15,6 +15,7 @@ from shared.assessment import ASSESSMENT
 # registry + main(). DocPass stays imported HERE so an op:add can register a NEW pass into DOC_PASSES.
 from shared.pipeline_base import DocPass, run_passes
 from digestion.load.load import LoadDocument, SafariRtlFix, SplitBibliographyParagraphs
+from digestion.load.heading_outline import RepairHeadingOutline
 from digestion.bibliographyExtraction.bib_passes import StemBibliography, ExtractBibliography
 from digestion.strategySelection.strategy_pass import SelectFootnoteStrategy
 from digestion.footnoteExtraction.footnote_passes import TraditionalFootnotes, SectionedFootnotes, FlattenFootnoteMap
@@ -110,6 +111,7 @@ class DocContext:
 DOC_PASSES = [
     LoadDocument(),
     SafariRtlFix(),
+    RepairHeadingOutline(),
     StripObsidianBlockIds(),
     SplitBibliographyParagraphs(),
     StemBibliography(),

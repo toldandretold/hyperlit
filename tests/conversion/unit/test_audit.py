@@ -71,3 +71,19 @@ def test_repeated_number_is_treated_as_section_restart(soup):
     audit = compute_footnote_audit(soup(body), _defs('Fn1', 'Fn1b'))
     assert audit['total_refs'] == 2
     assert audit['duplicates'] == []
+
+
+def test_gap_context_names_the_preceding_heading_in_one_pass(soup):
+    # The heading for a gap's context is found in ONE document walk (it was a find_previous per gap:
+    # quadratic, and a 300s timeout on a heading-less 3,381-note Word book).
+    body = (f'<h2>Chapter Two</h2><p>a{_ref(1, "Fn1")}</p><p>z{_ref(3, "Fn3")}</p>')
+    audit = compute_footnote_audit(soup(body), _defs('Fn1', 'Fn3'))
+    gap = next(g for g in audit['gaps'] if g['missing'] == 2)
+    assert gap['after_ref_heading'] == 'Chapter Two'
+    assert gap['before_ref_heading'] == 'Chapter Two'
+
+
+def test_gap_context_without_any_heading_is_empty(soup):
+    body = f'<p>a{_ref(1, "Fn1")}</p><p>z{_ref(3, "Fn3")}</p>'
+    audit = compute_footnote_audit(soup(body), _defs('Fn1', 'Fn3'))
+    assert all(g['after_ref_heading'] == '' for g in audit['gaps'])

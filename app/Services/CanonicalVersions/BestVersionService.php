@@ -57,6 +57,15 @@ class BestVersionService
      * Returns ['book' => ..., 'pointer' => 'auto_version_book'|null] or null.
      * Reads via pgsql_admin — this runs in queue workers, where the RLS'd
      * default connection has no HTTP session context.
+     *
+     * A WebFetch page (`type = web_source`) is a version only of a WEB canonical
+     * (`type = 'web'`, the URL-keyed grouping `linkWebSourceToCanonical` mints).
+     * Linked to a book or paper it is a page ABOUT the work — a Wikipedia article,
+     * a publisher's shop page — and returning it handed citation review and
+     * hypercite detection that page as the work's text (tripleC 2026-12-04:
+     * Vedral's Decoding Reality resolved to its Wikipedia article, because
+     * LibraryStubWriter's title+year dedup adopted the WebFetch row as the
+     * book's citation stub).
      */
     public function bestPublicContentVersion(CanonicalSource $canonical): ?array
     {
@@ -65,6 +74,7 @@ class BestVersionService
         }
 
         $db = DB::connection('pgsql_admin');
+        $webOk = ($canonical->type ?? null) === 'web';
 
         foreach (VersionPointerRegistry::precedenceColumns() as $column) {
             $candidate = $canonical->{$column};
@@ -75,8 +85,8 @@ class BestVersionService
                 ->where('book', $candidate)
                 ->where('visibility', 'public')
                 ->where('has_nodes', true)
-                ->first(['book', 'completeness']);
-            if ($row) {
+                ->first(['book', 'completeness', 'type']);
+            if ($row && ($webOk || ($row->type ?? null) !== 'web_source')) {
                 return ['book' => $candidate, 'pointer' => $column, 'completeness' => $row->completeness ?? null];
             }
         }
@@ -87,6 +97,7 @@ class BestVersionService
             ->where('canonical_source_id', $canonical->id)
             ->where('visibility', 'public')
             ->where('has_nodes', true)
+            ->when(!$webOk, fn ($q) => $q->where(fn ($w) => $w->whereNull('type')->orWhere('type', '!=', 'web_source')))
             ->orderByRaw("(completeness = 'verified_full') DESC")
             ->orderByRaw("(completeness = 'partial') ASC")
             ->orderBy('created_at')

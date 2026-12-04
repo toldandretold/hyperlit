@@ -325,8 +325,37 @@ def analyze_document_structure(soup):
         )
         return 'sequential', info
 
+    # Explicit footnotes (pandoc's rendering of Word's own footnote XML): a <section class="footnotes">
+    # whose items carry footnote-back links, cited by <a class="footnote-ref"> markers. That container
+    # IS the notes, and TraditionalFootnotes links it by its own ids — so no text-shaped "[N] …"
+    # paragraph may be counted as a definition. Federal Discrimination Law quotes numbered judgment
+    # paragraphs ("[80] … It may be that in modern times…"); counted as definitions they read as
+    # per-section numbering resets, the strategy came out 'sectioned', and the sectioned map —
+    # consulted before the traditional one — gave marker 80 that quotation instead of "ADA, s 19."
+    fn_container = soup.find('section', class_='footnotes')
+    if (fn_container is not None and fn_container.find('a', class_='footnote-back') is not None
+            and soup.find('a', class_='footnote-ref') is not None):
+        n_items = len(fn_container.find_all('li'))
+        info = {'explicit_footnote_items': n_items}
+        print(f"🔍 STRATEGY: explicit <section class=footnotes> with {n_items} back-linked item(s) — "
+              f"linked by id on the traditional path; text-shaped definitions ignored")
+        ASSESSMENT.record(
+            module='strategy_selection',
+            code_ref='strategy.py:analyze_document_structure',
+            node_help=_STRATEGY_PLAIN,
+            decision='footnote_strategy=no_footnotes',
+            rationale='explicit pandoc/Word footnotes container (back-linked items + footnote-ref markers): '
+                      'the traditional path links it by id; no "[N]" text is read as a definition',
+            evidence=info,
+            question='Which footnote strategy for this document?',
+            considered=_strategy_considered('no_footnotes', info),
+            confidence=0.95,
+            margin=f'{n_items} explicit, id-linked footnote items (unambiguous)',
+        )
+        return 'no_footnotes', info
+
     all_elements = soup.find_all(['h1', 'h2', 'h3', 'h4', 'h5', 'h6', 'p', 'div', 'section', 'li', 'hr'])
-    
+
     # Find all footnote definitions
     footnote_definitions = []
     footnote_references = []

@@ -1,0 +1,31 @@
+{
+    "name": "legal_text_oo_design",
+    "description": "Deconstructing Legal Text: Object-Oriented Design in Legal Adjudication (PubPub export). PubPub in-text markers are bare <span class=\"footnote\" data-value> carrying a copy of the note, with an unlinked end list: 126/126 notes paired by order AND text (PubPubInlineNoteFootnoteDetector). Before: 1 link, to the whole notes section, from the ToC.",
+    "book_id": "legal_text_oo_design",
+    "citation_style": "none",
+    "footnote_strategy": "pre_processed",
+    "pipeline": "epub",
+    "expected": {
+        "references_count": 0,
+        "footnotes_count": 126,
+        "audit_gaps": 0,
+        "footnote_strategy": "pre_processed",
+        "citation_style": "none",
+        "footnote_links": [
+            {
+                "marker": "1",
+                "content_contains": "Douglas Hofstadter, The"
+            },
+            {
+                "marker": "2",
+                "content_contains": "A thought-experiment fir"
+            },
+            {
+                "marker": "3",
+                "content_contains": "Hofstadter, supra 1."
+            }
+        ]
+    },
+    "license": "CC BY 4.0 (stated in the work) -> committable",
+    "source": "downloaded open-licence work, added 2026-12-05 (EPUB/Word outline + footnote coverage)"
+}

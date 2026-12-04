@@ -16,11 +16,34 @@ from digestion.citationLinking.citation_link_rules import looks_like_reading_lis
 MAX_GAP_EXPANSION = 50
 
 
-def _audit_context(sup_elem):
+_HEADING_TAGS = ('h1', 'h2', 'h3', 'h4', 'h5', 'h6')
+
+
+def _preceding_headings(soup, sups):
+    """id(sup) -> text of the nearest heading before it, in ONE document walk.
+
+    `sup.find_previous(h1–h6)` per gap was quadratic: with no heading before a marker it walks
+    back to the start of the book. Federal Discrimination Law (AHRC, 3,381 notes, headings all
+    hand-formatted so pandoc emitted none) spent over 300s here and timed out the conversion."""
+    wanted = {id(s) for s in sups}
+    out, current = {}, ''
+    for el in soup.descendants:
+        name = getattr(el, 'name', None)
+        if name in _HEADING_TAGS:
+            current = el.get_text()[:60].strip()
+        elif name == 'sup' and id(el) in wanted:
+            out[id(el)] = current
+    return out
+
+
+def _audit_context(sup_elem, headings=None):
     """Extract heading/context for a ref — only called for gaps/duplicates."""
     section_id = sup_elem.get('fn-section-id', '')
-    prev_heading = sup_elem.find_previous(['h1', 'h2', 'h3', 'h4', 'h5', 'h6'])
-    heading_text = prev_heading.get_text()[:60].strip() if prev_heading else ''
+    if headings is not None:
+        heading_text = headings.get(id(sup_elem), '')
+    else:
+        prev_heading = sup_elem.find_previous(list(_HEADING_TAGS))
+        heading_text = prev_heading.get_text()[:60].strip() if prev_heading else ''
     context_text = sup_elem.parent.get_text()[:120].strip() if sup_elem.parent else ''
     return section_id, heading_text, context_text
 
@@ -61,6 +84,8 @@ def compute_footnote_audit(soup, footnote_defs):
     if current_sequence:
         sequences.append(current_sequence)
 
+    headings = _preceding_headings(soup, all_ref_sups)
+
     # A "missing" number is only a real gap if it is referenced NOWHERE in the document.
     # Repeated markers (author-affiliation reuse: 1,2,1,3,4,… — 2c0544c4) restart a new
     # ascending sequence at every descent, so the pair (1,3) would report "missing 2" even
@@ -79,8 +104,8 @@ def compute_footnote_audit(soup, footnote_defs):
                 next_num = numbers_in_seq[i + 1]
                 gap_size = next_num - current - 1
                 if gap_size > 0:
-                    after_sid, after_heading, after_ctx = _audit_context(sequence[i][1])
-                    before_sid, before_heading, before_ctx = _audit_context(sequence[i + 1][1])
+                    after_sid, after_heading, after_ctx = _audit_context(sequence[i][1], headings)
+                    before_sid, before_heading, before_ctx = _audit_context(sequence[i + 1][1], headings)
                     if gap_size > MAX_GAP_EXPANSION:
                         # Record as a single summary entry instead of expanding
                         audit_data['gaps'].append({
@@ -119,7 +144,7 @@ def compute_footnote_audit(soup, footnote_defs):
             if count > 1:
                 dup_item = next((item for item in sequence if item[0] == num), None)
                 if dup_item:
-                    dup_sid, dup_heading, dup_ctx = _audit_context(dup_item[1])
+                    dup_sid, dup_heading, dup_ctx = _audit_context(dup_item[1], headings)
                 else:
                     dup_sid, dup_heading, dup_ctx = '', '', ''
                 audit_data['duplicates'].append({

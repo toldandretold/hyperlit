@@ -1,0 +1,164 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<ncx version="2005-1" xmlns="http://www.daisy.org/z3986/2005/ncx/">
+  <head>
+    <meta name="dtb:uid" content="urn:uuid:18607c90-58e9-44bc-8f78-305ad9d7923a" />
+    <meta name="dtb:depth" content="1" />
+    <meta name="dtb:totalPageCount" content="0" />
+    <meta name="dtb:maxPageNumber" content="0" />
+  </head>
+  <docTitle>
+    <text>Deconstructing Legal Text: Object-Oriented Design in Legal Adjudication</text>
+  </docTitle>
+  <navMap>
+    <navPoint id="navPoint-0">
+      <navLabel>
+        <text>Deconstructing Legal Text: Object-Oriented Design in Legal Adjudication</text>
+      </navLabel>
+      <content src="text/title_page.xhtml" />
+    </navPoint>
+    <navPoint id="navPoint-1">
+      <navLabel>
+        <text>Deconstructing Legal Text: Object-Oriented Design in Legal Adjudication</text>
+      </navLabel>
+      <content src="text/ch001.xhtml#deconstructing-legal-text-object-oriented-design-in-legal-adjudication" />
+    </navPoint>
+    <navPoint id="navPoint-2">
+      <navLabel>
+        <text>0. Abstract</text>
+      </navLabel>
+      <content src="text/ch002.xhtml#abstract" />
+    </navPoint>
+    <navPoint id="navPoint-3">
+      <navLabel>
+        <text>1. Preamble</text>
+      </navLabel>
+      <content src="text/ch002.xhtml#preamble" />
+      <navPoint id="navPoint-4">
+        <navLabel>
+          <text>a. Research Question and Outline of Approach</text>
+        </navLabel>
+        <content src="text/ch002.xhtml#a-research-question-and-outline-of-approach" />
+      </navPoint>
+    </navPoint>
+    <navPoint id="navPoint-5">
+      <navLabel>
+        <text>2. Literature Review</text>
+      </navLabel>
+      <content src="text/ch002.xhtml#literature-review" />
+      <navPoint id="navPoint-6">
+        <navLabel>
+          <text>a. Jurisprudential Heritage</text>
+        </navLabel>
+        <content src="text/ch002.xhtml#a-jurisprudential-heritage" />
+      </navPoint>
+      <navPoint id="navPoint-7">
+        <navLabel>
+          <text>b. Linguistic Influence</text>
+        </navLabel>
+        <content src="text/ch002.xhtml#b-linguistic-influence" />
+      </navPoint>
+      <navPoint id="navPoint-8">
+        <navLabel>
+          <text>c. Technological Staging: AI and Law</text>
+        </navLabel>
+        <content src="text/ch002.xhtml#c-technological-staging-ai-and-law" />
+      </navPoint>
+    </navPoint>
+    <navPoint id="navPoint-9">
+      <navLabel>
+        <text>3. Methodology</text>
+      </navLabel>
+      <content src="text/ch002.xhtml#methodology" />
+      <navPoint id="navPoint-10">
+        <navLabel>
+          <text>a. Technical Inspiration</text>
+        </navLabel>
+        <content src="text/ch002.xhtml#a-technical-inspiration" />
+      </navPoint>
+      <navPoint id="navPoint-11">
+        <navLabel>
+          <text>b. Risky Business: Case Selection</text>
+        </navLabel>
+        <content src="text/ch002.xhtml#b-risky-business-case-selection" />
+      </navPoint>
+    </navPoint>
+    <navPoint id="navPoint-12">
+      <navLabel>
+        <text>4. Preliminary Observations</text>
+      </navLabel>
+      <content src="text/ch002.xhtml#preliminary-observations" />
+    </navPoint>
+    <navPoint id="navPoint-13">
+      <navLabel>
+        <text>5. Technical Implementation</text>
+      </navLabel>
+      <content src="text/ch002.xhtml#technical-implementation" />
+      <navPoint id="navPoint-14">
+        <navLabel>
+          <text>a. Defining Entities (Encapsulation)</text>
+        </navLabel>
+        <content src="text/ch002.xhtml#a-defining-entities-encapsulation" />
+      </navPoint>
+      <navPoint id="navPoint-15">
+        <navLabel>
+          <text>b. Scaling Up (Composition)</text>
+        </navLabel>
+        <content src="text/ch002.xhtml#b-scaling-up-composition" />
+      </navPoint>
+      <navPoint id="navPoint-16">
+        <navLabel>
+          <text>c. Creating the Knowledge Map (Natural Language Processing)</text>
+        </navLabel>
+        <content src="text/ch002.xhtml#c-creating-the-knowledge-map-natural-language-processing" />
+      </navPoint>
+      <navPoint id="navPoint-17">
+        <navLabel>
+          <text>d. Building Character; Adding Context (Inheritance and Polymorphism)</text>
+        </navLabel>
+        <content src="text/ch002.xhtml#d-building-character-adding-context-inheritance-and-polymorphism" />
+      </navPoint>
+    </navPoint>
+    <navPoint id="navPoint-18">
+      <navLabel>
+        <text>6. Early Achievements and Further Considerations</text>
+      </navLabel>
+      <content src="text/ch002.xhtml#early-achievements-and-further-considerations" />
+      <navPoint id="navPoint-19">
+        <navLabel>
+          <text>a. By the Word of the Law</text>
+        </navLabel>
+        <content src="text/ch002.xhtml#a-by-the-word-of-the-law" />
+      </navPoint>
+      <navPoint id="navPoint-20">
+        <navLabel>
+          <text>b. By the Sixth Sense</text>
+        </navLabel>
+        <content src="text/ch002.xhtml#b-by-the-sixth-sense" />
+      </navPoint>
+      <navPoint id="navPoint-21">
+        <navLabel>
+          <text>c. Between Implementation and Effect</text>
+        </navLabel>
+        <content src="text/ch002.xhtml#c-between-implementation-and-effect" />
+      </navPoint>
+      <navPoint id="navPoint-22">
+        <navLabel>
+          <text>d. On New Terrain</text>
+        </navLabel>
+        <content src="text/ch002.xhtml#d-on-new-terrain" />
+      </navPoint>
+    </navPoint>
+    <navPoint id="navPoint-23">
+      <navLabel>
+        <text>7. Concluding Remarks and Next Steps</text>
+      </navLabel>
+      <content src="text/ch002.xhtml#concluding-remarks-and-next-steps" />
+    </navPoint>
+    <navPoint id="navPoint-24">
+      <navLabel>
+        <text>Footnotes</text>
+      </navLabel>
+      <content src="text/ch002.xhtml#footnotes" />
+    </navPoint>
+  </navMap>
+</ncx>

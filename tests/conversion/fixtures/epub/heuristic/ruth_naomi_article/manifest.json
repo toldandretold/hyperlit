@@ -1,0 +1,37 @@
+{
+    "name": "ruth_naomi_article",
+    "description": "The message of the book Ruth (Verbum et Ecclesia / AOSIS article EPUB): small real journal-article EPUB with an author-year reference list and endnotes; nav-checked outline.",
+    "book_id": "ruth_naomi_article",
+    "citation_style": "author-year-bracket",
+    "footnote_strategy": "pre_processed",
+    "pipeline": "epub",
+    "expected": {
+        "references_count": 33,
+        "footnotes_count": 16,
+        "audit_gaps": 0,
+        "footnote_strategy": "pre_processed",
+        "citation_style": "author-year-bracket",
+        "footnote_links": [
+            {
+                "marker": "1",
+                "content_contains": "include Ruth, Song of So"
+            },
+            {
+                "marker": "2",
+                "content_contains": "In reality, however, it"
+            },
+            {
+                "marker": "3",
+                "content_contains": "The theological purpose"
+            }
+        ],
+        "detectors_fired": [
+            "HeuristicFootnoteDetector"
+        ],
+        "heading_lint": {
+            "nav_level": 1
+        }
+    },
+    "license": "CC BY 4.0 (AOSIS, stated in the work) -> committable",
+    "source": "downloaded open-licence work, added 2026-12-05 (EPUB/Word outline + footnote coverage)"
+}

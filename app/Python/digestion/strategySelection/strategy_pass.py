@@ -86,6 +86,14 @@ class SelectFootnoteStrategy(DocPass):
             ctx.all_footnotes_data = ctx.footnotes_data
             ctx.footnote_sections = []
             ctx.all_elements = soup.find_all(['h1', 'h2', 'h3', 'h4', 'h5', 'h6', 'p', 'div', 'section', 'li', 'hr', 'table', 'blockquote', 'pre', 'ul', 'ol', 'figure', 'img'])
+        elif ctx.strategy == 'no_footnotes' and (ctx.strategy_info or {}).get('explicit_footnote_items'):
+            # Explicit Word/pandoc footnotes: TraditionalFootnotes links them by id. Section detection
+            # would build a fallback "default section" out of every "[N] …" paragraph in the body —
+            # quoted judgment paragraphs in a law report — and that map is consulted first.
+            ctx.footnote_sections = []
+            ctx.sectioned_footnote_map = {}
+            ctx.all_footnotes_data = []
+            ctx.all_elements = soup.find_all(['h1', 'h2', 'h3', 'h4', 'h5', 'h6', 'p', 'div', 'section', 'li', 'hr', 'table', 'blockquote', 'pre', 'ul', 'ol', 'figure', 'img'])
         elif ctx.strategy != 'pre_processed':
             # Use section-aware footnote processing
             ctx.footnote_sections, ctx.all_elements = detect_footnote_sections(soup)

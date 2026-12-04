@@ -12,6 +12,7 @@
 use App\Models\CanonicalSource;
 use App\Services\CanonicalVersions\BestVersionService;
 use Illuminate\Support\Facades\DB;
+use Illuminate\Support\Str;
 
 require_once __DIR__ . '/CanonicalSeedHelpers.php';
 
@@ -175,4 +176,80 @@ test('never leaks another user\'s private fallback version', function () {
     expect(canonvBest($id))->toBeNull();
     expect(canonvBest($id, $stranger))->toBeNull();
     expect(canonvBest($id, $owner))->not->toBeNull();
+});
+
+test('a WebFetch page is never the content version of a book, only of a web canonical', function () {
+    // tripleC 2026-12-04: Decoding Reality resolved to its Wikipedia article.
+    $book = canonvSeedCanonical(['title' => 'CanonV Decoding Reality', 'type' => 'book']);
+    canonvSeedLibrary(['title' => 'CanonV Decoding Reality', 'type' => 'web_source', 'creator' => 'WebFetch', 'canonical_source_id' => $book]);
+    expect(app(BestVersionService::class)->bestPublicContentVersion(CanonicalSource::find($book)))->toBeNull();
+
+    // ...even when it sits in a precedence pointer.
+    $pointed = canonvSeedCanonical(['title' => 'CanonV Pointed Book']);
+    $page = canonvSeedLibrary(['title' => 'CanonV Pointed Page', 'type' => 'web_source', 'creator' => 'WebFetch']);
+    canonvDb()->table('canonical_source')->where('id', $pointed)->update(['auto_version_book' => $page]);
+    expect(app(BestVersionService::class)->bestPublicContentVersion(CanonicalSource::find($pointed)))->toBeNull();
+
+    // A web canonical's version IS a web page.
+    $web = canonvSeedCanonical(['title' => 'CanonV News Page', 'type' => 'web']);
+    $news = canonvSeedLibrary(['title' => 'CanonV News Page', 'type' => 'web_source', 'creator' => 'WebFetch', 'canonical_source_id' => $web]);
+    expect(app(BestVersionService::class)->bestPublicContentVersion(CanonicalSource::find($web))['book'])->toBe($news);
+});
+
+test('a citation stub never adopts a WebFetch page, a private book or a sub-book by title+year', function () {
+    $writer = app(\App\Services\OpenAlex\LibraryStubWriter::class);
+    $work = ['title' => 'CanonV Times of the Technoculture', 'author' => 'Robins, Kevin', 'year' => 1999,
+        'type' => 'book', 'source' => 'open_library', 'open_library_key' => null];
+
+    $page = canonvSeedLibrary(['title' => 'CanonV Times of the Technoculture', 'type' => 'web_source', 'creator' => 'WebFetch']);
+    $private = canonvSeedLibrary(['title' => 'CanonV Times of the Technoculture', 'type' => 'book', 'visibility' => 'private']);
+    $sub = canonvSeedLibrary(['book' => 'book_canonv_x/Fn1', 'title' => 'CanonV Times of the Technoculture']);
+    canonvDb()->table('library')->whereIn('book', [$page, $private, $sub])->update(['year' => 1999]);
+
+    $stub = $writer->createOrFindStub($work);
+    expect($stub)->not->toBeIn([$page, $private, $sub]);
+    expect(canonvDb()->table('library')->where('book', $stub)->value('type'))->toBe('book');
+
+    // A real stub of the same work IS reused.
+    expect($writer->createOrFindStub($work))->toBe($stub);
+});
+
+test('linkFromNormalisedWork returns the canonical but never links a WebFetch page to it', function () {
+    $page = canonvSeedLibrary(['title' => 'CanonV Wikipedia Page', 'type' => 'web_source', 'creator' => 'WebFetch']);
+    $canonical = app(\App\Services\CanonicalSourceMatcher::class)->linkFromNormalisedWork(
+        \App\Models\PgLibrary::on('pgsql_admin')->where('book', $page)->first(),
+        canonvNormalisedWork(['title' => 'CanonV Wikipedia Linked Work', 'openalex_id' => 'W_canonv_web_1', 'doi' => '10.9999/canonv-web']),
+        'open_library',
+        'citation_scan_open_library',
+    );
+
+    expect($canonical->id)->not->toBeNull();
+    expect(canonvDb()->table('library')->where('book', $page)->value('canonical_source_id'))->toBeNull();
+});
+
+test('library:unlink-web-impostors unlinks the page and repoints identifier-resolved citations to a real stub', function () {
+    $cid = canonvSeedCanonical(['title' => 'CanonV Decoding Reality', 'author' => 'Vedral, Vlatko', 'year' => 2010, 'type' => 'book', 'foundation_source' => 'open_library_ingest']);
+    $page = canonvSeedLibrary(['title' => 'CanonV Decoding Reality', 'type' => 'web_source', 'creator' => 'WebFetch', 'canonical_source_id' => $cid]);
+    canonvDb()->table('canonical_source')->where('id', $cid)->update(['auto_version_book' => $page]);
+    $citing = 'book_canonv_' . Str::random(8);
+    foreach ([['vedral2011', 'open_library'], ['webcite', 'web_fetch']] as [$ref, $method]) {
+        canonvDb()->table('bibliography')->insert([
+            'book' => $citing, 'referenceId' => $ref, 'content' => $ref, 'canonical_source_id' => $cid,
+            'foundation_source' => $page, 'match_method' => $method, 'created_at' => now(), 'updated_at' => now(),
+        ]);
+    }
+
+    $this->artisan('library:unlink-web-impostors')->assertSuccessful();
+    expect(canonvDb()->table('library')->where('book', $page)->value('canonical_source_id'))->toBe($cid); // dry run
+
+    $this->artisan('library:unlink-web-impostors', ['--apply' => true])->assertSuccessful();
+    expect(canonvDb()->table('library')->where('book', $page)->value('canonical_source_id'))->toBeNull();
+    expect(canonvDb()->table('canonical_source')->where('id', $cid)->value('auto_version_book'))->toBeNull();
+
+    $bib = canonvDb()->table('bibliography')->where('book', $citing)->get()->keyBy('referenceId');
+    $stub = $bib['vedral2011']->foundation_source;
+    expect($stub)->not->toBe($page);
+    expect(canonvDb()->table('library')->where('book', $stub)->first(['type', 'canonical_source_id']))
+        ->type->toBe('book')->canonical_source_id->toBe($cid);
+    expect($bib['webcite']->foundation_source)->toBe($page); // resolved BY the fetch: the page is honest there
 });

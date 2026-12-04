@@ -1,0 +1,31 @@
+{
+    "name": "gene_tech_review_2018",
+    "description": "The Third Review of the National Gene Technology Scheme (2018, Word). Builtin Heading 1-5 outline and 201 Word footnotes: every marker verified against pandoc's own marker->note pairing.",
+    "book_id": "gene_tech_review_2018",
+    "citation_style": "none",
+    "footnote_strategy": "no_footnotes",
+    "pipeline": "docx",
+    "expected": {
+        "references_count": 0,
+        "footnotes_count": 201,
+        "audit_gaps": 0,
+        "footnote_strategy": "no_footnotes",
+        "citation_style": "none",
+        "footnote_links": [
+            {
+                "marker": "1",
+                "content_contains": "Third Review of the Gene"
+            },
+            {
+                "marker": "2",
+                "content_contains": "Review of the National G"
+            },
+            {
+                "marker": "3",
+                "content_contains": "Legislative and Governan"
+            }
+        ]
+    },
+    "license": "CC BY 4.0 (Commonwealth of Australia); embedded images replaced by 1x1 placeholders because the licence excludes images/logos/coat of arms -> committable",
+    "source": "downloaded open-licence work, added 2026-12-05 (EPUB/Word outline + footnote coverage)"
+}

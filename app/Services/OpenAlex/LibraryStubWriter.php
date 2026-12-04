@@ -155,9 +155,21 @@ class LibraryStubWriter
             }
         }
 
-        // Fallback dedup by title+year
+        // Fallback dedup by title+year — against citation STUBS and public works
+        // only. It runs on pgsql_admin (RLS-blind) over the whole library, and the
+        // row it returns becomes the reference's foundation_source and is then
+        // linked to the work's canonical. Unfiltered it adopted a WebFetch page
+        // titled with the reference's own metadata (Wikipedia's "Decoding
+        // Reality", Routledge's shop page for "Times of the Technoculture") as
+        // the book — and would equally have adopted someone's PRIVATE book, a
+        // sub-book or a shelf render that happened to share a title and year.
         $query = DB::connection('pgsql_admin')->table('library')
-            ->whereRaw('LOWER(title) = ?', [mb_strtolower($title)]);
+            ->whereRaw('LOWER(title) = ?', [mb_strtolower($title)])
+            // public, or a third-party work HostingPolicy holds privately
+            ->where(fn ($q) => $q->where('visibility', 'public')->orWhere('held_reason', \App\Services\Licensing\HostingPolicy::HELD_LICENCE))
+            ->where('book', 'not like', '%/%')
+            ->where(fn ($q) => $q->whereNull('type')->orWhere('type', '!=', 'web_source'))
+            ->where(fn ($q) => $q->whereNull('creator')->orWhere('creator', '!=', \App\Services\Licensing\HostingPolicy::WEB_CREATOR));
         if ($year) {
             $query->where('year', $year);
         }

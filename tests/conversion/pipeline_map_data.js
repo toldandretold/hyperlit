@@ -2,7 +2,7 @@
 window.PIPELINE_MAP = {
   "blocks": {
     "epub_collapsed": "      EXT -->|.epub| TOG_epub([\"▶ expand epub internals\"])\n      TOG_epub --> EPUBOUT[\"ingestion/epub · epub_normalizer.py<br/>unzip + combine → structural normalise → heading detect → footnote detect → bibliography → final normalise\"]",
-    "epub_expanded": "      EXT -->|.epub| TOG_epub([\"▼ collapse epub internals\"])\n      TOG_epub --> E_LOAD[\"⓪ unzip + combine · epub_normalizer.py<br/>unzip the .epub, read the spine, concatenate the documents in reading order → one HTML\"]\n      E_LOAD --> E_OPEN[\"① structural normalisation · structuralNormalisation.py<br/>open up the publisher's HTML (Calibre · spans · images · sections)\"]\n      E_OPEN --> EH_CalibreSpanHeadingDetector\n      subgraph EPUBHEAD[\"② heading detection · headingMatching.py — publisher markup → h1/h2/h3 (each fires if its markup is present)\"]\n        direction TB\n        EH_CalibreSpanHeadingDetector[\"CalibreSpan\"]\n        EH_SectionNumberHeadingDetector[\"SectionNumber\"]\n        EH_StyledSectionTitleHeadingDetector[\"StyledSectionTitle\"]\n        EH_StyleHeadingDetector[\"Style\"]\n        EH_DivToSemanticConverter[\"DivToSemantic\"]\n        EH_CSSClassHeadingDetector[\"CSSClass\"]\n        EH_CalibreSpanHeadingDetector --> EH_SectionNumberHeadingDetector --> EH_StyledSectionTitleHeadingDetector --> EH_StyleHeadingDetector --> EH_DivToSemanticConverter --> EH_CSSClassHeadingDetector\n      end\n      EH_CSSClassHeadingDetector --> E_StyledSuperscriptFootnoteDetector\n      subgraph EPUBDET[\"③ footnote SCHEME detection · footnoteMatching.py — every detector RUNS; fires if its markup is present (multiple can; Heuristic = fallback)\"]\n        direction TB\n        E_StyledSuperscriptFootnoteDetector[\"StyledSuperscript\"]\n        E_Epub3SemanticFootnoteDetector[\"Epub3Semantic\"]\n        E_AriaRoleFootnoteDetector[\"AriaRole\"]\n        E_ClassPatternFootnoteDetector[\"ClassPattern\"]\n        E_NotesClassFootnoteDetector[\"NotesClass\"]\n        E_BlindNotesFootnoteDetector[\"BlindNotes\"]\n        E_TableFootnoteDetector[\"Table\"]\n        E_PandocFootnoteDetector[\"Pandoc\"]\n        E_EndnoteCharactersFootnoteDetector[\"EndnoteCharacters\"]\n        E_EnoteFootnoteDetector[\"Enote\"]\n        E_AnchorHeadingFootnoteDetector[\"AnchorHeading\"]\n        E_InlineAnchorNoteFootnoteDetector[\"InlineAnchorNote\"]\n        E_HeuristicFootnoteDetector[\"Heuristic\"]\n        E_StyledSuperscriptFootnoteDetector --> E_Epub3SemanticFootnoteDetector --> E_AriaRoleFootnoteDetector --> E_ClassPatternFootnoteDetector --> E_NotesClassFootnoteDetector --> E_BlindNotesFootnoteDetector --> E_TableFootnoteDetector --> E_PandocFootnoteDetector --> E_EndnoteCharactersFootnoteDetector --> E_EnoteFootnoteDetector --> E_AnchorHeadingFootnoteDetector --> E_InlineAnchorNoteFootnoteDetector --> E_HeuristicFootnoteDetector\n      end\n      E_HeuristicFootnoteDetector --> E_BIB[\"④ bibliography section detection · bibliographyDetection.py<br/>(extraction + citation linking happen in digestion)\"]\n      E_BIB --> E_FINAL[\"⑤ final normalisation<br/>HeadingNormalizer (level gaps) · DeadInternalLinkUnwrapper — run LAST\"]\n      E_FINAL --> EPUBOUT([\"main-text.html\"])",
+    "epub_expanded": "      EXT -->|.epub| TOG_epub([\"▼ collapse epub internals\"])\n      TOG_epub --> E_LOAD[\"⓪ unzip + combine · epub_normalizer.py<br/>unzip the .epub, read the spine, concatenate the documents in reading order → one HTML\"]\n      E_LOAD --> E_OPEN[\"① structural normalisation · structuralNormalisation.py<br/>open up the publisher's HTML (Calibre · spans · images · sections)\"]\n      E_OPEN --> EH_CalibreSpanHeadingDetector\n      subgraph EPUBHEAD[\"② heading detection · headingMatching.py — publisher markup → h1/h2/h3 (each fires if its markup is present)\"]\n        direction TB\n        EH_CalibreSpanHeadingDetector[\"CalibreSpan\"]\n        EH_SectionNumberHeadingDetector[\"SectionNumber\"]\n        EH_StyledSectionTitleHeadingDetector[\"StyledSectionTitle\"]\n        EH_StyleHeadingDetector[\"Style\"]\n        EH_DivToSemanticConverter[\"DivToSemantic\"]\n        EH_CSSClassHeadingDetector[\"CSSClass\"]\n        EH_NavLabelHeadingMerger[\"NavLabelHeadingMerger\"]\n        EH_NavDepthHeadingLeveler[\"NavDepthHeadingLeveler\"]\n        EH_CalibreSpanHeadingDetector --> EH_SectionNumberHeadingDetector --> EH_StyledSectionTitleHeadingDetector --> EH_StyleHeadingDetector --> EH_DivToSemanticConverter --> EH_CSSClassHeadingDetector --> EH_NavLabelHeadingMerger --> EH_NavDepthHeadingLeveler\n      end\n      EH_NavDepthHeadingLeveler --> E_StyledSuperscriptFootnoteDetector\n      subgraph EPUBDET[\"③ footnote SCHEME detection · footnoteMatching.py — every detector RUNS; fires if its markup is present (multiple can; Heuristic = fallback)\"]\n        direction TB\n        E_StyledSuperscriptFootnoteDetector[\"StyledSuperscript\"]\n        E_Epub3SemanticFootnoteDetector[\"Epub3Semantic\"]\n        E_AriaRoleFootnoteDetector[\"AriaRole\"]\n        E_PubPubInlineNoteFootnoteDetector[\"PubPubInlineNote\"]\n        E_ClassPatternFootnoteDetector[\"ClassPattern\"]\n        E_NotesClassFootnoteDetector[\"NotesClass\"]\n        E_BlindNotesFootnoteDetector[\"BlindNotes\"]\n        E_TableFootnoteDetector[\"Table\"]\n        E_PandocFootnoteDetector[\"Pandoc\"]\n        E_EndnoteCharactersFootnoteDetector[\"EndnoteCharacters\"]\n        E_EnoteFootnoteDetector[\"Enote\"]\n        E_AnchorHeadingFootnoteDetector[\"AnchorHeading\"]\n        E_InlineAnchorNoteFootnoteDetector[\"InlineAnchorNote\"]\n        E_HeuristicFootnoteDetector[\"Heuristic\"]\n        E_StyledSuperscriptFootnoteDetector --> E_Epub3SemanticFootnoteDetector --> E_AriaRoleFootnoteDetector --> E_PubPubInlineNoteFootnoteDetector --> E_ClassPatternFootnoteDetector --> E_NotesClassFootnoteDetector --> E_BlindNotesFootnoteDetector --> E_TableFootnoteDetector --> E_PandocFootnoteDetector --> E_EndnoteCharactersFootnoteDetector --> E_EnoteFootnoteDetector --> E_AnchorHeadingFootnoteDetector --> E_InlineAnchorNoteFootnoteDetector --> E_HeuristicFootnoteDetector\n      end\n      E_HeuristicFootnoteDetector --> E_BIB[\"④ bibliography section detection · bibliographyDetection.py<br/>(extraction + citation linking happen in digestion)\"]\n      E_BIB --> E_FINAL[\"⑤ final normalisation<br/>HeadingNormalizer (level gaps) · DeadInternalLinkUnwrapper — run LAST\"]\n      E_FINAL --> EPUBOUT([\"main-text.html\"])",
     "pdf_collapsed": "      EXT -->|.pdf| TOG_pdf([\"▶ expand pdf internals\"])\n      TOG_pdf --> OCRC[\"mistral_ocr.py — decide the footnote LAYOUT<br/>classify → assemble → recover → fidelity\"]\n      OCRC --> PDFMD",
     "pdf_expanded": "      EXT -->|.pdf| TOG_pdf([\"▼ collapse pdf internals\"])\n      TOG_pdf --> OCR[\"mistral_ocr.py · Mistral OCR → ocr_response.json\"]\n      OCR --> SIG[\"classify_footnotes → PDF_CLASSIFIERS<br/>signals: co-location · reset-freq · def-clustering · ref-spread\"]\n      SIG --> C_none{\"any in-text footnote/citation refs?\"}\n      C_none -.->|\"no ∅\"| A_default\n      C_none -->|yes| C_wackSTEMbibliographyNotes{\"wackSTEMbibliographyNotes?\"}\n      C_wackSTEMbibliographyNotes -->|yes| A_wackSTEMbibliographyNotes\n      C_wackSTEMbibliographyNotes -->|no| C_page_bottom{\"page_bottom?\"}\n      C_page_bottom -->|yes| A_page_bottom\n      C_page_bottom -->|no| C_chapter_endnotes{\"chapter_endnotes?\"}\n      C_chapter_endnotes -->|yes| A_chapter_endnotes\n      C_chapter_endnotes -->|no| C_document_endnotes{\"document_endnotes?\"}\n      C_document_endnotes -->|yes| A_document_endnotes\n      C_document_endnotes -.->|\"no ✗\"| A_default\n      A_chapter_endnotes --> REC1\n      A_default --> REC1\n      A_document_endnotes --> REC1\n      A_page_bottom --> REC1\n      A_wackSTEMbibliographyNotes --> REC1\n      A_default[\"DefaultAssembler<br/>none\"]\n      A_wackSTEMbibliographyNotes[\"WackStemAssembler<br/>wackSTEMbibliographyNotes\"]\n      A_page_bottom[\"PageBottomAssembler<br/>page_bottom\"]\n      A_chapter_endnotes[\"ChapterEndnotesAssembler<br/>chapter_endnotes\"]\n      A_document_endnotes[\"DocumentEndnotesAssembler<br/>document_endnotes\"]\n      subgraph RECOV[\"footnote RECOVERY — resurrect mangled / missed notes\"]\n        direction TB\n        REC1[\"① markers · normalize_all_footnote_refs<br/>superscript / $^5$ / [N] / bare .46 → [^N] · sequence-validated · NO pdf\"]\n        REC2[\"② mojibake defs · scan_footnote_mojibake<br/>re-OCR garbled def pages via pypdf · NEEDS pdf\"]\n        REC3[\"③ missing defs · recover_missing_defs<br/>ref with no def → pull from pypdf · NEEDS pdf\"]\n        REC1 --> REC2 --> REC3\n      end\n      REC3 --> FID{\"harvest-fidelity check<br/>assess_harvest_fidelity — whose bug is it?\"}\n      FID -.->|\"clean · no_footnotes · not_applicable\"| PDFMD\n      FID -->|\"harvest_gap ⚑ · assembly_collisions ⚑\"| PDFMD\n      FID -.->|\"fidelity_loss (only after pypdf also failed)\"| PDFMD"
   },
@@ -34,9 +34,12 @@ window.PIPELINE_MAP = {
       "EH_StyleHeadingDetector",
       "EH_DivToSemanticConverter",
       "EH_CSSClassHeadingDetector",
+      "EH_NavLabelHeadingMerger",
+      "EH_NavDepthHeadingLeveler",
       "E_StyledSuperscriptFootnoteDetector",
       "E_Epub3SemanticFootnoteDetector",
       "E_AriaRoleFootnoteDetector",
+      "E_PubPubInlineNoteFootnoteDetector",
       "E_ClassPatternFootnoteDetector",
       "E_NotesClassFootnoteDetector",
       "E_BlindNotesFootnoteDetector",
@@ -185,6 +188,24 @@ window.PIPELINE_MAP = {
       "needs": "styled <div> classes (USFM/publisher) → mt/mt1 → h1, mt2 → h2, s/s1 → h3, psalmlabel → h2; or a numbered class (heading2 → h2)",
       "noteKey": "epub:heading:DivToSemanticConverter"
     },
+    "EH_NavDepthHeadingLeveler": {
+      "codeRef": "headingMatching.py:NavDepthHeadingLeveler",
+      "description": "Re-level headings from the toc.ncx nesting when the <hN> markup contradicts it",
+      "fullName": "NavDepthHeadingLeveler",
+      "kind": "epub_heading",
+      "name": "NavDepthHeadingLeveler",
+      "needs": "toc.ncx nesting depth → heading level, only when the <hN> markup contradicts the nav; unlisted headings go beneath the listed one before them",
+      "noteKey": "epub:heading:NavDepthHeadingLeveler"
+    },
+    "EH_NavLabelHeadingMerger": {
+      "codeRef": "headingMatching.py:NavLabelHeadingMerger",
+      "description": "Merge a chapter title split over consecutive headings when the toc.ncx label is their join",
+      "fullName": "NavLabelHeadingMerger",
+      "kind": "epub_heading",
+      "name": "NavLabelHeadingMerger",
+      "needs": "consecutive same-level headings (number / title / subtitle) whose joined text equals the toc.ncx label of the nav entry pointing at the first",
+      "noteKey": "epub:heading:NavLabelHeadingMerger"
+    },
     "EH_SectionNumberHeadingDetector": {
       "codeRef": "headingMatching.py:SectionNumberHeadingDetector",
       "description": "Convert bold section-numbered blocks (e.g. <blockquote>1.1. Title</blockquote>) to headings",
@@ -253,6 +274,7 @@ window.PIPELINE_MAP = {
         "StyledSuperscript",
         "Epub3Semantic",
         "AriaRole",
+        "PubPubInlineNote",
         "ClassPattern",
         "NotesClass",
         "BlindNotes",
@@ -457,6 +479,15 @@ window.PIPELINE_MAP = {
       "needs": "<section class=\"footnotes\"> or <div class=\"footnotes\"> (Pandoc/standard HTML)",
       "noteKey": "epub:detector:PandocFootnoteDetector"
     },
+    "E_PubPubInlineNoteFootnoteDetector": {
+      "codeRef": "footnoteMatching.py:PubPubInlineNoteFootnoteDetector",
+      "description": "Detect PubPub data-value note spans and pair them with the notes list",
+      "fullName": "PubPubInlineNoteFootnoteDetector",
+      "kind": "epub_detector",
+      "name": "PubPubInlineNote",
+      "needs": "<span class=\"footnote\" data-node-type=\"footnote\" data-value=…> markers + a PubPub end list of <li><span id=\"fn-N-bottom\"> entries",
+      "noteKey": "epub:detector:PubPubInlineNoteFootnoteDetector"
+    },
     "E_StyledSuperscriptFootnoteDetector": {
       "codeRef": "footnoteMatching.py:StyledSuperscriptFootnoteDetector",
       "description": "Footnotes via CSS-superscript <a> markers + numbered self-anchored <div id=X> defs",
@@ -509,6 +540,11 @@ window.PIPELINE_MAP = {
           "description": "Strip <span dir=\"rtl\"> smart-quote spans that freeze Safari bidi analysis.",
           "file": "load.py",
           "name": "SafariRtlFix"
+        },
+        {
+          "description": "Drop empty headings, merge a bare chapter number into its title, promote a provably missed numbered heading, close level gaps.",
+          "file": "heading_outline.py",
+          "name": "RepairHeadingOutline"
         },
         {
           "description": "Split multi-entry reference paragraphs (newline-crammed PDF bibliographies) into one <p> each.",
@@ -607,5 +643,5 @@ window.PIPELINE_MAP = {
       "question": "Which footnote strategy for this document?"
     }
   },
-  "skeleton": "flowchart TD\n    IMPORT([Import a file]) --> EXT{file extension?}\n    subgraph CONV[\"① ingestion — turn the file into common HTML\"]\n      direction TB\n${EPUB}\n      EXT -->|\".html / .htm\"| HTMLP[\"ingestion/html · ar5iv_preprocessor.py<br/>arXiv only; else raw HTML\"]\n      EXT -->|\".docx / .doc\"| DOCXP[\"ingestion/word · strip_docx_metadata.py + pandoc\"]\n      EXT -->|\".md / .zip\"| MDIN([\"markdown input\"])\n${PDF}\n      PDFMD([\"main-text.md\"]) --> M2H[\"ingestion/markdown_and_pdf_to_html · simple_md_to_html.py\"]\n      MDIN --> M2H\n    end\n    EPUBOUT -->|main-text.html| LOAD\n    M2H -->|intermediate.html| LOAD\n    HTMLP -->|html| LOAD\n    DOCXP -->|html| LOAD\n    subgraph CORE[\"② digestion — shared processing · process_document.py · DOC_PASSES\"]\n      direction TB\n      LOAD[\"load + input cleanup<br/>LoadDocument · SafariRtlFix · SplitBibliographyParagraphs\"]\n      LOAD -->|\"numeric [N] / wackSTEM refs\"| STEMBIB[\"STEM bibliography · StemBibliography<br/>numeric-ref path — extract [N] bib + cites, SKIP footnote machinery\"]\n      STEMBIB -.->|\"skips footnotes\"| SPAN\n      LOAD -->|\"author–year / standard\"| BIB[\"bibliographyExtraction · extract_bibliography\"]\n      BIB --> STRAT{\"strategySelection · STRATEGY_RULES<br/>analyze_document_structure\"}\n      STRAT -->|\"sequential · whole_document · sectioned\"| EXFN[\"footnoteExtraction · footnotes.py\"]\n      STRAT -.->|\"no_footnotes ✗ · pre_processed ∅\"| EXFN\n      EXFN --> GUARD{\"linkability guard<br/>_footnote_numbering_is_linkable\"}\n      GUARD -.->|\"no ∅ — extract notes, emit NO links\"| EMIT\n      GUARD -->|yes| LINK[\"citationLinking + footnoteLinking<br/>CITATION_LINK_RULES · MARKER_LINK_RULES\"]\n      LINK --> AUDIT[\"finalAudit · compute_footnote_audit — the verdict\"]\n      AUDIT --> SCOV{\"structural_coverage — structure-vs-output contradictions<br/>(refs/footnotes present but not extracted → flag the real owner)\"}\n      SCOV --> SPAN[\"strip_styling_spans — remove ALL &lt;span&gt;s before the DB<br/>(italic/bold → i/b · id → anchor · no spans reach the database)\"]\n      SPAN --> EMIT[\"nodes.jsonl · footnotes.jsonl · references.json<br/>audit.json · conversion_stats.json · assessment.json\"]\n    end\n${CLICKS}"
+  "skeleton": "flowchart TD\n    IMPORT([Import a file]) --> EXT{file extension?}\n    subgraph CONV[\"① ingestion — turn the file into common HTML\"]\n      direction TB\n${EPUB}\n      EXT -->|\".html / .htm\"| HTMLP[\"ingestion/html · ar5iv_preprocessor.py<br/>arXiv only; else raw HTML\"]\n      EXT -->|\".docx / .doc\"| DOCXP[\"ingestion/word · strip_docx_metadata.py + pandoc\"]\n      EXT -->|\".md / .zip\"| MDIN([\"markdown input\"])\n${PDF}\n      PDFMD([\"main-text.md\"]) --> M2H[\"ingestion/markdown_and_pdf_to_html · simple_md_to_html.py\"]\n      MDIN --> M2H\n    end\n    EPUBOUT -->|main-text.html| LOAD\n    M2H -->|intermediate.html| LOAD\n    HTMLP -->|html| LOAD\n    DOCXP -->|html| LOAD\n    subgraph CORE[\"② digestion — shared processing · process_document.py · DOC_PASSES\"]\n      direction TB\n      LOAD[\"load + input cleanup<br/>LoadDocument · SafariRtlFix · RepairHeadingOutline · SplitBibliographyParagraphs\"]\n      LOAD -->|\"numeric [N] / wackSTEM refs\"| STEMBIB[\"STEM bibliography · StemBibliography<br/>numeric-ref path — extract [N] bib + cites, SKIP footnote machinery\"]\n      STEMBIB -.->|\"skips footnotes\"| SPAN\n      LOAD -->|\"author–year / standard\"| BIB[\"bibliographyExtraction · extract_bibliography\"]\n      BIB --> STRAT{\"strategySelection · STRATEGY_RULES<br/>analyze_document_structure\"}\n      STRAT -->|\"sequential · whole_document · sectioned\"| EXFN[\"footnoteExtraction · footnotes.py\"]\n      STRAT -.->|\"no_footnotes ✗ · pre_processed ∅\"| EXFN\n      EXFN --> GUARD{\"linkability guard<br/>_footnote_numbering_is_linkable\"}\n      GUARD -.->|\"no ∅ — extract notes, emit NO links\"| EMIT\n      GUARD -->|yes| LINK[\"citationLinking + footnoteLinking<br/>CITATION_LINK_RULES · MARKER_LINK_RULES\"]\n      LINK --> AUDIT[\"finalAudit · compute_footnote_audit — the verdict\"]\n      AUDIT --> SCOV{\"structural_coverage — structure-vs-output contradictions<br/>(refs/footnotes present but not extracted → flag the real owner)\"}\n      SCOV --> SPAN[\"strip_styling_spans — remove ALL &lt;span&gt;s before the DB<br/>(italic/bold → i/b · id → anchor · no spans reach the database)\"]\n      SPAN --> EMIT[\"nodes.jsonl · footnotes.jsonl · references.json<br/>audit.json · conversion_stats.json · assessment.json\"]\n    end\n${CLICKS}"
 };

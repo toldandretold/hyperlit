@@ -252,6 +252,8 @@ class TocIndex:
         self.labels = labels                # set of navPoint label texts (lowercased) for text-match promotion
         self.navpoint_count = navpoint_count
         self._label_by_id = label_by_id or {}   # {prefixed_id: label} — validate an anchor sits on its title
+        self.whole_file = []                # [(file id prefix, depth, label)] for fragment-less nav targets
+        self.original_label = {}            # {prefixed_id: label as printed}
 
     @property
     def has_toc(self):
@@ -267,6 +269,8 @@ class TocIndex:
     def from_ncx(cls, ncx_xml):
         """Parse a toc.ncx string. Returns an empty index on any failure (never fatal)."""
         depth_by_id, labels, count, label_by_id = {}, set(), 0, {}
+        whole_file = []                    # [(file id prefix, depth, label)] — nav entries naming a whole file
+        original_label = {}                # {prefixed_id: label as printed}
         if not ncx_xml:
             return cls(depth_by_id, labels, 0, label_by_id)
         try:
@@ -285,6 +289,8 @@ class TocIndex:
                         labels.add(label.lower())
                     content = np.find('content')
                     src = content.get('src') if content is not None else None
+                    if src and '#' not in src and label:
+                        whole_file.append((spine_id_prefix(src), depth, label.lower()))
                     if src and '#' in src:
                         file_part, _, frag = src.partition('#')
                         if frag:
@@ -292,6 +298,7 @@ class TocIndex:
                             depth_by_id[pid] = depth
                             if label:
                                 label_by_id[pid] = label.lower()
+                                original_label[pid] = label
                     walk(np, depth + 1)            # nested navPoints are deeper headings
 
             nav_map = root.find('navMap')
@@ -299,4 +306,7 @@ class TocIndex:
                 walk(nav_map, 1)
         except Exception:
             return cls(depth_by_id, labels, count, label_by_id)
-        return cls(depth_by_id, labels, count, label_by_id)
+        idx = cls(depth_by_id, labels, count, label_by_id)
+        idx.whole_file = whole_file
+        idx.original_label = original_label
+        return idx

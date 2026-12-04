@@ -105,3 +105,214 @@ def test_gap_closing_leaves_dotted_section_numbers_alone():
     # '2.1.4' was levelled from its number; its parent '2.1' was dropped by the OCR
     src = '# 2 The journal\n\n### 2.1.4 The scientific journal\n\ntext'
     assert A._close_heading_level_gaps(src) == (src, 0)
+
+
+# --- EPUB / docx / html outlines (2026-12-04) -------------------------------------------------
+# The lint used to read only main-text.md, which the epub / docx / html lanes never write, so
+# those fixtures were never judged. These pin the nodes.jsonl outline, the EPUB-nav checks and
+# the converter repairs that came with them.
+
+import json
+
+from bs4 import BeautifulSoup
+
+import digestion.load.heading_outline as HO
+from ingestion.epub.headingMatching import NavDepthHeadingLeveler, DivToSemanticConverter, NavLabelHeadingMerger
+from ingestion.epub.styleProfiler import TocIndex
+
+
+def _soup(html):
+    return BeautifulSoup(f'<html><body>{html}</body></html>', 'html.parser')
+
+
+def test_outline_from_nodes_keeps_empty_headings_visible(tmp_path):
+    p = tmp_path / 'nodes.jsonl'
+    p.write_text('\n'.join(json.dumps({'content': c}) for c in
+                           ['<h1 id="1">Book</h1>', '<p id="2">x</p>', '<h2 id="3"><a id="q"></a></h2>']))
+    md = L.outline_from_nodes(str(p))
+    assert md.split('\n') == ['# Book', 'p', '##']
+    assert L.lint_outline(md)['empty_heading'] == ['line 3: empty h2']
+
+
+def test_footnote_marker_only_heading_counts_as_empty():
+    assert L.lint_outline('# A\n\n## [^244]\n\ntext').get('empty_heading')
+
+
+NAV = [(1, 'Front Matter', 'a.xhtml'), (2, 'Cover', 'a.xhtml'), (1, 'Genesis', 'b.xhtml#g'),
+       (2, 'Name', 'b.xhtml#n'), (2, 'Authorship', 'b.xhtml#a'), (1, 'Exodus', 'c.xhtml#e'),
+       (2, 'Name', 'c.xhtml#n2')]
+
+
+def test_nav_checks_clean_when_the_outline_nests_like_the_nav():
+    md = '# Genesis\n\n## Name\n\n## Authorship\n\n# Exodus\n\n## Name'
+    assert L.nav_findings(md, NAV) == {'nav_missing': [], 'nav_level': [], 'nav_order': []}
+
+
+def test_nav_checks_report_a_flat_outline_and_a_missing_division():
+    md = '# Genesis\n\n# Name\n\n# Authorship\n\n# Name'
+    f = L.nav_findings(md, NAV)
+    assert f['nav_missing'] == ['Exodus']            # 'Front Matter' is a grouping node — exempt
+    assert len(f['nav_level']) == 2                  # Name / Authorship not below Genesis
+
+
+def test_running_head_ignores_verse_ranges_and_chapter_labels():
+    md = '\n\n'.join(['## 1.1–2: Salutation.', 'p', '## 1–2: Salutation.', 'p', '## 1.1–2: Salutation.'])
+    assert not L.structure_findings(md)['running_head_repeat']
+    md2 = '\n\n'.join(f'# Gui Luan – Chapter {n}' for n in range(1, 6))
+    assert not L.structure_findings(md2)['running_head_repeat']
+
+
+# --- shared digestion pass: digestion/load/heading_outline.py ---------------------------------
+
+def test_empty_heading_dropped_and_its_ids_survive_on_the_next_block():
+    s = _soup('<h1 id="h"><a id="x"></a></h1><p id="p">Text</p>')
+    assert HO.remove_empty_headings(s) == 1
+    assert not s.find('h1')
+    assert [a['id'] for a in s.find('p').find_all('a')] == ['h', 'x']
+
+
+def test_image_only_heading_becomes_a_paragraph_keeping_the_image():
+    s = _soup('<h2><img src="logo.svg" alt="Nature Careers"/></h2>')
+    HO.remove_empty_headings(s)
+    assert s.find('p').find('img') and not s.find('h2')
+
+
+def test_paragraph_split_out_of_a_bold_led_heading():
+    body = 'This Priestly account of creation presents a God who orders the world. ' * 3
+    s = _soup(f'<h1><a id="k"></a><b>1.1–2.3: Creation culminating in sabbath.</b> {body}</h1>')
+    assert HO.split_paragraph_headings(s) == 1
+    assert s.find('h1').get_text(strip=True) == '1.1–2.3: Creation culminating in sabbath.'
+    assert s.find('h1').find('a', id='k') is not None
+    assert s.find('p').get_text().startswith('This Priestly')
+    # a long heading with no bold lead is left alone
+    s2 = _soup(f'<h1>{body}</h1>')
+    assert HO.split_paragraph_headings(s2) == 0
+
+
+def _peer_review(fourth='<p>4 Forecasting Scenarios</p>'):
+    return _soup('<h1>Peer Review</h1><h2>1 Introduction</h2><p>x</p><h2>2 Goals</h2><p>x</p>'
+                 '<h2>3 The Status Quo</h2><h3>3.1 Scholars</h3><p>x</p>' + fourth +
+                 '<h3>4.1 Let it Rip</h3><p>x</p><h2>5 Adapting</h2>')
+
+
+def test_missed_numbered_heading_promoted_from_its_numbering():
+    s = _peer_review()
+    assert HO.promote_missed_numbered_headings(s) == 1
+    assert s.find('h2', string='4 Forecasting Scenarios') is not None
+
+
+def test_numbered_promotion_refuses_sentences_and_ambiguity():
+    assert HO.promote_missed_numbered_headings(_peer_review('<p>4 scenarios follow below.</p>')) == 0
+    assert HO.promote_missed_numbered_headings(
+        _peer_review('<p>4 Forecasting Scenarios</p><p>4 Another</p>')) == 0
+
+
+def test_html_gap_closing_keeps_the_tree_and_dotted_numbers():
+    s = _soup('<h1>T</h1><h6>Abstract</h6><h2>1 Intro</h2><h4>2.1.4 Deep</h4>')
+    assert HO.close_heading_level_gaps(s) == 1
+    assert [h.name for h in s.find_all(['h1', 'h2', 'h3', 'h4', 'h5', 'h6'])] == ['h1', 'h2', 'h2', 'h4']
+
+
+# --- EPUB: the nav nesting wins when the markup contradicts it --------------------------------
+
+NCX = '''<ncx xmlns="http://www.daisy.org/z3986/2005/ncx/"><navMap>
+<navPoint><navLabel><text>Genesis</text></navLabel><content src="b.xhtml#g"/>
+  <navPoint><navLabel><text>Gen 5</text></navLabel><content src="b.xhtml#t5"/></navPoint>
+</navPoint>
+<navPoint><navLabel><text>Exodus</text></navLabel><content src="c.xhtml#e"/>
+  <navPoint><navLabel><text>Exod 3</text></navLabel><content src="c.xhtml#t3"/></navPoint>
+</navPoint>
+<navPoint><navLabel><text>Leviticus</text></navLabel><content src="d.xhtml#l"/></navPoint>
+</navMap></ncx>'''
+
+
+def _run_leveler(html):
+    s = _soup(html)
+    t = NavDepthHeadingLeveler()
+    t.set_style_context(None, TocIndex.from_ncx(NCX))
+    if t.detect(s):
+        t.transform(s, lambda *_: None)
+    return s
+
+
+def test_nav_depth_relevels_a_flat_publisher_outline():
+    s = _run_leveler('<div id="b_g"><h1>Genesis</h1><h1>Name</h1><p>x</p><h1>Authorship</h1></div>'
+                     '<h1>5</h1><p id="b_t5">Text</p>'
+                     '<div id="c_e"><h1>Exodus</h1><h1>Name</h1></div><h1>3</h1><p id="c_t3">Text</p>'
+                     '<div id="d_l"><h1>Leviticus</h1></div>')
+    got = [(h.name, h.get_text(strip=True)) for h in s.find_all(['h1', 'h2', 'h3'])]
+    assert got == [('h1', 'Genesis'), ('h2', 'Name'), ('h2', 'Authorship'), ('h2', 'Gen 5'),
+                   ('h1', 'Exodus'), ('h2', 'Name'), ('h2', 'Exod 3'), ('h1', 'Leviticus')]
+
+
+def test_nav_depth_is_inert_when_the_markup_already_agrees():
+    html = ('<div id="b_g"><h1>Genesis</h1><h2>Name</h2></div><div id="c_e"><h1>Exodus</h1></div>'
+            '<div id="d_l"><h1>Leviticus</h1></div>')
+    s = _run_leveler(html)
+    assert [h.name for h in s.find_all(['h1', 'h2'])] == ['h1', 'h2', 'h1', 'h1']
+
+
+def test_chapter_container_div_is_not_turned_into_a_heading():
+    s = _soup('<div class="chapter" id="c"><h1>Genesis</h1><p>a</p><p>b</p></div>'
+              '<div class="chaptertitle">Exodus</div>')
+    DivToSemanticConverter().transform(s, lambda *_: None)
+    assert s.find(id='c').name == 'div'              # the container stays a container
+    assert s.find(['h1', 'h2'], string='Exodus') is not None
+
+
+# --- PDF lane: bare markers and marker-only headings ------------------------------------------
+
+def test_pdf_bare_heading_markers_dropped_and_marker_headings_reattached():
+    src = 'Para one ends\n\n##\n\n## [^244]\n\nNext para\n\n# #\n\n```\n##\n```'
+    out, n = A._drop_empty_heading_markers(src)
+    assert n == 3
+    assert out == 'Para one ends[^244]\n\nNext para\n\n```\n##\n```'
+
+
+# --- one chapter title split over several headings ---------------------------------------------
+
+SPLIT_NCX = '''<ncx xmlns="http://www.daisy.org/z3986/2005/ncx/"><navMap>
+<navPoint><navLabel><text>2. Blackstone’s “Last Tear”: Productive Melancholia</text></navLabel>
+  <content src="t.xhtml#ch02"/></navPoint>
+<navPoint><navLabel><text>4. Terror and the Law</text></navLabel><content src="t.xhtml#ch04"/></navPoint>
+</navMap></ncx>'''
+
+
+def _run_merger(html):
+    s = _soup(html)
+    t = NavLabelHeadingMerger()
+    t.set_style_context(None, TocIndex.from_ncx(SPLIT_NCX))
+    if t.detect(s):
+        t.transform(s, lambda *_: None)
+    return s
+
+
+def test_split_chapter_title_is_rejoined_when_the_nav_label_is_the_join():
+    # Loving Justice: number / title / subtitle as three <h1>s (classes cn, ct, cs).
+    s = _run_merger('<section id="t_ch02"><h1 class="cn"><a id="p27"></a>2</h1>'
+                    '<h1 class="ct">Blackstone’s “Last Tear”</h1><h1 class="cs">Productive Melancholia</h1>'
+                    '<p>Body.</p></section>')
+    hs = s.find_all('h1')
+    assert [h.get_text(strip=True) for h in hs] == ['2. Blackstone’s “Last Tear”: Productive Melancholia']
+    assert s.find(id='p27') is not None                      # page anchor survives
+
+
+def test_split_title_merge_refuses_when_the_join_is_not_the_label():
+    s = _run_merger('<section id="t_ch02"><h1>2</h1><h1>Something Else Entirely</h1><p>x</p></section>')
+    assert len(s.find_all('h1')) == 2
+
+
+def test_split_title_merge_leaves_a_heading_that_already_is_the_label():
+    s = _run_merger('<section id="t_ch04"><h1>4. Terror and the Law</h1><h1>Next Part</h1></section>')
+    assert len(s.find_all('h1')) == 2
+
+
+def test_bare_chapter_number_merges_into_its_title_heading():
+    s = _soup('<h1>1</h1><h1>THE MOTIVATIONS</h1><p>x</p><h1>Part I:</h1><h1>Divergent Strategies</h1><p>y</p>')
+    assert HO.merge_number_headings(s) == 2
+    assert [h.get_text() for h in s.find_all('h1')] == ['1 THE MOTIVATIONS', 'Part I: Divergent Strategies']
+
+
+def test_bare_number_merge_refuses_a_label_or_content_in_between():
+    s = _soup('<h1>Part 1</h1><h1>Chapter 1</h1><p>x</p><h1>2</h1><p>text</p><h1>Title</h1><h2>3</h2><h1>T</h1>')
+    assert HO.merge_number_headings(s) == 0

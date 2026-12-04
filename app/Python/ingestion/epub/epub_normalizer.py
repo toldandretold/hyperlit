@@ -199,11 +199,14 @@ from ingestion.epub.headingMatching import (  # noqa: E402,F401
     DivToSemanticConverter,
     CSSClassHeadingDetector,
     StyleHeadingDetector,
+    NavLabelHeadingMerger,
+    NavDepthHeadingLeveler,
 )
 from ingestion.epub.footnoteMatching import (  # noqa: E402,F401
     Epub3SemanticFootnoteDetector,
     AriaRoleFootnoteDetector,
     ClassPatternFootnoteDetector,
+    PubPubInlineNoteFootnoteDetector,
     NotesClassFootnoteDetector,
     BlindNotesFootnoteDetector,
     TableFootnoteDetector,
@@ -253,11 +256,15 @@ TRANSFORM_PIPELINE = [
     ImageProcessor(),                   # Copy images to storage, fix paths, convert to <figure>
     StyledSuperscriptFootnoteDetector(),  # CSS-superscript markers + numbered self-anchored defs — MUST run
                                         # before SectionUnwrapper (which div.unwrap()s the id-bearing def blocks)
+    NavLabelHeadingMerger(),            # One chapter title split over consecutive headings, joined when the nav label is their join
+    NavDepthHeadingLeveler(),           # Levels from the toc.ncx nesting when <hN> contradicts it — MUST run
+                                        # before SectionUnwrapper (nav targets are often the container ids it drops)
     SectionUnwrapper(),                 # Unwrap section/div containers for node chunking
 
     # Phase 2: Footnote detection (multiple strategies, results accumulate)
     Epub3SemanticFootnoteDetector(),
     AriaRoleFootnoteDetector(),
+    PubPubInlineNoteFootnoteDetector(),  # PubPub: <span data-value> markers + unlinked end list (before ClassPattern)
     ClassPatternFootnoteDetector(),
     NotesClassFootnoteDetector(),       # Publisher format: <p class="notes"><a id="...">
     BlindNotesFootnoteDetector(),        # Blind notes: reversed "GO TO NOTE…" back-link, no in-text marker (PRH)
@@ -682,6 +689,7 @@ class EpubNormalizer:
     _DETECTOR_NEEDS = {
         'Epub3SemanticFootnoteDetector': 'epub:type="footnote"/"noteref" attributes (EPUB3 W3C semantics)',
         'AriaRoleFootnoteDetector': 'role="doc-footnote"/"doc-noteref" ARIA attributes',
+        'PubPubInlineNoteFootnoteDetector': '<span class="footnote" data-node-type="footnote" data-value=…> markers + a PubPub end list of <li><span id="fn-N-bottom"> entries',
         'ClassPatternFootnoteDetector': 'elements with footnote/endnote/fn CSS class names',
         'NotesClassFootnoteDetector': '<p class="notes"> definitions with a child anchor that has a backlink',
         'BlindNotesFootnoteDetector': 'a back-of-book note (<ol class="blindnotes">) whose only link is a reversed <p class="link_to_text"><a href="#X"> back-link to an empty <span id="X"/> in-text anchor (no forward marker)',
@@ -745,6 +753,10 @@ class EpubNormalizer:
     # The heading-detection strategies (Phase 1) — recover real <h1>/<h2>/<h3> from the varied ways
     # publishers fake headings. Keyed by class name → the markup-and-level map each one looks for.
     _HEADING_NEEDS = {
+        'NavLabelHeadingMerger': 'consecutive same-level headings (number / title / subtitle) whose joined text '
+                                 'equals the toc.ncx label of the nav entry pointing at the first',
+        'NavDepthHeadingLeveler': 'toc.ncx nesting depth → heading level, only when the <hN> markup '
+                                  'contradicts the nav; unlisted headings go beneath the listed one before them',
         'CalibreSpanHeadingDetector': 'font-sized <span> classes → calibre5 (1.67em) → h1, '
                                       'calibre8 (1.29em) → h2, bold → h3',
         'SectionNumberHeadingDetector': 'bold section-numbered <blockquote>/<div> (1.→h1, 1.1.→h2, '

@@ -168,7 +168,7 @@ IMPORT ─ by file extension  (ProcessDocumentImportJob match)
 │  └─ DOCX  strip_docx_metadata.py · normalize_docx_headings.py (outlineLvl → "heading N",
 │           else pandoc emits NO headings at all) + pandoc --wrap=none → html
 └─ BACKEND  process_document.py (DOC_PASSES, the orchestrator) · _doc_shared.py (shared helpers)  GOAL → nodes + footnotes + references + audit + assessment
-   ├─ LOAD     load.py — LoadDocument(+footnote_meta→is_stem) · SafariRtlFix · SplitBibliographyParagraphs · [STEM wackSTEM branch]
+   ├─ LOAD     load.py — LoadDocument(+footnote_meta→is_stem) · SafariRtlFix · RepairHeadingOutline (heading_outline.py: empty / paragraph-in-heading / missed numbered heading / level gaps) · SplitBibliographyParagraphs · [STEM wackSTEM branch]
    ├─ EXTRACT  bibliography.py(extract_bibliography) · grobid_client.py (opt-in GROBID reference
    │           segmentation: env GROBID_URL + source PDF → ML path, regex fallback)
    │           · strategy.py(analyze_document_structure →

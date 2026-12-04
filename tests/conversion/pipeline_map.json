@@ -351,6 +351,10 @@
       "band": "backend",
       "role": "LOAD / input prep — parse HTML · Safari rtl fix · split bib paragraphs"
     },
+    "digestion/load/heading_outline.py": {
+      "band": "backend",
+      "role": "RepairHeadingOutline DocPass — drop empty headings · split bold-led paragraph headings · promote a provably missed numbered heading · close level gaps (every HTML-borne lane)"
+    },
     "digestion/bibliographyExtraction/bib_passes.py": {
       "band": "backend",
       "role": "bibliography DocPasses (StemBibliography · ExtractBibliography)"

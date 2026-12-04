@@ -622,6 +622,16 @@ class CanonicalSourceMatcher
         string $method = 'openalex_doi'
     ): CanonicalSource {
         $canonical = $this->upsertCanonicalFromNormalised($normalised, $foundationSource, false);
+        // A WebFetch page is never a version of an identifier-backed work: it is
+        // evidence read for a citation, at best a page ABOUT the work. Its only
+        // canonical is the URL-keyed web one (linkWebSourceToCanonical). The
+        // canonical is still returned — the reference IS that work.
+        if (\App\Services\Licensing\HostingPolicy::isWebEvidence($library)) {
+            Log::warning('Refused to link a web page as a version of a work', [
+                'book' => $library->book, 'canonical' => $canonical->id, 'method' => $method,
+            ]);
+            return $canonical;
+        }
         $this->linkLibraryToCanonical($library, $canonical, 1.0, $method, false);
         return $canonical;
     }

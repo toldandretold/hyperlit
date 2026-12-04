@@ -1,0 +1,31 @@
+{
+    "name": "federal_discrimination_law_2016",
+    "description": "Federal Discrimination Law (AHRC 2016, Word). 3,381 Word footnotes. Before: 300s+ timeout in the audit (quadratic find_previous), 8,711 markers (every bracketed year/paragraph number wired to a note), and quoted judgment paragraphs \"[80] ...\" read as definitions. Headings: \"FDL Section Heading 1/2\" carry their level in the name; unnumbered \"abc\"/\"Roman\" sub-heading styles inherit Section Heading 2 (known limit).",
+    "book_id": "federal_discrimination_law_2016",
+    "citation_style": "none",
+    "footnote_strategy": "no_footnotes",
+    "pipeline": "docx",
+    "expected": {
+        "references_count": 0,
+        "footnotes_count": 3381,
+        "audit_gaps": 0,
+        "footnote_strategy": "no_footnotes",
+        "citation_style": "none",
+        "footnote_links": [
+            {
+                "marker": "1",
+                "content_contains": "Disability Discriminatio"
+            },
+            {
+                "marker": "2",
+                "content_contains": "Redress for unlawful dis"
+            },
+            {
+                "marker": "3",
+                "content_contains": "Note that the Federal Ma"
+            }
+        ]
+    },
+    "license": "CC BY 4.0 (AHRC); embedded images replaced by 1x1 placeholders because the licence excludes photographs/logos -> committable",
+    "source": "downloaded open-licence work, added 2026-12-05 (EPUB/Word outline + footnote coverage)"
+}

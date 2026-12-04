@@ -79,6 +79,74 @@ def test_class_pattern_no_false_positive(soup):
     assert E.ClassPatternFootnoteDetector().detect(soup(PLAIN)) is False
 
 
+def test_class_pattern_skips_a_notes_wrapper_around_the_entries(soup):
+    # Loving Justice: <div class="notes"> wraps each chapter's <div class="endnote"> entries. The
+    # wrapper used to claim every child anchor, so 614 notes became 7 chapter-sized blobs.
+    s = soup('<body><p>A<a class="enref" href="#en1">1</a> B<a class="enref" href="#en2">2</a></p>'
+             '<div class="notes">'
+             '<div class="endnote"><p class="en"><a id="en1" href="#en1r">1</a> First note.</p></div>'
+             '<div class="endnote"><p class="en"><a id="en2" href="#en2r">2</a> Second note.</p></div>'
+             '</div></body>')
+    _, log = _logs()
+    out = E.ClassPatternFootnoteDetector().transform(s, log)
+    by_id = {f['id']: f['element'].get_text(' ', strip=True) for f in out['footnotes']}
+    assert set(by_id) == {'en1', 'en2'}
+    assert 'Second' not in by_id['en1'] and 'First' not in by_id['en2']
+
+
+PUBPUB = ('<body><p>Claim.<span class="footnote" data-node-type="footnote" '
+          'data-value="&lt;p&gt;Searle 1980.&lt;/p&gt;">1</span> Again.<span class="footnote" '
+          'data-node-type="footnote" data-value="&lt;p&gt;&lt;em&gt;Id&lt;/em&gt;.&lt;/p&gt;">2</span>{extra}</p>'
+          '<section id="footnotes" class="pub-notes"><h1>Footnotes</h1><ol>'
+          '<li><p><span id="fn-0-bottom"><span></span></span></p><p>Searle 1980.</p>'
+          '<p><a href="#fn-0-inline" class="return-link">↩︎</a></p></li>'
+          '<li><p><span id="fn-1-bottom"><span></span></span></p><p><em>Id</em>.</p>'
+          '<p><a href="#fn-1-inline" class="return-link">↩︎</a></p></li>'
+          '</ol></section></body>')
+
+
+def test_pubpub_pairs_markers_with_the_end_list_by_order_and_text(soup):
+    s = soup(PUBPUB.format(extra=''))
+    det = E.PubPubInlineNoteFootnoteDetector()
+    assert det.detect(s) is True
+    _, log = _logs()
+    out = det.transform(s, log)
+    assert [f['id'] for f in out['footnotes']] == ['fn-0-bottom', 'fn-1-bottom']
+    assert [r['target_id'] for r in out['noterefs']] == ['fn-0-bottom', 'fn-1-bottom']
+    assert out['noterefs'][0]['element'].name == 'a'                 # linker converts only <a>/<sup>
+    assert 'data-value' not in out['noterefs'][0]['element'].attrs   # the note copy leaves the body
+    assert out['footnotes'][0]['element'].get_text(' ', strip=True) == 'Searle 1980.'   # no ↩︎, no shell
+
+
+def test_pubpub_leaves_a_marker_unlinked_when_order_and_text_disagree(soup):
+    # A third marker whose note text is "Id." again: order says entry 2 (absent), and two entries
+    # are not free for it — "Id." recurs, so text alone must not choose. Unlinked, never guessed.
+    s = soup(PUBPUB.format(extra='<span class="footnote" data-node-type="footnote" '
+                                 'data-value="&lt;p&gt;Unknown note.&lt;/p&gt;">3</span>'))
+    _, log = _logs()
+    out = E.PubPubInlineNoteFootnoteDetector().transform(s, log)
+    assert len(out['noterefs']) == 2
+
+
+def test_class_pattern_does_not_register_a_whole_notes_section(soup):
+    s = soup('<body><section id="footnotes" class="pub-notes"><h1>Footnotes</h1><ol>'
+             '<li><p>One.</p></li><li><p>Two.</p></li></ol></section></body>')
+    _, log = _logs()
+    out = E.ClassPatternFootnoteDetector().transform(s, log)
+    assert 'footnotes' not in [f['id'] for f in out['footnotes']]
+
+
+def test_class_pattern_keeps_a_single_nested_note_whole(soup):
+    # One note wrapped twice (div.footnote > p.fn) is NOT a container: keep the outer element so
+    # every paragraph of a multi-paragraph note survives.
+    s = soup('<body><div class="footnote"><p class="fn"><a id="fn1" href="#r1">1</a> Para one.</p>'
+             '<p>Para two.</p></div></body>')
+    _, log = _logs()
+    out = E.ClassPatternFootnoteDetector().transform(s, log)
+    assert [f['id'] for f in out['footnotes']] == ['fn1']
+    assert 'Para two.' in out['footnotes'][0]['element'].get_text(' ', strip=True)
+
+
 # ---------------------------------------------------------------------------
 # NotesClassFootnoteDetector — <p class="notes"> with child anchor + backlink
 # ---------------------------------------------------------------------------

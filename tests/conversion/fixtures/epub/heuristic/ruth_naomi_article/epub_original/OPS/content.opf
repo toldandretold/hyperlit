@@ -1,0 +1,34 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<package xmlns="http://www.idpf.org/2007/opf" unique-identifier="BookId" version="2.0">
+	<metadata xmlns:dc="http://purl.org/dc/elements/1.1/" xmlns:dcterms="http://purl.org/dc/terms/" xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance" xmlns:opf="http://www.idpf.org/2007/opf">	<dc:title>The message of the book Ruth: A reflection on Naomi&#x2019;s traumatic journey to Mara and back</dc:title>
+	<dc:creator>Raymond Potgieter and Hermanus Taute</dc:creator>
+	<dc:language>en</dc:language>
+	<dc:identifier id="BookId">IDS-54-2604</dc:identifier>
+	<dc:subject>General Fiction</dc:subject>
+	<dc:publisher>AOSIS</dc:publisher>
+	<dc:date>2020-09-23</dc:date>
+	<meta name="cover" content="coverdesign" />
+</metadata>
+<manifest>
+	<item id="toc" href="toc.ncx" media-type="application/x-dtbncx+xml" />
+	<item id="coverpage" href="CoverPage.html" media-type="application/xhtml+xml" />
+	<item id="ids-54-2604" href="IDS-54-2604.html" media-type="application/xhtml+xml" />
+	<item id="coverdesign" href="CoverDesign.jpg" media-type="image/jpeg" />
+	<item id="IDS-54-2604-f1" href="IDS-54-2604-F1.jpg" media-type="image/jpeg" />
+	<item id="IDS-54-2604-f2" href="IDS-54-2604-F2.jpg" media-type="image/jpeg" />
+	<item id="IDS-54-2604-f3" href="IDS-54-2604-F3.jpg" media-type="image/jpeg" />
+	<item id="IDS-54-2604-f4" href="IDS-54-2604-F4.jpg" media-type="image/jpeg" />
+	<item id="IDS-54-2604-f5" href="IDS-54-2604-F5.jpg" media-type="image/jpeg" />
+	<item id="IDS-54-2604-f6" href="IDS-54-2604-F6.jpg" media-type="image/jpeg" />
+	<item id="IDS-54-2604-f7" href="IDS-54-2604-F7.jpg" media-type="image/jpeg" />
+	<item id="symbol" href="symbol.jpg" media-type="image/jpeg" />
+	<item id="ids_css_final" href="IDS_css_final.css" media-type="text/css" />
+</manifest>
+<spine toc="toc">
+	<itemref idref="coverpage" linear="no" />
+	<itemref idref="ids-54-2604" />
+</spine>
+<guide>
+	<reference type="cover" title="Cover Page" href="CoverPage.html" />
+</guide>
+</package>

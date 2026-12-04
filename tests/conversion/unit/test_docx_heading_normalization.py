@@ -135,3 +135,48 @@ def test_normalize_rewrites_in_place_and_keeps_every_other_part(tmp_path):
         assert '<w:name w:val="heading 1"/>' in z.read('word/styles.xml').decode()
         # the document's reference to the style is untouched
         assert 'w:pStyle w:val="Heading"' in z.read('word/document.xml').decode()
+
+
+def _doc_using(*style_ids):
+    return '<w:document><w:body>' + ''.join(
+        f'<w:p><w:pPr><w:pStyle w:val="{s}"/></w:pPr></w:p>' for s in style_ids) + '</w:body></w:document>'
+
+
+def test_a_style_that_names_its_level_outranks_an_inherited_outline_level():
+    # Sentencing for Child Sexual Abuse in Institutional Contexts: "CSA heading 2" and "CSA heading 3"
+    # are both basedOn Word's Heading 1 (borrowed formatting), so by inheritance every chapter and
+    # section was level 1 — 127 headings, one flat list. The template ALSO declares Heading 1-5,
+    # unused, which used to claim every level and block the custom styles entirely.
+    xml = _styles(_style('Heading1', name='heading 1', outline=0),
+                  _style('Heading2', name='heading 2', outline=1),
+                  _style('Heading3', name='heading 3', outline=2),
+                  _style('CSAheading2', name='CSA heading 2', based_on='Heading1'),
+                  _style('CSAheading3', name='CSA heading 3', based_on='Heading1'),
+                  _style('CSAheadline4', name='CSA headline 4'))
+    doc = _doc_using('CSAheading2', 'CSAheading3', 'CSAheadline4')
+    assert plan_heading_renames(xml, doc) == [('CSAheading2', 'CSA heading 2', 'heading 2'),
+                                              ('CSAheading3', 'CSA heading 3', 'heading 3'),
+                                              ('CSAheadline4', 'CSA headline 4', 'heading 4')]
+
+
+def test_a_builtin_heading_the_document_uses_still_claims_its_level():
+    xml = _styles(_style('Heading2', name='heading 2', outline=1),
+                  _style('CSAheading2', name='CSA heading 2'))
+    assert plan_heading_renames(xml, _doc_using('Heading2', 'CSAheading2')) == []
+
+
+def test_a_style_s_own_outline_level_outranks_its_name():
+    xml = _styles(_style('Odd', name='House heading 3', outline=0))
+    assert plan_heading_renames(xml, _doc_using('Odd')) == [('Odd', 'House heading 3', 'heading 1')]
+
+
+def test_an_unused_style_cannot_take_a_level_from_a_used_one():
+    xml = _styles(_style('Unused', name='Old heading 2'),
+                  _style('Used', name='New heading 2'))
+    assert plan_heading_renames(xml, _doc_using('Used')) == [('Used', 'New heading 2', 'heading 2')]
+
+
+def test_an_unnumbered_custom_heading_name_is_not_given_a_level():
+    # "FDL abc Heading", "Chapter Heading": their rank would be a guess.
+    xml = _styles(_style('Abc', name='FDL abc Heading'), _style('Ch', name='Chapter Heading'))
+    assert plan_heading_renames(xml, _doc_using('Abc', 'Ch')) == []

@@ -15,7 +15,17 @@ CONTENTS CHECKS — the book's own printed Contents (parsed from the OCR pages b
   flat_outline          sections share the chapters' level (chapters do not stand above them)
   contents_entry_heading a printed Contents LINE ("1. Introduction … 1") became a heading
 
+NAV CHECKS — an EPUB carries its own outline (toc.ncx / nav.xhtml), a better reference than any
+printed Contents; entries are matched to headings by label:
+  nav_missing           a top-level nav division has no heading (grouping nodes and front-matter
+                        pages — cover, title page, copyright — excluded)
+  nav_level             a nav entry's heading is not below its nav parent's, or siblings under
+                        one nav parent sit at different levels (relational — depth numbers are
+                        not comparable across one NCX)
+  nav_order             matched headings appear out of the nav's order
+
 STRUCTURE CHECKS — every book, Contents or not:
+  empty_heading         a heading with no text (a blank ToC entry)
   level_skip            a heading two or more levels below the one before it (h1 → h3)
   number_heading        a heading that is only a page number (bare arabic, no period)
   numeral_sibling_levels  untitled numbered sections (I, II, III … / 1., 2., 3. …) — siblings
@@ -128,8 +138,11 @@ def _body(heads):
 
 def _running_key(text):
     t = text.casefold()
-    t = re.sub(r'^\s*(?:\d{1,4}(?:\.\d+)*|[ivxlc]{1,6})\b[\s.:|]*', '', t)
-    t = re.sub(r'[\s.:|]*\b(?:\d{1,4}(?:\.\d+)*|[ivxlc]{1,6})\s*$', '', t)
+    # a FOLIO is a bare page number set off by space or a rule ('56 The Networked …',
+    # 'Introduction | 23') — never a dotted section number or a verse range ('1.1–2: Salutation.'),
+    # which are part of the title and differ between genuinely different sections
+    t = re.sub(r'^\s*(?:\d{1,4}|[ivxlc]{1,6})(?:\s*\|\s*|\s+)(?=\D)', '', t)
+    t = re.sub(r'(?:\s*\|\s*|\s+)(?:\d{1,4}|[ivxlc]{1,6})\s*$', '', t)
     return re.sub(r'\s+', ' ', t).strip(' .:|')
 
 
@@ -160,7 +173,9 @@ def structure_findings(md):
         k = _running_key(t)
         # the remainder must be a TITLE: 'Chapter 2' / 'Chapter 3', 'VOLUME V', 'Exercise 1.22'
         # are labels whose number is their identity, not a folio
-        if len(k) < 4 or len(k.split()) < 2 or _REPEATABLE_RE.match(k):
+        # …and 'Gui Luan – Chapter 255' is a chapter's title, its number a label, not a folio
+        if (len(k) < 4 or len(k.split()) < 2 or _REPEATABLE_RE.match(k)
+                or re.search(r'(?i)\b(?:chapter|part|book|volume|section|episode|act|scene|lecture|lesson)$', k)):
             continue
         seen.setdefault(k, []).append(t)
     for k, occ in seen.items():
@@ -324,10 +339,215 @@ def _page_range_test(pages, toc_pages, entry_re, norm_title, toc_key):
     return test
 
 
-def lint_outline(md, pages=None):
+def outline_from_nodes(nodes_jsonl_path):
+    """The heading outline of a book that never had a main-text.md (epub / docx / html): one ATX
+    line per <hN> node, in order. Empty headings are kept as a bare '#' so empty_heading sees them."""
+    import json
+    lines = []
+    with open(nodes_jsonl_path, encoding='utf-8') as fh:
+        for line in fh:
+            try:
+                node = json.loads(line)
+            except ValueError:
+                continue
+            m = re.match(r'\s*<h([1-6])\b[^>]*>(.*?)</h\1>', node.get('content', '') or '', re.S)
+            if m:
+                text = re.sub(r'\s+', ' ', _plain(m.group(2)))
+                lines.append(('#' * int(m.group(1)) + ' ' + text).rstrip())
+            else:
+                lines.append('p')
+    return '\n'.join(lines)
+
+
+_NAV_FRONT_MATTER_RE = re.compile(
+    r'(?i)^(?:cover|cover page|title|title page|half ?title(?: page)?|copyright(?: page)?|'
+    r'dedication|epigraph|(?:table of )?contents|front matter|back matter|about the (?:author|publisher)s?|'
+    r'also by .*|praise for .*|start)$')
+
+
+def epub_nav_entries(epub_path):
+    """[(depth, label, src)] from an EPUB's toc.ncx (else its EPUB3 nav.xhtml). epub_path is an
+    unpacked directory or a .epub file. [] when there is none."""
+    import os
+    import zipfile
+    import xml.etree.ElementTree as ET
+    files = {}
+    try:
+        if os.path.isdir(epub_path):
+            for root, _d, names in os.walk(epub_path):
+                for n in names:
+                    if n.lower().endswith(('.ncx', '.xhtml', '.html', '.htm')):
+                        files[os.path.join(root, n)] = None
+            read = lambda k: open(k, 'rb').read()
+        else:
+            zf = zipfile.ZipFile(epub_path)
+            for n in zf.namelist():
+                if n.lower().endswith(('.ncx', '.xhtml', '.html', '.htm')):
+                    files[n] = None
+            read = zf.read
+    except Exception:
+        return []
+
+    def strip_ns(root):
+        for el in root.iter():
+            if isinstance(el.tag, str):
+                el.tag = re.sub(r'\{.*?\}', '', el.tag)
+        return root
+
+    out = []
+    for k in [k for k in files if k.lower().endswith('.ncx')][:1]:
+        try:
+            root = strip_ns(ET.fromstring(read(k)))
+        except Exception:
+            continue
+
+        def walk(node, depth):
+            for np in node.findall('navPoint'):
+                t = np.find('navLabel/text')
+                c = np.find('content')
+                out.append((depth, re.sub(r'\s+', ' ', (t.text or '') if t is not None else '').strip(),
+                            c.get('src', '') if c is not None else ''))
+                walk(np, depth + 1)
+        nav_map = root.find('navMap')
+        if nav_map is not None:
+            walk(nav_map, 1)
+    if out:
+        return out
+    for k in files:
+        if k.lower().endswith('.ncx'):
+            continue
+        try:
+            data = read(k)
+        except Exception:
+            continue
+        if b'epub:type="toc"' not in data and b"epub:type='toc'" not in data:
+            continue
+        try:
+            root = strip_ns(ET.fromstring(data))
+        except Exception:
+            continue
+        for nav in root.iter('nav'):
+            if 'toc' not in ' '.join(v for a, v in nav.attrib.items() if a.endswith('type')):
+                continue
+
+            def walk_ol(ol, depth):
+                for li in ol.findall('li'):
+                    a = li.find('a') if li.find('a') is not None else li.find('span')
+                    if a is not None:
+                        out.append((depth, re.sub(r'\s+', ' ', ''.join(a.itertext())).strip(), a.get('href', '')))
+                    for sub in li.findall('ol'):
+                        walk_ol(sub, depth + 1)
+            ol = nav.find('ol')
+            if ol is not None:
+                walk_ol(ol, 1)
+            return out
+    return out
+
+
+def _nav_norm(t):
+    return re.sub(r'[\W_]+', ' ', (t or '').casefold()).strip()
+
+
+def nav_findings(md, nav):
+    """{check: [example, …]} comparing the outline with the EPUB's own nav ({} when too small)."""
+    nav = [(d, l, s) for d, l, s in (nav or []) if l]
+    if len(nav) < 3:
+        return {}
+    f = {'nav_missing': [], 'nav_level': [], 'nav_order': []}
+    heads = parse_headings(md)
+    norms = [_nav_norm(t) for _i, _l, t in heads]
+    exact = {}
+    for k, n in enumerate(norms):
+        exact.setdefault(n, []).append(k)
+    used = set()
+    hits = {}          # nav index -> heading index
+    last = -1
+
+    def find(ln, after):
+        cands = [k for k in exact.get(ln, ()) if k not in used]
+        fwd = [k for k in cands if k > after]
+        if fwd or cands:
+            return (fwd or cands)[0]
+        if len(ln) < 4:
+            return None
+        best = None
+        for k, n in enumerate(norms):
+            if k in used or not n:
+                continue
+            short, long_ = (n, ln) if len(n) <= len(ln) else (ln, n)
+            if len(short) >= 4 and (long_.startswith(short) or long_.endswith(short)):
+                if k > after:
+                    return k
+                if best is None:
+                    best = k
+        return best
+
+    for idx, (d, label, _src) in enumerate(nav):
+        ln = _nav_norm(label)
+        if not ln:
+            continue
+        k = find(ln, last)
+        if k is not None:
+            used.add(k)
+            hits[idx] = k
+            last = k
+    top = min(d for d, _l, _s in nav)
+    for idx, (d, label, src) in enumerate(nav):
+        if d != top or idx in hits or _NAV_FRONT_MATTER_RE.match(label.strip()):
+            continue
+        # a grouping node ('Front Matter', 'Part One' as a bare container) opens the same file
+        # its first child does and has no heading of its own
+        nxt = nav[idx + 1] if idx + 1 < len(nav) else None
+        if nxt and nxt[0] > d and nxt[2].split('#')[0] == src.split('#')[0] and '#' not in src:
+            continue
+        f['nav_missing'].append(label[:80])
+    # Levels are judged RELATIONALLY — a nav's depth numbers are not comparable across a whole
+    # book (one NCX uses depth 2 for front-matter pages AND for 'Ps 1'), but nesting is: a
+    # matched entry sits below its nearest matched nav ancestor, and siblings under one parent
+    # share a level.
+    stack = []         # [(depth, nav idx)] of matched ancestors
+    siblings = {}      # parent nav idx (or None) -> [(level, label)]
+    for idx, (d, label, _src) in enumerate(nav):
+        while stack and stack[-1][0] >= d:
+            stack.pop()
+        if idx not in hits:
+            continue
+        lvl = heads[hits[idx]][1]
+        parent = stack[-1][1] if stack else None
+        if parent is not None and lvl <= heads[hits[parent]][1]:
+            f['nav_level'].append(f'h{lvl} not below its nav parent '
+                                  f'(h{heads[hits[parent]][1]} {nav[parent][1][:30]}) {label[:50]}')
+        siblings.setdefault(parent, []).append((lvl, label))
+        stack.append((d, idx))
+    for _parent, sibs in siblings.items():
+        levels = [l for l, _lab in sibs]
+        mode = max(set(levels), key=levels.count)
+        f['nav_level'].extend(f'h{l} (its nav siblings h{mode}) {lab[:60]}' for l, lab in sibs if l != mode)
+    order = [hits[i] for i in sorted(hits)]
+    labels = [nav[i][1] for i in sorted(hits)]
+    f['nav_order'].extend(labels[j][:60] for j in range(1, len(order)) if order[j] < order[j - 1])
+    return f
+
+
+def empty_heading_findings(md):
+    out, fenced = [], False
+    for i, line in enumerate((md or '').split('\n')):
+        if line.lstrip().startswith('```'):
+            fenced = not fenced
+            continue
+        if fenced:
+            continue
+        m = re.match(r'^(#{1,6})(?:[ \t]+(.*))?$', line)
+        if m and not _plain(m.group(2) or '').strip('# \t'):
+            out.append(f'line {i + 1}: empty h{len(m.group(1))}')
+    return {'empty_heading': out}
+
+
+def lint_outline(md, pages=None, nav=None):
     """All checks → {check: [examples]} (empty lists dropped)."""
     out = {}
-    for part in (structure_findings(md), contents_findings(md, pages)):
+    for part in (structure_findings(md), empty_heading_findings(md), contents_findings(md, pages),
+                 nav_findings(md, nav)):
         for k, v in part.items():
             if v:
                 out[k] = v

@@ -3584,6 +3584,39 @@ def _level_untitled_numeral_runs(combined):
     return '\n'.join(lines), changed
 
 
+def _drop_empty_heading_markers(combined):
+    """A bare '##' line (the OCR's heading marker with no title text) is a blank ToC entry —
+    35 of them in one article. Removed outside fenced code. A heading holding only footnote
+    markers ('## [^244]', 22 in world2000world) is re-attached to the paragraph above it, where
+    the marker was printed. Returns (combined, n)."""
+    lines, out, fenced, n, skip_blank = combined.split('\n'), [], False, 0, False
+    for line in lines:
+        if line.lstrip().startswith('```'):
+            fenced = not fenced
+        if not fenced and re.match(r'^#{1,6}[ \t]*[#*_ \t]*$', line):
+            n += 1
+            skip_blank = not out or not out[-1].strip()   # don't leave a double blank behind
+            continue
+        # a heading holding ONLY footnote markers ('## [^244]') is the end of the paragraph
+        # before it, cut off by the page break: the markers go back onto that paragraph
+        fm = None if fenced else re.match(r'^#{1,6}[ \t]*((?:\[\^\d+\][ \t]*)+)$', line)
+        if fm:
+            k = len(out) - 1
+            while k >= 0 and not out[k].strip():
+                k -= 1
+            if k >= 0 and not re.match(r'^(?:#{1,6}\s|```|\[\^\d+\]:)', out[k]):
+                out[k] = out[k].rstrip() + re.sub(r'\s+', '', fm.group(1))
+                n += 1
+                skip_blank = not out[-1].strip()
+                continue
+        if skip_blank and not line.strip():
+            skip_blank = False
+            continue
+        skip_blank = False
+        out.append(line)
+    return ('\n'.join(out), n) if n else (combined, 0)
+
+
 def _close_heading_level_gaps(combined):
     """Make every heading exactly one level below its parent, keeping the tree.
 
@@ -5074,6 +5107,9 @@ def assemble_markdown(response_dict, classification="unknown", footnote_meta=Non
 
     # LAST heading pass: every heading-level decision above is final, so close the gaps they
     # left (the numbered-section leveller and the geometry passes can each open one).
+    combined, _n_empty = _drop_empty_heading_markers(combined)
+    if _n_empty:
+        print(f"  Dropped {_n_empty} empty heading marker(s) (a bare '##' the OCR emitted with no title)")
     combined, _n_gap = _close_heading_level_gaps(combined)
     if _n_gap:
         print(f"  Closed {_n_gap} skipped heading level(s) (h1→h3 and the like) — same tree, no gaps")

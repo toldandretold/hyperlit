@@ -1,0 +1,43 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<package version="3.0" xmlns="http://www.idpf.org/2007/opf" unique-identifier="epub-id-1" prefix="ibooks: http://vocabulary.itunes.apple.com/rdf/ibooks/vocabulary-extensions-1.0/">
+  <metadata xmlns:dc="http://purl.org/dc/elements/1.1/" xmlns:opf="http://www.idpf.org/2007/opf">
+    <dc:identifier id="epub-id-1">urn:uuid:18607c90-58e9-44bc-8f78-305ad9d7923a</dc:identifier>
+    <dc:title id="epub-title-1">Deconstructing Legal Text: Object-Oriented Design in Legal Adjudication</dc:title>
+    <dc:date id="epub-date"></dc:date>
+    <dc:language>en</dc:language>
+    <dc:creator id="epub-creator-1">Megan Ma</dc:creator>
+    <meta refines="#epub-creator-1" property="role" scheme="marc:relators">aut</meta>
+    <dc:creator id="epub-creator-2">Dmitriy Podkopaev</dc:creator>
+    <meta refines="#epub-creator-2" property="role" scheme="marc:relators">aut</meta>
+    <dc:creator id="epub-creator-3">Avalon Campbell-Cousins</dc:creator>
+    <meta refines="#epub-creator-3" property="role" scheme="marc:relators">aut</meta>
+    <dc:creator id="epub-creator-4">Adam Nicholas</dc:creator>
+    <meta refines="#epub-creator-4" property="role" scheme="marc:relators">aut</meta>
+    <meta property="dcterms:modified">2021-05-10T19:42:29Z</meta>
+  </metadata>
+  <manifest>
+    <item id="ncx" href="toc.ncx" media-type="application/x-dtbncx+xml" />
+    <item id="nav" href="nav.xhtml" media-type="application/xhtml+xml" properties="nav" />
+    <item id="stylesheet1" href="styles/stylesheet1.css" media-type="text/css" />
+    <item id="title_page_xhtml" href="text/title_page.xhtml" media-type="application/xhtml+xml" />
+    <item id="ch001_xhtml" href="text/ch001.xhtml" media-type="application/xhtml+xml" />
+    <item id="ch002_xhtml" href="text/ch002.xhtml" media-type="application/xhtml+xml" />
+    <item id="file8_bin" href="media/file8.bin" media-type="application/octet-stream" />
+    <item id="file7_bin" href="media/file7.bin" media-type="application/octet-stream" />
+    <item id="file6_bin" href="media/file6.bin" media-type="application/octet-stream" />
+    <item id="file5_bin" href="media/file5.bin" media-type="application/octet-stream" />
+    <item id="file4_bin" href="media/file4.bin" media-type="application/octet-stream" />
+    <item id="file3_bin" href="media/file3.bin" media-type="application/octet-stream" />
+    <item id="file2_bin" href="media/file2.bin" media-type="application/octet-stream" />
+    <item id="file1_png" href="media/file1.png" media-type="image/png" />
+    <item id="file0_png" href="media/file0.png" media-type="image/png" />
+  </manifest>
+  <spine toc="ncx">
+    <itemref idref="title_page_xhtml" linear="yes" />
+    <itemref idref="ch001_xhtml" />
+    <itemref idref="ch002_xhtml" />
+  </spine>
+  <guide>
+    <reference type="toc" title="Deconstructing Legal Text: Object-Oriented Design in Legal Adjudication" href="nav.xhtml" />
+  </guide>
+</package>

@@ -651,8 +651,11 @@ test('a web page held for a BOOK is never a quote target, but a web page held fo
         '<p id="20" data-node-id="' . $citing['book'] . '_n2">It was reported that "' . $newsQuote
         . '" <a href="#news2020" class="in-text-citation">(News 2020)</a>.</p>');
 
-    $webCopy = function (string $title, string $ref, string $bibType, string $quote) use ($citing) {
-        $w = hxSeedHeldWork(null, $title);
+    // A held web copy's canonical is the URL-keyed WEB one (linkWebSourceToCanonical);
+    // the book's is whatever the scan made it — and BestVersionService refuses a
+    // web page as a book's version, so the book case is closed twice over.
+    $webCopy = function (string $title, string $ref, string $bibType, string $quote, ?string $canonicalType) use ($citing) {
+        $w = hxSeedHeldWork(null, $title, ['type' => $canonicalType]);
         hxDb()->table('library')->where('book', $w['book'])->update(['type' => 'web_source']);
         hxSeedNode($w['book'], $w['book'] . '_n1', 1,
             '<p id="1" data-node-id="' . $w['book'] . '_n1">Contents: 4 ' . $quote . ' 5 Engaging with Luddism</p>');
@@ -666,8 +669,8 @@ test('a web page held for a BOOK is never a quote target, but a web page held fo
 
         return $w;
     };
-    $webCopy('HX Times of the Technoculture', 'webster1999', 'book', $bookQuote);
-    $news = $webCopy('HX A News Report', 'news2020', 'news-article', $newsQuote);
+    $webCopy('HX Times of the Technoculture', 'webster1999', 'book', $bookQuote, null);
+    $news = $webCopy('HX A News Report', 'news2020', 'news-article', $newsQuote, 'web');
 
     $runId = (string) Str::uuid();
     hxDb()->table('hypercite_runs')->insert([

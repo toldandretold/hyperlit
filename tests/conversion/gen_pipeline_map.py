@@ -83,7 +83,8 @@ _DIGESTION_TAIL = [
 # in the shared backend can be invisible (a bug in any of them needs a findable owner). Add a pass → add
 # a row here (and the node, if new). LOAD = input prep; STEMBIB = the alternate STEM (numeric-ref) branch.
 _DOC_PASS_NODE = {
-    'LoadDocument': 'LOAD', 'SafariRtlFix': 'LOAD', 'SplitBibliographyParagraphs': 'LOAD',
+    'LoadDocument': 'LOAD', 'SafariRtlFix': 'LOAD', 'RepairHeadingOutline': 'LOAD',
+    'SplitBibliographyParagraphs': 'LOAD',
     # --markdown-source only (a user's own .md): input prep, citation re-linking, body cleanup.
     'StripObsidianBlockIds': 'LOAD', 'ResolveVaultCitationLinks': 'LINK',
     'RemoveMarkdownFootnoteDefinitions': 'EMIT',
@@ -226,7 +227,7 @@ def build():
                       'codeRef': f'{_pass_file(clsname)}:{clsname}', 'description': p.description}
     # LOAD = the input-prep group (load the ingested HTML + Safari/bib cleanup); STEMBIB = the alternate
     # STEM (numeric-[N]-ref) bibliography branch. Both derived from the real passes so they can't go stale.
-    _load_group = ['LoadDocument', 'SafariRtlFix', 'SplitBibliographyParagraphs']
+    _load_group = ['LoadDocument', 'SafariRtlFix', 'RepairHeadingOutline', 'SplitBibliographyParagraphs']
     nodes['LOAD'] = {'kind': 'digestion', 'noteKey': 'load', 'codeRef': f'{_pass_file("LoadDocument")}:LoadDocument',
                      'transforms': [{'name': n, 'file': _pass_file(n), 'description': _dp[n].description}
                                     for n in _load_group]}
@@ -385,7 +386,7 @@ ${PDF}
     DOCXP -->|html| LOAD
     subgraph CORE["② digestion — shared processing · process_document.py · DOC_PASSES"]
       direction TB
-      LOAD["load + input cleanup<br/>LoadDocument · SafariRtlFix · SplitBibliographyParagraphs"]
+      LOAD["load + input cleanup<br/>LoadDocument · SafariRtlFix · RepairHeadingOutline · SplitBibliographyParagraphs"]
       LOAD -->|"numeric [N] / wackSTEM refs"| STEMBIB["STEM bibliography · StemBibliography<br/>numeric-ref path — extract [N] bib + cites, SKIP footnote machinery"]
       STEMBIB -.->|"skips footnotes"| SPAN
       LOAD -->|"author–year / standard"| BIB["bibliographyExtraction · extract_bibliography"]

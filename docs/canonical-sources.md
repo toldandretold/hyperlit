@@ -147,6 +147,17 @@ Queue wrapper: `App\Jobs\CanonicalizeLibraryJob` (same idiom as `CitationPipelin
 
 A row whose owner said "not this" (`canonical_match_method` = `user_rejected` or `user_unlinked`, `CanonicalSourceMatcher::HUMAN_REJECTED_METHODS`) is skipped by `match()` unless `--force`: only the owner's own [check source] may link it again.
 
+## A web page is not a version of a book
+
+A WebFetch page (`library.type = 'web_source'`, creator `WebFetch`) is evidence citation review read, stored under the cited reference's own title, author and year. Its only legitimate canonical is the URL-keyed `type = 'web'` one that `CanonicalSourceMatcher::linkWebSourceToCanonical` mints. Until 2026-12-04, `LibraryStubWriter::createStubDirect` deduped a citation stub by title+year against the WHOLE library on `pgsql_admin`, so the Open Library wave adopted such a page as the book's stub and `linkStubToCanonical` linked it to the book's canonical. Wikipedia's article on *Decoding Reality* became Vedral's book, and Routledge's shop page became *Times of the Technoculture*. Citation review then checked claims about each book against that page, and hypercite detection matched quotes against its table of contents. The same dedup could equally have adopted someone's private book, a sub-book or a shelf render.
+
+Three guards now hold this, one per layer:
+- **The dedup** only matches public rows (or works `HostingPolicy` holds privately), never a sub-book and never web evidence.
+- **`linkFromNormalisedWork`** still returns the canonical but refuses to link a web-evidence row to it.
+- **`BestVersionService::bestPublicContentVersion`** never returns a `web_source` row for a canonical whose type is not `web`. This covers citation review, hypercite detection and `SingleWorkImporter`.
+
+Existing links are repaired by `php artisan library:unlink-web-impostors`, a dry run by default (`--apply`, `--book=`). It unlinks the page and clears any version pointer that names it. Each bibliography or footnote row that resolved by an identifier method but points at the page is repointed to a real citation stub linked to the same canonical. Rows that resolved BY the web fetch keep the page, because there it is honestly what was read. Guardrails: the web cases in `tests/Canonical/BestVersionServiceTest.php`.
+
 ## Undoing a wrong link — "Not the right source?"
 
 "Citation Verified" can be wrong, and until 2026-12-04 it had no undo. The case that forced it: Benkler's *The Wealth of Networks* was verified against a Semantic Scholar record that carried `10.2307/20455766`, which is actually Lior Strahilevitz's REVIEW of the book in the Yale Law Journal. `verifyAndLink()` overwrote the row's title/author/DOI/OA fields with nothing kept, and the [check source] button only renders for an UNLINKED book, so the owner had no way back.

@@ -84,25 +84,59 @@ def _effective_outline_level(styles, style_id, _depth=0):
     return None
 
 
-def plan_heading_renames(styles_xml):
-    """Decide which styles to rename, WITHOUT touching anything — the unit-testable half.
-    Returns [(style_id, old_name, builtin_name), ...] in document order."""
-    styles = _parse_styles(styles_xml)
+_PSTYLE_RE = re.compile(r'<w:pStyle\s+w:val="([^"]*)"\s*/>')
+# A custom style that NAMES its level: "CSA heading 3", "FDL Section Heading 2", "CSA headline 4".
+_NAMED_LEVEL_RE = re.compile(r'\bhead(?:ing|line)\s*([1-6])\s*$', re.IGNORECASE)
 
-    # Levels already spoken for, so we never mint a second "heading 1".
+
+def _named_level(name):
+    m = _NAMED_LEVEL_RE.search((name or '').strip())
+    return int(m.group(1)) if m else None
+
+
+def plan_heading_renames(styles_xml, document_xml=None):
+    """Decide which styles to rename, WITHOUT touching anything — the unit-testable half.
+    Returns [(style_id, old_name, builtin_name), ...] in document order.
+
+    A style's level comes from, in order: its OWN w:outlineLvl (the format's authority); else a
+    level its NAME states ("CSA heading 3"); else an outline level it merely INHERITS. The name
+    outranks inheritance because w:basedOn is how authors borrow FORMATTING: the Sentencing for
+    Child Sexual Abuse report bases both "CSA heading 2" and "CSA heading 3" on Word's Heading 1,
+    so by inheritance every chapter and section was level 1 — 127 headings, one flat list.
+
+    A level is CLAIMED by a builtin "heading N" style the document actually USES (given
+    document_xml; without it, by any declared one, the old rule). A template declares Heading 1-9
+    whether or not anyone uses them, and an unused builtin creates no ambiguity in the output.
+    Two custom styles wanting the same level: the first takes it (used styles first).
+    """
+    styles = _parse_styles(styles_xml)
+    used = set(_PSTYLE_RE.findall(document_xml)) if document_xml is not None else None
+
+    # Levels already spoken for, so we never mint a second "heading N" for a level in use.
     claimed = set()
-    for style in styles.values():
+    for style_id, style in styles.items():
         builtin = _BUILTIN_HEADING_RE.match((style['name'] or '').strip())
-        if builtin:
+        if builtin and (used is None or style_id in used):
             claimed.add(int(builtin.group(1)))
 
+    # First style at a level wins (pinned: duplicate names in the file we write back would be
+    # worse). Given the document, the styles it actually USES pick first, so an unused template
+    # style declared earlier can never take a level from a used one; an unused style takes a
+    # level only when nothing used wanted it.
+    order = list(styles.items())
+    if used is not None:
+        order.sort(key=lambda kv: kv[0] not in used)          # stable: used first, then unused
     renames = []
-    for style_id, style in styles.items():
+    for style_id, style in order:
         if style['type'] != 'paragraph':
             continue
         if _BUILTIN_HEADING_RE.match((style['name'] or '').strip()):
             continue                                   # already a heading pandoc will read
-        level = _effective_outline_level(styles, style_id)
+        if style['outline'] is not None:
+            level = style['outline']                   # its own declaration
+        else:
+            named = _named_level(style['name'])
+            level = (named - 1) if named is not None else _effective_outline_level(styles, style_id)
         if level is None or not 0 <= level <= 8:       # 9 is Word's "body text"
             continue
         target = level + 1
@@ -151,8 +185,10 @@ def normalize_headings(input_path, output_path=None):
             print("No word/styles.xml — nothing to normalize")
             return []
         styles_xml = zin.read(STYLES_PART).decode('utf-8', errors='replace')
+        document_xml = (zin.read('word/document.xml').decode('utf-8', errors='replace')
+                        if 'word/document.xml' in zin.namelist() else None)
 
-    renames = plan_heading_renames(styles_xml)
+    renames = plan_heading_renames(styles_xml, document_xml)
     if not renames:
         print("DOCX heading styles already pandoc-readable — no change")
         return []
@@ -177,8 +213,8 @@ def normalize_headings(input_path, output_path=None):
             os.remove(temp_path)
 
     for style_id, old_name, builtin in renames:
-        print(f"  Heading style '{old_name or style_id}' -> '{builtin}' (outline level declared "
-              f"by the document)")
+        print(f"  Heading style '{old_name or style_id}' -> '{builtin}' (level declared by the "
+              f"document: outline level or the style's own name)")
     print(f"Normalized {len(renames)} DOCX heading style(s) for pandoc")
     return renames
 

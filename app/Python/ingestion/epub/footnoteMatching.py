@@ -170,9 +170,35 @@ class ClassPatternFootnoteDetector(EpubTransform):
                             })
                             log(f"    Found footnote (list item): id={child_id}")
 
+        def _is_note_class(el):
+            cs = ' '.join(el.get('class', []))
+            return bool(cs) and any(re.search(p, cs, re.I) for p in self.FOOTNOTE_PATTERNS)
+
         for elem in soup.find_all(['aside', 'div', 'section', 'p', 'li']):
-            class_str = ' '.join(elem.get('class', []))
-            if any(re.search(p, class_str, re.I) for p in self.FOOTNOTE_PATTERNS):
+            if _is_note_class(elem):
+                # A WRAPPER around the note entries is not itself a note. Loving Justice
+                # (NYU Press) nests each chapter's notes as
+                #     <div class="notes"><div class="endnote"><p><a id="en1" …>1</a> …</p></div> …
+                # and "notes" matches \bnotes?\b, so the wrapper — first in document order —
+                # claimed EVERY child anchor id, each registered against the whole wrapper;
+                # the real <div class="endnote"> entries then found their ids already seen.
+                # 614 notes came out as 7 (one blob per chapter). An element holding two or
+                # more note-class descendants that each carry an anchor id is a container:
+                # skip it and let the entries register. (One nested note — a
+                # <div class="footnote"><p class="fn"> pair — keeps the outer element, so a
+                # multi-paragraph note keeps all its paragraphs.)
+                inner = [d for d in elem.find_all(['aside', 'div', 'section', 'p', 'li'])
+                         if _is_note_class(d) and (d.get('id') or d.find('a', id=True))]
+                # Same for a whole NOTES SECTION: PubPub's <section id="footnotes" class="pub-notes">
+                # holds an <h1>Footnotes</h1> and an <ol> of entries; registered as one "note", it was
+                # linked from the ToC's "Footnotes" entry — a wrong link, and the only one that book got.
+                is_section = elem.name in ('section', 'div', 'aside') and (
+                    elem.find(['h1', 'h2', 'h3', 'h4', 'h5', 'h6']) is not None
+                    or any(len(lst.find_all('li', recursive=False)) >= 2 for lst in elem.find_all(['ol', 'ul'])))
+                if len(inner) >= 2 or is_section:
+                    log(f"    Skipping note container <{elem.name} class=\"{' '.join(elem.get('class', []))}\">"
+                        f" ({len(inner)} note entries inside)")
+                    continue
                 elem_id = elem.get('id', '')
 
                 # A footnote definition is ONE element — register it once. Prefer the
@@ -221,6 +247,92 @@ class ClassPatternFootnoteDetector(EpubTransform):
                         'strategy': 'class_pattern'
                     })
 
+        return {'footnotes': footnotes, 'noterefs': noterefs}
+
+
+class PubPubInlineNoteFootnoteDetector(EpubTransform):
+    """
+    PubPub (KFG's open-access publishing platform) EPUB exports.
+
+    The in-text marker is a bare span with no link, carrying a COPY of its note:
+        <span id="dl62oxpcap" class="footnote" data-node-type="footnote"
+              data-value="&lt;p&gt;A thought-experiment …&lt;/p&gt;">2</span>
+    and the notes are an ordered list at the end whose back-links point at ids that do not exist:
+        <section id="footnotes" class="pub-notes"><ol>
+          <li><p><span id="fn-1-bottom">…</span></p><p>A thought-experiment …</p>
+              <p><a href="#fn-1-inline" class="return-link">↩︎</a></p></li> …
+
+    Nothing addresses anything, so no other detector can link them (Deconstructing Legal Text:
+    1 of 126 notes, and that one was the whole section, linked from the ToC). Pairing: marker i
+    takes list entry i when their TEXTS agree (data-value vs the entry), else the one entry whose
+    text alone matches it, else nothing. Order alone is not trusted — legal notes repeat "Id." and
+    "supra" constantly, which is also why text alone is not trusted either.
+    """
+
+    name = "PubPubInlineNoteFootnoteDetector"
+    description = "Detect PubPub data-value note spans and pair them with the notes list"
+    plain = ('PubPub exports: the in-text marker is a <span class="footnote" data-value="…"> carrying a copy '
+             'of its note, and the notes are an end list with no working links. Paired by order AND text.')
+
+    _BOTTOM_RE = re.compile(r'(?:^|_)fn-\d+-bottom$')
+
+    @staticmethod
+    def _norm(text):
+        return re.sub(r'\W+', '', (text or '').replace('↩︎', '').replace('↩', '')).lower()
+
+    def detect(self, soup) -> bool:
+        return soup.find('span', attrs={'data-node-type': 'footnote'}) is not None
+
+    def transform(self, soup, log) -> dict:
+        markers = soup.find_all('span', attrs={'data-node-type': 'footnote'})
+        entries = []
+        for span in soup.find_all('span', id=self._BOTTOM_RE):
+            li = span.find_parent('li')
+            if li is None:
+                continue
+            if not li.get('id'):
+                li['id'] = span['id']
+                del span['id']
+            holder = span.find_parent('p')
+            if holder is not None and holder.find_parent('li') is li and not holder.get_text(strip=True):
+                holder.decompose()      # PubPub's empty placeholder shell, not note text
+            entries.append(li)
+        texts = [self._norm(li.get_text(' ', strip=True)) for li in entries]
+        by_text = {}
+        for j, t in enumerate(texts):
+            by_text.setdefault(t, []).append(j)
+
+        footnotes, noterefs, used = [], [], set()
+        skipped = 0
+        for i, m in enumerate(markers):
+            v = self._norm(BeautifulSoup(m.get('data-value', ''), 'html.parser').get_text(' ', strip=True))
+            j = None
+            if v and i < len(texts) and texts[i] == v and i not in used:
+                j = i
+            elif v:
+                free = [k for k in by_text.get(v, []) if k not in used]
+                if len(free) == 1:
+                    j = free[0]
+            if j is None:
+                skipped += 1
+                continue
+            used.add(j)
+            li = entries[j]
+            for back in li.find_all('a', class_='return-link'):
+                holder = back.find_parent('p')
+                (holder if holder is not None and holder.get_text(strip=True) in ('↩︎', '↩') else back).decompose()
+            # convert_noteref_element emits a marker only from <a>/<sup>; the span's copy of the note
+            # is redundant once it is paired, and must not ride into the body text.
+            m.name = 'a'
+            for attr in ('data-value', 'data-node-type', 'data-date-structured-value', 'class'):
+                if attr in m.attrs:
+                    del m[attr]
+            m['href'] = '#' + li['id']
+            footnotes.append({'id': li['id'], 'element': li, 'type': 'footnote', 'strategy': 'pubpub_inline'})
+            noterefs.append({'element': m, 'target_id': li['id'],
+                             'original_marker': m.get_text(strip=True), 'strategy': 'pubpub_inline'})
+        log(f"    PubPub notes: {len(markers)} marker(s), {len(entries)} list entr(y/ies), "
+            f"{len(noterefs)} paired, {skipped} left unlinked (no order+text or unique-text match)")
         return {'footnotes': footnotes, 'noterefs': noterefs}
 
 

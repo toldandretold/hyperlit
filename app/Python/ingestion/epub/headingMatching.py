@@ -222,6 +222,14 @@ class DivToSemanticConverter(EpubTransform):
                 continue
 
             if 'heading' in class_str or 'title' in class_str or re.search(r'fmh|bmh|chap', class_str):
+                # A CONTAINER is not a heading: `chap` matches <div class="chapter"> — the wrapper
+                # around a whole chapter — and turning it into <h2> made every chapter of the New
+                # Oxford Annotated Bible one heading holding its title, sections and text. A heading
+                # is one line: no heading inside it, at most one block child, short text.
+                if (div.find(['h1', 'h2', 'h3', 'h4', 'h5', 'h6']) is not None
+                        or len(div.find_all(['p', 'div', 'ul', 'ol', 'table', 'blockquote'])) > 1
+                        or len(div.get_text(' ', strip=True)) > 300):
+                    continue
                 level = 2  # Default to h2 for publisher heading classes
                 match = re.search(r'[h_s]?(?P<level>\d+)', class_str)
                 if match:
@@ -787,3 +795,287 @@ class StyleHeadingDetector(EpubTransform):
             converted += 1
         log(f"    Recovered {converted} headings from the CSS font hierarchy")
         return {'headings_converted': converted}
+
+
+class NavLabelHeadingMerger(EpubTransform):
+    """One chapter title split across consecutive headings, re-joined when the NAV says so.
+
+    Loving Justice (NYU Press) prints each chapter opening as three <h1>s — the number, the title,
+    the subtitle (classes cn / ct / cs) — so the ToC carried '2', 'Blackstone's "Last Tear"' and
+    'Productive Melancholia and the Sense of No Ending' as three sibling chapters, the first two
+    with no text under them. Its toc.ncx labels the chapter once: '2. Blackstone's "Last Tear":
+    Productive Melancholia and the Sense of No Ending'.
+
+    Determinable, not guessed: from the heading a nav entry resolves to, take the run of headings
+    that follow it with nothing but empty anchors between them, at the same level; merge them only
+    when the run's joined text EQUALS the nav label (punctuation-insensitive) and the first heading
+    alone does not. The merged heading reads as the nav prints it; every id survives as an anchor.
+    """
+
+    name = "NavLabelHeadingMerger"
+    description = "Merge a chapter title split over consecutive headings when the toc.ncx label is their join"
+    plain = ('A chapter opening printed as several headings (number / title / subtitle) is re-joined into '
+             'one when the EPUB\'s own toc.ncx labels the chapter as exactly their concatenation.')
+
+    _HTAGS = ['h1', 'h2', 'h3', 'h4', 'h5', 'h6']
+    _MAX_RUN = 4
+
+    def __init__(self):
+        self.toc = None
+        self._merges = []
+
+    def set_style_context(self, profiler, toc_index):
+        self.toc = toc_index
+
+    @staticmethod
+    def _norm(t):
+        return re.sub(r'[\W_]+', ' ', (t or '').lower()).strip()
+
+    _TEXT_BLOCKS = ('p', 'li', 'blockquote', 'table', 'pre', 'dd', 'dt', 'figcaption')
+
+    def _following_headings(self, h):
+        """h plus the headings that follow it in DOCUMENT order with no text-bearing block between
+        — across wrapper divs and at any level (Sales and Leases: 'Chapter 1.' is an <h2> in one
+        <div>, its title an <h5> in the next). Safe because a run is only merged when its joined
+        text equals the nav label exactly."""
+        run = [h]
+        el = h
+        while len(run) < self._MAX_RUN:
+            el = el.find_next(lambda t: getattr(t, 'name', None) in self._HTAGS + list(self._TEXT_BLOCKS)
+                              and t.get_text(strip=True) and el not in t.parents)
+            if el is None or el.name not in self._HTAGS:
+                break
+            run.append(el)
+        return run
+
+    def detect(self, soup) -> bool:
+        self._merges = []
+        toc = self.toc
+        if not toc or not getattr(toc, '_depth', None):
+            return False
+        body = soup.body if soup.body else soup
+        by_id = {e.get('id'): e for e in body.find_all(id=True)}
+        resolver = NavDepthHeadingLeveler()
+        seen = set()
+        for pid in toc._depth:
+            el = by_id.get(pid)
+            label = (getattr(toc, 'original_label', {}) or {}).get(pid) or toc.label_for_id(pid)
+            if el is None or not label:
+                continue
+            h = resolver._resolve(el)
+            if h is None or id(h) in seen:
+                continue
+            want = self._norm(label)
+            if not want or self._norm(h.get_text(' ', strip=True)) == want:
+                continue
+            run = self._following_headings(h)
+            for k in range(2, len(run) + 1):
+                joined = self._norm(' '.join(x.get_text(' ', strip=True) for x in run[:k]))
+                if joined == want:
+                    self._merges.append((run[:k], label))
+                    seen.add(id(h))
+                    break
+                if not want.startswith(joined):
+                    break
+        return bool(self._merges)
+
+    def transform(self, soup, log) -> dict:
+        n = 0
+        for run, label in self._merges:
+            first = run[0]
+            if first.parent is None:
+                continue
+            ids = ([first['id']] if first.get('id') else []) + [e['id'] for x in run for e in x.find_all(id=True)]
+            ids += [x['id'] for x in run[1:] if x.get('id')]
+            keep_own = first.get('id')
+            log(f"    merged {[x.get_text(' ', strip=True)[:40] for x in run]} -> {label[:80]!r}")
+            first.clear()
+            for eid in ids:
+                if eid != keep_own:
+                    first.append(soup.new_tag('a', id=eid))
+            first.append(label)
+            for x in run[1:]:
+                x.decompose()
+            n += 1
+        log(f"    Merged {n} chapter title(s) split across consecutive headings (nav label = their join)")
+        return {'split_titles_merged': n}
+
+
+class NavDepthHeadingLeveler(EpubTransform):
+    """Take heading LEVELS from the EPUB's own table of contents (toc.ncx) when the markup's
+    <hN> contradicts it.
+
+    Publishers routinely tag every title <h1> and carry the real tier only in a class name: the
+    New Oxford Annotated Bible marks the book title ('Genesis', class chaptertitle), its
+    introduction sections ('Name', 'Authorship', class h1ib) and its chapter breaks all as <h1>,
+    so the reader's ToC listed 4,735 entries at one level. The nav document nests them, and it is
+    the EPUB's own authoritative outline.
+
+    A nav target is resolved to a heading (the target itself, the anchor's heading, or a target
+    container's FIRST block when that block is a heading), and accepted only when the heading's
+    text matches the nav label — a mis-anchored nav must not move headings. Then:
+      * nothing happens unless the matched headings' levels CONTRADICT the nav nesting (books
+        whose markup already agrees are untouched — the common case);
+      * a matched heading takes its nav depth's rank (shallowest matched depth → h1);
+      * an unmatched heading is placed relative to the nearest matched heading before it: the
+        same source level or higher becomes its child (it is not in the nav, so it is not a
+        division of the same rank), a deeper source level keeps its relative depth.
+    Runs before SectionUnwrapper, which discards the container ids many nav targets point at.
+    """
+
+    name = "NavDepthHeadingLeveler"
+    description = "Re-level headings from the toc.ncx nesting when the <hN> markup contradicts it"
+    plain = ('When an EPUB tags every title <h1> but its toc.ncx nests them (book > section), the '
+             'nav document wins: headings it lists take their nesting depth, headings it omits go '
+             'beneath the listed heading they follow. Inert when the markup already agrees.')
+
+    _HTAGS = ['h1', 'h2', 'h3', 'h4', 'h5', 'h6']
+    _MIN_MATCHED = 3
+
+    def __init__(self):
+        self.toc = None
+        self._plan = None
+
+    def set_style_context(self, profiler, toc_index):
+        self.toc = toc_index
+
+    @staticmethod
+    def _norm(t):
+        t = re.sub(r'\s+', ' ', (t or '')).strip().lower()
+        return re.sub(r'[\W_]+', ' ', t).strip()
+
+    def _label_matches(self, heading_text, label):
+        h, l = self._norm(heading_text), self._norm(label)
+        if not h or not l:
+            return False
+        if h == l:
+            return True
+        short, long_ = sorted((h, l), key=len)
+        return len(short) >= 4 and (long_.startswith(short) or long_.endswith(short))
+
+    def _resolve(self, el):
+        if el.name in self._HTAGS:
+            return el
+        parent = el.find_parent(self._HTAGS)
+        if parent is not None:
+            return parent
+        if el.name in ('a', 'span') and not el.get_text(strip=True):
+            nxt = el.find_next(lambda t: getattr(t, 'name', None) in self._HTAGS + ['p', 'li', 'blockquote'])
+            return nxt if nxt is not None and nxt.name in self._HTAGS else None
+        if el.name in ('div', 'section', 'body', 'article'):
+            first = el.find(lambda t: getattr(t, 'name', None) in self._HTAGS + ['p', 'li', 'blockquote', 'table']
+                            and (t.name in self._HTAGS or t.get_text(strip=True)))
+            return first if first is not None and first.name in self._HTAGS else None
+        return None
+
+    def _build_plan(self, soup):
+        toc = self.toc
+        if not toc or not getattr(toc, '_depth', None):
+            return None
+        body = soup.body if soup.body else soup
+        by_id = {e.get('id'): e for e in body.find_all(id=True)}
+        depth_of = {}
+        for pid, depth in toc._depth.items():
+            el = by_id.get(pid)
+            if el is None:
+                continue
+            h = self._resolve(el)
+            label = toc.label_for_id(pid)
+            if h is None or not label or not self._label_matches(h.get_text(' ', strip=True), label):
+                continue
+            depth_of[id(h)] = min(depth, depth_of.get(id(h), depth))
+        heads = body.find_all(self._HTAGS)
+        # A bare chapter NUMBER as a heading ('5' — a poetry chapter's drop-cap in an <h1>) is a
+        # meaningless ToC entry; when the block right after it is the nav target labelled for
+        # that chapter ('Job 5'), the heading takes the nav's label and depth.
+        self._renames = []
+        for h in heads:
+            t = h.get_text(' ', strip=True)
+            if not re.fullmatch(r'\d{1,3}', t):
+                continue
+            nxt = h.find_next(lambda e: getattr(e, 'name', None) in ('p', 'li', 'blockquote', 'div') + tuple(self._HTAGS))
+            if nxt is None or nxt.name in self._HTAGS:
+                continue
+            tgt = nxt if nxt.get('id') in toc._depth else nxt.find(lambda e: e.get('id') in toc._depth)
+            if tgt is None:
+                continue
+            label = toc.label_for_id(tgt['id']) or ''
+            m = re.fullmatch(r'(.*\S)\s+(\d{1,3})', label)
+            if m and m.group(2) == t:
+                self._renames.append((h, toc._depth[tgt['id']]))
+                depth_of[id(h)] = toc._depth[tgt['id']]
+        # nav entries naming a WHOLE file (no #fragment): that file's first heading
+        whole = getattr(toc, 'whole_file', None) or []
+        if whole:
+            # spine file names carry underscores themselves ('005_FM_acknowledgements_'), so a
+            # heading's file is found by the known prefixes, longest first, never by splitting
+            prefixes = sorted({p for p, _d, _l in whole}, key=len, reverse=True)
+            first_by_prefix = {}
+            for h in heads:
+                ids = ([h['id']] if h.get('id') else []) + [e.get('id') for e in h.find_all(id=True)]
+                for hid in ids:
+                    pre = next((p for p in prefixes if hid.startswith(p)), None)
+                    if pre:
+                        first_by_prefix.setdefault(pre, h)
+                        break
+            for prefix, depth, label in whole:
+                h = first_by_prefix.get(prefix)
+                if h is not None and self._label_matches(h.get_text(' ', strip=True), label):
+                    depth_of[id(h)] = min(depth, depth_of.get(id(h), depth))
+        if len(depth_of) < self._MIN_MATCHED:
+            return None
+        matched = [(h, depth_of[id(h)], int(h.name[1])) for h in heads if id(h) in depth_of]
+        # Does the markup contradict the nesting? Per depth, the dominant source level; a deeper
+        # depth must sit strictly deeper, and a heading off its depth's level is a contradiction.
+        by_depth = {}
+        for _h, d, l in matched:
+            by_depth.setdefault(d, []).append(l)
+        mode = {d: max(set(ls), key=ls.count) for d, ls in by_depth.items()}
+        conflicts = sum(1 for _h, d, l in matched if l != mode[d])
+        depths = sorted(mode)
+        conflicts += sum(len(by_depth[b]) for a, b in zip(depths, depths[1:]) if mode[b] <= mode[a])
+        if conflicts < 2:
+            return None
+        rank = {d: i + 1 for i, d in enumerate(depths)}
+        plan, anchor = [], None          # anchor = (source level, new level) of last matched
+        for h in heads:
+            src = int(h.name[1])
+            if id(h) in depth_of:
+                new = rank[depth_of[id(h)]]
+                anchor = (src, new)
+            elif anchor is None:
+                new = src
+            else:
+                a_src, a_new = anchor
+                new = a_new + (src - a_src) if src > a_src else a_new + 1
+            new = max(1, min(6, new))
+            if new != src:
+                plan.append((h, new))
+        return plan
+
+    def detect(self, soup) -> bool:
+        self._renames = []
+        self._plan = self._build_plan(soup) or []
+        return bool(self._plan or self._renames)
+
+    def transform(self, soup, log) -> dict:
+        for h, new in self._plan:
+            h.name = f'h{new}'
+        renamed = 0
+        for h, _depth in getattr(self, '_renames', []):
+            tgt = h.find_next(lambda e: e.get('id') in self.toc._depth)
+            label = self.toc._label_by_id.get(tgt['id']) if tgt is not None else None
+            if not label:
+                continue
+            # the nav stores labels lower-cased; take the ORIGINAL case from the nav text when the
+            # index kept it, else title-case the book name ('job 5' → 'Job 5')
+            label = getattr(self.toc, 'original_label', {}).get(tgt['id']) or label.title()
+            ids = [e for e in h.find_all(id=True)]
+            h.clear()
+            for e in ids:
+                h.append(soup.new_tag('a', id=e['id']))
+            h.append(label)
+            renamed += 1
+        log(f"    Re-levelled {len(self._plan)} headings from the toc.ncx nesting; "
+            f"{renamed} bare chapter-number heading(s) named from the nav")
+        return {'headings_relevelled': len(self._plan), 'number_headings_named': renamed}

@@ -1,0 +1,31 @@
+{
+    "name": "sentencing_child_abuse_2015",
+    "description": "Sentencing for Child Sexual Abuse in Institutional Contexts (Royal Commission 2015, Word). Custom heading styles \"CSA heading 2/3\" are basedOn Heading 1, so by inheritance all 127 headings were h1; the style NAME now sets the level (normalize_docx_headings). 833 Word footnotes; law-report citations \"[2008] NSWCCA\" used to be wired to notes of that number.",
+    "book_id": "sentencing_child_abuse_2015",
+    "citation_style": "author-year-bracket",
+    "footnote_strategy": "no_footnotes",
+    "pipeline": "docx",
+    "expected": {
+        "references_count": 239,
+        "footnotes_count": 833,
+        "audit_gaps": 0,
+        "footnote_strategy": "no_footnotes",
+        "citation_style": "author-year-bracket",
+        "footnote_links": [
+            {
+                "marker": "1",
+                "content_contains": "See Royal Commission, Re"
+            },
+            {
+                "marker": "2",
+                "content_contains": "This report also examine"
+            },
+            {
+                "marker": "3",
+                "content_contains": "This report does not dea"
+            }
+        ]
+    },
+    "license": "CC BY 4.0 Australia (stated in the work) -> committable",
+    "source": "downloaded open-licence work, added 2026-12-05 (EPUB/Word outline + footnote coverage)"
+}
