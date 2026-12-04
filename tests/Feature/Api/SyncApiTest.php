@@ -294,6 +294,61 @@ test('nodes/upsert (the paste full-book replace) returns server_node_count', fun
         ->assertJsonPath('server_node_count', 3);
 });
 
+test('unified-sync: a node write REFUSED for a non-owner returns no server_node_count', function () {
+    // prod 2026-12-04: an admin had someone else's book open; the read-mode footnote
+    // heal pushed nodes, bulkTargetedUpsert refused them (book_not_owned) and the
+    // envelope still echoed the book's count — which a reconvert had just zeroed — so
+    // the client reported "local 584, server 0" as the server losing its writes. A
+    // count describing a write that never happened must not be sent.
+    $owner = $this->apiUser();
+    $book = $this->makeBook($owner, ['visibility' => 'public']);
+    $this->loginUser();
+
+    $res = $this->postJson('/api/db/unified-sync', ['book' => $book, 'nodes' => [[
+        'book' => $book, 'startLine' => 100, 'chunk_id' => 0, 'node_id' => $book.'_100_n',
+        'content' => '<p id="100">n</p>', 'hyperlights' => [], 'hypercites' => [], 'footnotes' => [],
+    ]]]);
+
+    $res->assertStatus(200)
+        ->assertJsonPath('server_node_count', null)
+        ->assertJsonPath('results.nodes.denied_books', [$book]);
+    expect(\App\Models\PgNode::where('book', $book)->count())->toBe(0);
+});
+
+test('unified-sync: no server_node_count while a (re)conversion of the book is in flight', function () {
+    // BookReconverter::queue clears the book's nodes at ENQUEUE; until the job writes
+    // the new ones the row count is a progress figure, not an end state to reconcile.
+    $user = $this->loginUser();
+    $book = $this->makeBook($user, ['via' => 'app']);
+    $dir = resource_path("markdown/{$book}");
+    \Illuminate\Support\Facades\File::ensureDirectoryExists($dir);
+    \Illuminate\Support\Facades\File::put("{$dir}/progress.json", json_encode([
+        'status' => 'processing', 'updated_at' => now()->toIso8601String(),
+    ]));
+
+    try {
+        $this->postJson('/api/db/unified-sync', ['book' => $book, 'nodes' => [[
+            'book' => $book, 'startLine' => 100, 'chunk_id' => 0, 'node_id' => $book.'_100_n',
+            'content' => '<p id="100">n</p>', 'hyperlights' => [], 'hypercites' => [], 'footnotes' => [],
+        ]]])
+            ->assertStatus(200)
+            ->assertJsonPath('server_node_count', null);
+
+        // Finished conversion → the count is an end state again.
+        \Illuminate\Support\Facades\File::put("{$dir}/progress.json", json_encode([
+            'status' => 'completed', 'updated_at' => now()->toIso8601String(),
+        ]));
+        $this->postJson('/api/db/unified-sync', ['book' => $book, 'nodes' => [[
+            'book' => $book, 'startLine' => 200, 'chunk_id' => 0, 'node_id' => $book.'_200_n',
+            'content' => '<p id="200">n</p>', 'hyperlights' => [], 'hypercites' => [], 'footnotes' => [],
+        ]]])
+            ->assertStatus(200)
+            ->assertJsonPath('server_node_count', 2);
+    } finally {
+        \Illuminate\Support\Facades\File::deleteDirectory($dir);
+    }
+});
+
 /* ─── node deletes are by identity, not by address ────────────────── */
 //
 // A startLine is a positional slot a later write can re-occupy: the paste path's

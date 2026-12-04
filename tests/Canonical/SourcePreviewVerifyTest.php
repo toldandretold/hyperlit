@@ -439,16 +439,18 @@ test('a candidate carrying ANOTHER work\'s DOI has it dropped and described (the
         $m->shouldReceive('extractIsbn')->andReturn(null);
         $m->shouldReceive('extractDoi')->andReturn(null);
         $m->shouldReceive('fetchFromOpenAlex')->andReturn([]);
-        // OpenAlex's record for the DOI Semantic Scholar attached: a review, by its reviewer.
+        // OpenAlex's record for the DOI Semantic Scholar attached: a review — and, as the real
+        // record does, it names the REVIEWED author after the reviewer, so Benkler is on both sides.
         $m->shouldReceive('fetchByDoiBatch')->once()->andReturn([0 => [
             'title'   => 'CanonV The Wealth Of Networks',
-            'author'  => 'Lior Strahilevitz',
+            'author'  => 'Lior Strahilevitz; Yochai Roberts Benkler',
             'journal' => 'CanonV Yale Law Journal',
             'type'    => 'article',
             'year'    => 2007,
         ]]);
+        // Hard-reject only when the record's author side has no Benkler — i.e. the reviewer alone.
         $m->shouldReceive('metadataScore')->andReturnUsing(fn ($meta, $cand) =>
-            str_contains((string) ($cand['author'] ?? ''), 'Strahilevitz')
+            (string) ($cand['author'] ?? '') === 'Lior Strahilevitz'
                 ? ['score' => 0.0, 'reason' => 'author_hard_reject']
                 : ['score' => 0.9]);
     });
@@ -537,5 +539,54 @@ test('a book review ranks below the work it reviews even when the row has no typ
     expect($res['candidate']['openalex_id'])->toBe('W_book');
     expect($res['alternates'][0]['openalex_id'])->toBe('W_choice');
     expect($res['alternates'][0]['match_score'])->toEqual(0.9);
+});
+
+
+test('Open Library is retried with the main title and surname when the full title finds nothing', function () {
+    $lib = spvLibrary(['title' => 'CanonV The Wealth Of Networks: How Social Production Transforms Markets', 'author' => 'Y. Benkler']);
+
+    $this->mock(OpenAlexService::class, function ($m) {
+        $m->shouldReceive('extractIsbn')->andReturn(null);
+        $m->shouldReceive('extractDoi')->andReturn(null);
+        $m->shouldReceive('fetchFromOpenAlex')->andReturn([]);
+        // The main-title-only candidate scores well only against the main title.
+        $m->shouldReceive('metadataScore')->andReturnUsing(fn ($meta) =>
+            ['score' => str_contains((string) $meta['title'], 'How Social') ? 0.46 : 0.9]);
+    });
+    $this->mock(OpenLibraryService::class, function ($m) {
+        $m->shouldReceive('search')->once()
+            ->with('CanonV The Wealth Of Networks: How Social Production Transforms Markets', 'Y. Benkler', 5)->andReturn([]);
+        $m->shouldReceive('search')->once()->with('CanonV The Wealth Of Networks', 'Benkler', 5)->andReturn([
+            canonvNormalisedWork(['title' => 'CanonV The Wealth Of Networks', 'type' => 'book', 'journal' => null, 'source' => 'openlibrary',
+                'open_library_key' => '/works/OL5836132W', 'openalex_id' => null, 'doi' => null, 'year' => 2006]),
+        ]);
+    });
+    $this->mock(SemanticScholarService::class, fn ($m) => $m->shouldReceive('search')->andReturn([]));
+
+    $res = app(CanonicalSourceMatcher::class)->preview($lib);
+
+    expect($res['candidate']['open_library_key'])->toBe('/works/OL5836132W');
+    expect($res['candidate']['match_score'])->toEqual(0.81);   // 0.9 against the main title, × 0.9 for the unconfirmed subtitle
+});
+
+test('mainTitle and firstAuthorSurname', function () {
+    expect(CanonicalSourceMatcher::mainTitle('The wealth of networks: how social production'))->toBe('The wealth of networks');
+    expect(CanonicalSourceMatcher::mainTitle('Capital: A Critique of Political Economy'))->toBeNull();   // too thin alone
+    expect(CanonicalSourceMatcher::mainTitle('No subtitle here'))->toBeNull();
+    expect(CanonicalSourceMatcher::firstAuthorSurname('Y. Benkler'))->toBe('Benkler');
+    expect(CanonicalSourceMatcher::firstAuthorSurname('Benkler, Yochai; Nissenbaum, Helen'))->toBe('Benkler');
+    expect(CanonicalSourceMatcher::firstAuthorSurname('Yochai Benkler'))->toBe('Benkler');
+    expect(CanonicalSourceMatcher::firstAuthorSurname(null))->toBeNull();
+});
+
+test('a multi-author journal article whose first author IS the candidate\'s keeps its DOI', function () {
+    $openAlex = Mockery::mock(OpenAlexService::class);
+    $openAlex->shouldReceive('metadataScore')->andReturnUsing(fn ($meta, $rec) =>
+        str_contains((string) ($rec['author'] ?? ''), 'LeCun') ? ['score' => 0.9] : ['score' => 0.0, 'reason' => 'author_hard_reject']);
+
+    $record = ['title' => 'Deep learning', 'author' => 'Yann LeCun; Yoshua Bengio; Geoffrey E. Hinton', 'journal' => 'Nature', 'type' => 'review'];
+    $candidate = ['title' => 'Deep learning', 'author' => 'Y. LeCun; Yoshua Bengio', 'type' => null, 'source' => 'semanticscholar'];
+
+    expect(CanonicalSourceMatcher::doiRecordIsAnotherWork($candidate, $record, $openAlex))->toBeFalse();
 });
 

@@ -458,6 +458,10 @@
       "filetype": "pdf",
       "role": "zero-import leaf: geometric HEADING recovery — the PDF's own type styles (pypdf visitor) name the headings the OCR left as plain paragraphs and the printed section numbers it dropped, learned from the headings this document already marked; inert without a PDF"
     },
+    "ingestion/heading_outline_lint.py": {
+      "band": "shared",
+      "role": "heading-OUTLINE lint (the reader's ToC): printed-Contents checks + structure checks over main-text.md; the regression suite's ratcheted `headings` comparator, and numeral_runs() used by PDF assembly to level untitled section numerals"
+    },
     "ingestion/pdf/link_checks.py": {
       "band": "frontend",
       "filetype": "pdf",

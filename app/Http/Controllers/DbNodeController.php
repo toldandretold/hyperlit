@@ -859,6 +859,11 @@ class DbNodeController extends Controller
 
             $totalDeleted = 0;
             $totalUpserted = 0;
+            // Books whose writes were refused (caller doesn't own them). Reported so the
+            // caller can tell "wrote it" from "skipped it" — the envelope is still
+            // success:true (a read-mode heal by a non-owner is not an error worth a retry),
+            // but nothing downstream may treat this request as a write to those books.
+            $deniedBooks = [];
 
             foreach ($itemsByBook as $bookId => $items) {
                 // E2EE backstop (docs/e2ee.md): an encrypted book only ever stores ciphertext.
@@ -868,6 +873,7 @@ class DbNodeController extends Controller
 
                 if (! $hasPermission) {
                     Log::warning("Permission denied for book {$bookId}");
+                    $deniedBooks[] = $bookId;
 
                     continue;
                 }
@@ -970,6 +976,7 @@ class DbNodeController extends Controller
                 'message' => 'Node chunks updated successfully (bulk)',
                 'deleted' => $totalDeleted,
                 'upserted' => $totalUpserted,
+                'denied_books' => $deniedBooks,
             ]);
 
         } catch (\Symfony\Component\HttpKernel\Exception\HttpException $e) {

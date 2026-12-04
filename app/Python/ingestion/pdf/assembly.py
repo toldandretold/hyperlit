@@ -3561,6 +3561,68 @@ def _demote_toc_entry_headings(combined, toc_titles):
     return combined, n
 
 
+def _level_untitled_numeral_runs(combined):
+    """Untitled numbered sections are SIBLINGS: Bedjaoui prints sections 'I', 'II', 'III' …
+    with no titles, and the OCR sized them '## I', '## II', '### III', '#### IV' — so IV read as
+    a sub-sub-section of III. A run counting 1, 2, 3 … (or I, II, III …) takes its FIRST
+    member's level. Returns (combined, changed)."""
+    from ingestion.heading_outline_lint import numeral_runs
+    lines = combined.split('\n')
+    heads = []
+    for k, line in enumerate(lines):
+        m = re.match(r'^(#{1,6})[ \t]+(.+?)[ \t]*$', line)
+        if m:
+            heads.append((k, len(m.group(1)), m.group(2)))
+    changed = 0
+    for run in numeral_runs(heads):
+        want = run[0][1]
+        for idx, lvl, t in run[1:]:
+            if lvl != want:
+                k = heads[idx][0]
+                lines[k] = '#' * want + ' ' + t
+                changed += 1
+    return '\n'.join(lines), changed
+
+
+def _close_heading_level_gaps(combined):
+    """Make every heading exactly one level below its parent, keeping the tree.
+
+    The OCR picks heading sizes from the page, not from the outline, so it routinely jumps
+    levels: a book title at h1 over sections at h3, an article's 'Abstract' at h6, '2.1.4' at h4
+    under '2.1' at h2. The reader's ToC then indents a child two steps under its parent, or
+    shows a level with no entries. Each heading is re-levelled to its nearest real ancestor's
+    level + 1 (a stack of original levels), so h1, h3, h4, h3 becomes h1, h2, h3, h2: parent/
+    child relationships are unchanged — only the gaps close. Returns (combined, changed)."""
+    lines = combined.split('\n')
+    stack = []          # [(original_level, new_level)]
+    changed = 0
+    fenced = False
+    for k, line in enumerate(lines):
+        if line.lstrip().startswith('```'):
+            fenced = not fenced
+            continue
+        if fenced:
+            continue
+        m = re.match(r'^(#{1,6})([ \t]+.*)$', line)
+        if not m:
+            continue
+        lvl = len(m.group(1))
+        while stack and stack[-1][0] >= lvl:
+            stack.pop()
+        new = stack[-1][1] + 1 if stack else lvl
+        new = min(new, lvl)            # never deepen a heading, only close gaps above it
+        # A dotted section number ('5.3.14 …') already fixed this level (_level_numbered_headings):
+        # the gap above it is a parent the OCR DROPPED ('5.3'), and pulling it up would put it
+        # out of line with its numbered siblings.
+        if re.match(r'^[ \t]*[*_]*\d+(?:\.\d+)+', m.group(2)):
+            new = lvl
+        stack.append((lvl, new))
+        if new != lvl:
+            lines[k] = '#' * new + m.group(2)
+            changed += 1
+    return '\n'.join(lines), changed
+
+
 def _demote_table_notes_headings(combined):
     """A table's source notes ('Notes' over 'a. Large ambiguity results…') are not a section:
     as '# Notes' they opened a top-level division in the middle of chapter 9. A Notes heading
@@ -5005,6 +5067,16 @@ def assemble_markdown(response_dict, classification="unknown", footnote_meta=Non
     if fn_heading_match:
         pos = fn_heading_match.start()
         combined = combined[:pos].rstrip() + "\n\n## Footnotes\n\n" + combined[pos:]
+
+    combined, _n_num = _level_untitled_numeral_runs(combined)
+    if _n_num:
+        print(f"  Levelled {_n_num} untitled section numeral(s) (I, II, III …) to their siblings' level")
+
+    # LAST heading pass: every heading-level decision above is final, so close the gaps they
+    # left (the numbered-section leveller and the geometry passes can each open one).
+    combined, _n_gap = _close_heading_level_gaps(combined)
+    if _n_gap:
+        print(f"  Closed {_n_gap} skipped heading level(s) (h1→h3 and the like) — same tree, no gaps")
 
     # Whose words are these? Asked of the FINAL definitions, against the PDF's untranslated
     # text layer — after every repair and recovery above, so what it reports is the residual.

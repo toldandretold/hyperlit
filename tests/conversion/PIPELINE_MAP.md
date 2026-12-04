@@ -141,6 +141,10 @@ IMPORT ─ by file extension  (ProcessDocumentImportJob match)
 │  │       from the source PDF and aligned back to the markdown; promotes the headings the OCR left as plain
 │  │       paragraphs and restores the printed section NUMBERS it dropped, using only styles this document
 │  │       already marks as headings; cached to heading_geometry.json, inert without a PDF
+│  │     ingestion/heading_outline_lint.py (shared): judges the heading OUTLINE (the reader's ToC) —
+│  │       printed-Contents checks (chapters/parts present, in order, at consistent levels, not flat) +
+│  │       structure checks (level skips, page-number/chrome/running-head headings, numeral siblings);
+│  │       the regression suite's ratcheted `headings` comparator; assembly reuses numeral_runs()
 │  │     link_checks.py: POST-ASSEMBLY checks against the PDF's own text that no count can make — a marker
 │  │       that opens a different note than the PDF prints for it, a marker far from its note, markers out
 │  │       of sequence, page text that never reached the document; writes footnote_meta.json `integrity`

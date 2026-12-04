@@ -734,7 +734,7 @@ class CanonicalSourceMatcher
     private function bestOpenLibraryCandidate(PgLibrary $library, string $title): ?array
     {
         try {
-            $candidates = $this->openLibrary->search($title, $library->author ?: null, 5);
+            $candidates = $this->searchOpenLibrary($title, $library->author ?: null);
         } catch (\Throwable $e) {
             $this->logFail('open_library_title', $library, $e);
             return null;
@@ -797,8 +797,7 @@ class CanonicalSourceMatcher
         $rowType = strtolower(trim((string) ($library->type ?? '')));
         $best = null;
         foreach ($candidates as $normalised) {
-            $scoreResult = $this->openAlex->metadataScore($libMeta, $normalised);
-            $score = self::bookTypeAdjusted((float) ($scoreResult['score'] ?? 0), $isBook, $normalised, $rowType);
+            $score = self::bookTypeAdjusted($this->subtitleAwareScore($libMeta, $normalised), $isBook, $normalised, $rowType);
             if ($best === null || $score > $best['score']) {
                 $best = ['normalised' => $normalised, 'score' => $score];
             }
@@ -1067,7 +1066,7 @@ class CanonicalSourceMatcher
         // The autonomous path (tryTitleSearch, via the scan job) keeps retries.
         $providers = [
             ['openalex',         fn() => $this->openAlex->fetchFromOpenAlex($title, 5, 1, userFacing: true)],
-            ['open_library',     fn() => $this->openLibrary->search($title, $library->author ?: null, 5)],
+            ['open_library',     fn() => $this->searchOpenLibrary($title, $library->author ?: null)],
             ['semantic_scholar', fn() => $this->semanticScholar->search($title, $library->author ?: null, 5, failFast: true)],
         ];
         foreach ($providers as [$name, $fetch]) {
@@ -1239,13 +1238,95 @@ class CanonicalSourceMatcher
             if (($s['reason'] ?? null) === 'author_hard_reject') return true;
         }
 
-        // The candidate is a book and the DOI's record is a piece in a journal → a review of it.
-        $candIsBook = in_array(strtolower((string) ($candidate['type'] ?? '')), ['book', 'monograph', 'edited-book'], true)
-            || ($candidate['source'] ?? null) === 'openlibrary';
         $recordIsJournalPiece = in_array(strtolower((string) ($record['type'] ?? '')), self::JOURNAL_PIECE_TYPES, true)
             && trim((string) ($record['journal'] ?? '')) !== '';
 
+        // The DOI's record is a journal piece whose FIRST author is none of the candidate's people →
+        // a review of the candidate's work. A review's DOI registration often names the REVIEWED
+        // author after the reviewer: OpenAlex has 10.2307/20455766 as "Lior Strahilevitz; Yochai
+        // Roberts Benkler", so the any-author check above passes it, and that is exactly how
+        // Semantic Scholar's Benkler record (which kept only Benkler) slipped through. A genuine
+        // article's own author list includes its first author, so this leaves it alone.
+        $recordAuthors = array_values(array_filter(array_map('trim', explode(';', $recordAuthor))));
+        if ($recordIsJournalPiece && $candAuthors !== [] && count($recordAuthors) >= 2) {
+            $s = $openAlex->metadataScore(
+                ['title' => $candidate['title'] ?? '', 'authors' => $candAuthors, 'year' => $candidate['year'] ?? null],
+                ['author' => $recordAuthors[0]] + $record,
+            );
+            if (($s['reason'] ?? null) === 'author_hard_reject') return true;
+        }
+
+        // The candidate is a book and the DOI's record is a piece in a journal → a review of it.
+        $candIsBook = in_array(strtolower((string) ($candidate['type'] ?? '')), ['book', 'monograph', 'edited-book'], true)
+            || ($candidate['source'] ?? null) === 'openlibrary';
+
         return $candIsBook && $recordIsJournalPiece;
+    }
+
+    /**
+     * Open Library keeps a book's subtitle in a separate field and matches `title=` against the main
+     * title only, and its `author=` filter misses an initialled name: "The wealth of networks: how
+     * social production…" by "Y. Benkler" finds NOTHING, while "The wealth of networks" by "Benkler"
+     * finds the 2006 Yale book. So an empty answer is retried once with the main title and the first
+     * author's surname. One extra request, only when the first came back empty.
+     */
+    private function searchOpenLibrary(string $title, ?string $author): array
+    {
+        $found = $this->openLibrary->search($title, $author, 5);
+        if ($found !== []) return $found;
+
+        $main = self::mainTitle($title);
+        $surname = self::firstAuthorSurname($author);
+        if ($main === null && $surname === $author) return [];
+
+        return $this->openLibrary->search($main ?? $title, $surname, 5);
+    }
+
+    /**
+     * The part of "Main: Subtitle" before the colon, or null when there is no subtitle or the main
+     * part is too thin to identify a work on its own (fewer than two words of 3+ letters —
+     * "Introduction: …", "Capital: …" would match anything).
+     */
+    public static function mainTitle(string $title): ?string
+    {
+        if (!preg_match('/^(.+?)\s*[:–—]\s*\S/u', $title, $m)) return null;
+        $main = trim($m[1]);
+        preg_match_all('/\p{L}{3,}/u', $main, $words);
+        return count($words[0]) >= 2 ? $main : null;
+    }
+
+    /** "Y. Benkler" / "Benkler, Yochai" / "Yochai Benkler; Other" → "Benkler". */
+    public static function firstAuthorSurname(?string $author): ?string
+    {
+        $first = trim(explode(';', (string) $author)[0]);
+        if ($first === '') return null;
+        if (str_contains($first, ',')) return trim(explode(',', $first)[0]) ?: null;
+        $parts = preg_split('/\s+/', $first);
+        return end($parts) ?: null;
+    }
+
+    /**
+     * A candidate that carries only a book's MAIN title (Open Library's "The wealth of networks")
+     * scored 0.21 on title against the row's "The wealth of networks: how social production…" —
+     * the subtitle words count as missing. When the row has a subtitle and the candidate has none,
+     * it is also scored against the row's main title, discounted a little because the subtitle is
+     * unconfirmed, and the better score is kept. Here, not in WorkScorer: that scorer also serves
+     * citation resolution and harvest, which this change has not been measured against.
+     */
+    private const MAIN_TITLE_ONLY_DISCOUNT = 0.9;
+
+    private function subtitleAwareScore(array $libMeta, array $candidate): float
+    {
+        $score = (float) ($this->openAlex->metadataScore($libMeta, $candidate)['score'] ?? 0);
+
+        $main = self::mainTitle((string) ($libMeta['title'] ?? ''));
+        $candTitle = (string) ($candidate['title'] ?? '');
+        if ($main === null || $candTitle === '' || self::mainTitle($candTitle) !== null || preg_match('/[:–—]/u', $candTitle)) {
+            return $score;
+        }
+
+        $mainScore = (float) ($this->openAlex->metadataScore(['title' => $main] + $libMeta, $candidate)['score'] ?? 0);
+        return max($score, $mainScore * self::MAIN_TITLE_ONLY_DISCOUNT);
     }
 
     /** Does the library row describe a book (its type, or a @book bibtex entry)? */
@@ -1283,7 +1364,7 @@ class CanonicalSourceMatcher
         $rowType = strtolower(trim((string) ($library->type ?? '')));
         $scored = [];
         foreach ($candidates as $normalised) {
-            $score = (float) ($this->openAlex->metadataScore($libMeta, $normalised)['score'] ?? 0);
+            $score = $this->subtitleAwareScore($libMeta, $normalised);
             // `score` stays the honest metadata match (shown as "N% match", tested against the
             // junk floor); `rank` only decides ORDER, so a review can't outrank the book it reviews.
             $scored[] = ['normalised' => $normalised, 'score' => $score, 'rank' => self::bookTypeAdjusted($score, $isBook, $normalised, $rowType)];

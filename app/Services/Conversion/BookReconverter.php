@@ -185,6 +185,16 @@ class BookReconverter
      * Markers older than 30 minutes are ignored: a worker that died mid-conversion leaves one
      * behind forever, and treating that as in-flight would make the book permanently unreconvertable.
      */
+    /**
+     * True while a (re)conversion of this book is queued or running. Between the
+     * enqueue-time clear and the job's write the book legitimately holds no (or
+     * partial) nodes, so its row count says nothing about any client's writes.
+     */
+    public static function isInFlight(string $book): bool
+    {
+        return (new self)->inFlightReason(resource_path("markdown/{$book}")) !== null;
+    }
+
     private function inFlightReason(string $path): ?string
     {
         $progressFile = "{$path}/progress.json";

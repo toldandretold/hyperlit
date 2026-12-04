@@ -6,6 +6,7 @@
 
 ## ingestion/ — read each input format → the common HTML (one folder per format)
 ```
+heading_outline_lint.py — Heading-outline lint: is a converted book's heading HIERARCHY (the reader's ToC) right?…
 epub/
   bibliographyDetection.py — Phase 3 — bibliography section DETECTION (finds the references/bibliography section in t…
   epub_base.py — Zero-import leaf — the EpubTransform base class ONLY

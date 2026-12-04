@@ -389,8 +389,21 @@ class UnifiedSyncController extends Controller
             // client can compare it against its local IDB count once its queue drains.
             // Only when this sync touched nodes — library-only/annotation syncs say
             // nothing about node state, and the count query isn't free.
+            //
+            // Two cases where the count would be a number about SOMEONE ELSE's state and
+            // must be withheld (prod 2026-12-04: an admin reading a book they don't own
+            // reconverted it; the open tab's read-mode footnote heal pushed nodes, the
+            // server refused them as book_not_owned yet echoed the count — 0, because the
+            // reconvert had just cleared the book — and the client reported "local 584,
+            // server 0" as the server losing its writes):
+            //   - the node write was REFUSED for this book (non-owner): nothing this
+            //     request did is reflected in the count;
+            //   - a (re)conversion is in flight: the book is mid-rebuild and its count
+            //     is a progress figure, not an end state.
             $serverNodeCount = null;
-            if (! empty($data['nodes'])) {
+            $nodesDenied = in_array($bookId, $result['nodes']['denied_books'] ?? [], true);
+            if (! empty($data['nodes']) && ! $nodesDenied
+                && ! \App\Services\Conversion\BookReconverter::isInFlight($bookId)) {
                 $serverNodeCount = \App\Models\PgNode::where('book', $bookId)->count();
             }
 

@@ -192,6 +192,23 @@ python3 tests/conversion/run_regression.py --update-golden --fixture <case>
 - **Committed fixtures are 100% synthetic** (no copyrighted content). Real harvested books live
   in the git-ignored `fixtures-local/` (still discovered + run locally, tagged `[local]`).
 
+### Heading-outline lint — is the ToC right? (`headings` comparator)
+
+The golden notices that headings CHANGED but cannot say whether they are good: the-wealth-of-networks shipped a completely flat outline (every Part, Chapter, section and subsection at `##`) that passed every check and was captured as its golden (2026-12-04). The `headings` comparator runs `app/Python/ingestion/heading_outline_lint.py` over every fixture's `main-text.md` and judges the outline itself.
+
+- **Contents checks** (books with a printed Contents, parsed from the OCR pages by the converter's own `_collect_toc_titles`): `contents_missing` (a chapter or Part of the Contents has no heading — skipped when the entry's printed page lies outside an excerpt), `contents_level` (a Contents tier off its siblings' level, a deeper tier not deeper, a Part below the chapters), `contents_order`, `flat_outline` (sections at the chapters' level), `contents_entry_heading` (a Contents line with its page number became a heading).
+- **Structure checks** (every book): `level_skip` (h1 → h3), `number_heading` (a bare page number), `chrome_heading` (typesetter slug, `pg N #`, URL/DOI/ISSN, ©), `running_head_repeat` (the same title with DIFFERENT page numbers, three or more times), `numeral_sibling_levels` (untitled sections I, II, III … at different levels).
+- **It is a ratchet, not a zero-tolerance gate.** Each fixture's current counts are declared in its manifest as `expected.heading_lint` (`{check: n}`, absent = 0). A count above its baseline FAILS; a count below it passes with a note to lower the baseline. Known debt is visible and can only shrink.
+- Back matter (from the last top-level Notes / Bibliography / Index divider) is excluded: notes legitimately reuse chapter titles.
+
+```sh
+python3 tests/conversion/run_regression.py --heading-report            # corpus view: which fixtures, which checks, worst first
+python3 tests/conversion/run_regression.py --heading-report-json h.json # every example, for working through a check
+python3 tests/conversion/run_regression.py --update-heading-baseline   # record current counts (after a fix lowers them)
+```
+
+The loop for improving the corpus: `--heading-report`, pick the biggest check, fix the converter, rerun — the ratchet fails any fixture the fix made worse, the report shows what improved, then `--update-heading-baseline` locks the gain in. Read every changed outline before accepting (diff the heading lines old vs new); a finding is a place to look, not a verdict. Tests: `tests/conversion/unit/test_heading_outline_lint.py`.
+
 ### 3a. Getting MORE real fixtures (`fixtures-local/`)
 
 When you go to improve conversion, you want a big pile of *real* books to test against — not just the synthetic ones. Everything ever imported lives in `resources/markdown/<book>/` with its raw input (`ocr_response.json` for PDFs, `epub_original/` for epubs, `original.html`/`.md`/`input.docx` otherwise) and its conversion output. These three tools turn that corpus into runnable fixtures under the git-ignored `fixtures-local/` (proprietary content never enters the committed tree). Each captures the source + a golden snapshot + a manifest, then **re-runs the suite on the new fixture and rolls it back if it can't pass** — so a captured fixture is always green on capture.

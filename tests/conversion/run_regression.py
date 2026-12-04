@@ -501,6 +501,95 @@ def compare_orphans(fixture, tmp_dir):
                    f'{ceiling} — detection succeeded but linking dropped them')
 
 
+HEADING_REPORT = {}          # fixture name -> {check: [examples]} (filled by compare_heading_outline)
+UPDATE_HEADING_BASELINE = False
+
+
+def compare_heading_outline(fixture, tmp_dir):
+    """Is the heading HIERARCHY (the reader's ToC) right? — ratcheted per fixture.
+
+    Neither the hard checks nor the golden can judge an outline: a flat ToC passed every check
+    and was captured as the golden (the-wealth-of-networks, 2026-12-04). This runs the outline
+    lint (app/Python/ingestion/heading_outline_lint.py — printed-Contents checks + structure
+    checks) and compares each finding COUNT with the fixture's declared baseline
+    `expected.heading_lint` ({check: n}; absent = 0). A count above its baseline fails; one
+    below it passes with a note to lower the baseline. --update-heading-baseline records the
+    current counts (debt made visible, never silent); --heading-report prints the corpus view."""
+    md_path = os.path.join(tmp_dir, 'main-text.md')
+    if not os.path.isfile(md_path):
+        return None
+    if PY_DIR not in sys.path:
+        sys.path.insert(0, PY_DIR)
+    from ingestion.heading_outline_lint import lint_outline, counts
+    pages = None
+    ocr = os.path.join(tmp_dir, 'ocr_response.json')
+    if os.path.isfile(ocr):
+        try:
+            pages = json.load(open(ocr, encoding='utf-8')).get('pages')
+        except Exception:
+            pages = None
+    findings = lint_outline(open(md_path, encoding='utf-8').read(), pages)
+    HEADING_REPORT[fixture['name']] = findings
+    now = counts(findings)
+    if UPDATE_HEADING_BASELINE:
+        _write_heading_baseline(fixture, now)
+        return True, 'baseline recorded: ' + (', '.join(f'{k}={v}' for k, v in now.items()) or 'clean')
+    base = fixture['manifest'].get('expected', {}).get('heading_lint', {}) or {}
+    worse = {k: (v, base.get(k, 0)) for k, v in now.items() if v > base.get(k, 0)}
+    better = {k: (now.get(k, 0), b) for k, b in base.items() if now.get(k, 0) < b}
+    if worse:
+        detail = '; '.join(f'{k} {v} > {b} (e.g. {findings[k][-1][:60]!r})' for k, (v, b) in worse.items())
+        return False, f'heading outline got WORSE: {detail}'
+    msg = ', '.join(f'{k}={v}' for k, v in now.items()) or 'clean'
+    if better:
+        msg += ' — improved: ' + ', '.join(f'{k} {b}→{v}' for k, (v, b) in better.items()) \
+               + ' (lower expected.heading_lint, or rerun with --update-heading-baseline)'
+    return True, msg
+
+
+def _write_heading_baseline(fixture, now):
+    path = os.path.join(fixture['dir'], 'manifest.json')
+    with open(path, encoding='utf-8') as fh:
+        raw = fh.read()
+    m = json.loads(raw)
+    exp = m.setdefault('expected', {})
+    if (exp.get('heading_lint') or {}) == now:
+        return                                   # unchanged — leave the file byte-identical
+    if now:
+        exp['heading_lint'] = now
+    else:
+        exp.pop('heading_lint', None)
+    # keep the manifest's own indentation (tracked files mix 2- and 4-space)
+    ind = re.search(r'\n( +)"', raw)
+    with open(path, 'w', encoding='utf-8') as fh:
+        json.dump(m, fh, indent=len(ind.group(1)) if ind else 4, ensure_ascii=False)
+        fh.write('\n')
+    fixture['manifest'] = m
+
+
+def print_heading_report():
+    """Corpus view: which fixtures have a bad outline, and of what kind."""
+    if not HEADING_REPORT:
+        return
+    totals = {}
+    for f in HEADING_REPORT.values():
+        for k, v in f.items():
+            totals[k] = totals.get(k, 0) + len(v)
+    bad = sorted(((sum(len(v) for v in f.values()), n, f) for n, f in HEADING_REPORT.items() if f),
+                 key=lambda r: -r[0])
+    print('\nHeading-outline report')
+    print('=' * 40)
+    print(f'{len(HEADING_REPORT) - len(bad)} of {len(HEADING_REPORT)} fixtures clean; findings by check:')
+    for k, v in sorted(totals.items(), key=lambda kv: -kv[1]):
+        n_fx = sum(1 for f in HEADING_REPORT.values() if f.get(k))
+        print(f'  {k:<24} {v:>5} in {n_fx} fixture(s)')
+    print('\nWorst fixtures:')
+    for total, name, f in bad[:40]:
+        print(f'  {total:>4}  {name}: ' + ', '.join(f'{k}={len(v)}' for k, v in f.items()))
+        for k, v in f.items():
+            print(f'          {k}: {v[0][:90]!r}')
+
+
 def compare_strategy(fixture, tmp_dir):
     expected = fixture['manifest'].get('expected', {})
     want_strat = expected.get('footnote_strategy')
@@ -718,6 +807,7 @@ COMPARATORS = [
     ('citation_links', compare_citation_links),
     ('citation_anchors', compare_citation_anchors),
     ('detectors', compare_detectors),
+    ('headings', compare_heading_outline),
     ('golden', compare_golden_files),
 ]
 
@@ -853,7 +943,18 @@ def main():
                              'its own subprocess in its own temp dir, so the results are identical '
                              'to a serial run; output is printed in the usual fixture order. '
                              '--jobs 1 runs them one after another.')
+    parser.add_argument('--heading-report', action='store_true',
+                        help='After the run, print the corpus heading-outline report (which '
+                             'fixtures have a bad ToC / hierarchy, and of what kind).')
+    parser.add_argument('--update-heading-baseline', action='store_true',
+                        help='Record each fixture\'s current heading-outline finding counts as its '
+                             'expected.heading_lint baseline (the ratchet only lets them fall).')
+    parser.add_argument('--heading-report-json', metavar='PATH',
+                        help='Write every fixture\'s heading-outline findings (all examples) to PATH.')
     args = parser.parse_args()
+
+    global UPDATE_HEADING_BASELINE
+    UPDATE_HEADING_BASELINE = args.update_heading_baseline
 
     if args.coverage:
         sys.exit(cmd_coverage())
@@ -918,6 +1019,12 @@ def main():
         n_fail += status == 'fail'
         n_skip += status == 'skip'
     pool.shutdown(wait=True)
+
+    if args.heading_report and not args.json:
+        print_heading_report()
+    if args.heading_report_json:
+        with open(args.heading_report_json, 'w', encoding='utf-8') as fh:
+            json.dump(HEADING_REPORT, fh, indent=1, ensure_ascii=False)
 
     if args.json:
         print(json.dumps({'total': len(fixtures), 'passed': n_pass, 'failed': n_fail,
