@@ -157,45 +157,49 @@ mark.cascade-origin:hover {
 
 
 
+/* Tables take EVERY colour from the active theme. They used to hard-code a dark table (#2e2e2e
+   cells, #1f1f1f headers, #e0e0e0 text) in every theme, while <strong> inside a cell follows the
+   theme's --color-strong — so in light/sepia bold cell text was dark brown on near-black, and in
+   dark the fixed greys fought the page colour. Tints are mixed from --color-text into
+   --color-background, so custom themes get matching tables for free. */
 table {
     width: auto; /* Fit content, don't stretch */
     max-width: 100%;
     border-collapse: collapse; /* Remove double borders */
-    background-color: #2e2e2e; /* Dark background for table */
-    color: #e0e0e0; /* Light text for contrast */
-    border: 1px solid #444; /* Subtle border for the table */
-    box-shadow: 0 4px 6px rgba(0, 0, 0, 0.6); /* Slight shadow for depth */
+    background-color: transparent;
+    color: var(--color-text);
+    border: 1px solid color-mix(in srgb, var(--color-text) 25%, var(--color-background));
 }
 
 th, td {
     padding: 12px 15px; /* Comfortable padding */
     text-align: left; /* Align text to the left */
-    border: 1px solid #444; /* Subtle borders between cells */
+    border: 1px solid color-mix(in srgb, var(--color-text) 25%, var(--color-background));
+    color: var(--color-text);
 }
 
 th {
-    background-color: #1f1f1f; /* Slightly darker header row */
-    color: #ffffff; /* Bright text for headers */
+    background-color: color-mix(in srgb, var(--color-text) 12%, var(--color-background));
     font-weight: bold; /* Emphasize header */
     text-transform: uppercase; /* Optional: uppercase text */
 }
 
 tr:nth-child(odd) {
-    background-color: #252525; /* Alternating row background for readability */
+    background-color: color-mix(in srgb, var(--color-text) 5%, var(--color-background));
 }
 
 tr:nth-child(even) {
-    background-color: #2e2e2e; /* Match main table background */
+    background-color: transparent;
 }
 
 tr:hover {
-    background-color: #444; /* Highlight row on hover */
+    background-color: color-mix(in srgb, var(--color-text) 10%, var(--color-background));
     cursor: pointer; /* Indicate interactivity if applicable */
 }
 
 caption {
     margin-bottom: 10px; /* Space below caption */
     font-size: 1.25em; /* Larger, prominent font size */
-    color: #e0e0e0; /* Match table text color */
+    color: var(--color-text);
     text-align: center; /* Center-align caption */
 }

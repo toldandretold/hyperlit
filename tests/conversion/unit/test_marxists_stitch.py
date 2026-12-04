@@ -588,3 +588,21 @@ def test_information_values_lose_the_colon_outside_the_label_and_a_note_number_i
                       '<p class="information"><span class="info">4</span> A reference to the rule in India.</p>')
     assert meta['info'] == {'Written': 'June 10, 1853', 'First published': 'in the New-York Daily Tribune, June 25, 1853'}
     assert meta['note'] == 'Written: June 10, 1853 | First published: in the New-York Daily Tribune, June 25, 1853'
+
+
+def test_a_single_page_reports_the_other_parts_in_its_folder_that_it_links():
+    """Kautsky's index links only part 3 of "The Free Society" (1881); the page itself links parts 1
+    and 2 beside it. Those are reported so the bulk import can list them. A contents page reports
+    nothing (its links are chapters), nor do links into other folders, the folder's index or itself."""
+    folder = 'https://www.marxists.org/archive/kautsky/1881/state/'
+    page = ('<html><head><title>The Free Society</title></head><body><h1>The Free Society</h1>'
+            '<p>See the <a href="1-statesoc.htm">first article</a> and <a href="2-abolition.htm">part two</a>,'
+            ' <a href="1-statesoc.htm#x">again</a>, <a href="3-freesoc.htm#top">top</a>,'
+            ' <a href="index.htm">contents</a>, <a href="../../index.htm">Kautsky</a>,'
+            ' <a href="../1882/other.htm">elsewhere</a>, <a href="sub/deeper.htm">deeper</a>.</p></body></html>')
+    meta, _ = stitch.Stitcher(stitch.DictFetcher({folder + '3-freesoc.htm': page})).metadata(folder + '3-freesoc.htm')
+    assert meta['siblings'] == [folder + '1-statesoc.htm', folder + '2-abolition.htm']
+    assert stitch.public_metadata(meta)['siblings'] == meta['siblings']
+
+    meta, _ = stitch.Stitcher(stitch.DictFetcher({folder + 'index.htm': page})).metadata(folder + 'index.htm')
+    assert meta['siblings'] == []

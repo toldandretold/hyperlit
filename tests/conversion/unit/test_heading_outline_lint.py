@@ -316,3 +316,20 @@ def test_bare_chapter_number_merges_into_its_title_heading():
 def test_bare_number_merge_refuses_a_label_or_content_in_between():
     s = _soup('<h1>Part 1</h1><h1>Chapter 1</h1><p>x</p><h1>2</h1><p>text</p><h1>Title</h1><h2>3</h2><h1>T</h1>')
     assert HO.merge_number_headings(s) == 0
+
+
+def test_a_chapter_title_repeated_after_its_mini_contents_is_dropped():
+    # Federal Discrimination Law: "2 The Age Discrimination Act", the chapter's contents list, then
+    # "The Age Discrimination Act" again where the text starts.
+    s = _soup('<h1 id="a">2 The Age Discrimination Act</h1><p>Contents</p>'
+              '<p><a href="#x">2.1 Introduction to the ADA 29</a></p>'
+              '<h1 id="b">The Age Discrimination Act</h1><h2 id="x">2.1 Introduction to the ADA</h2>')
+    assert HO.drop_repeated_title_headings(s) == 1
+    assert [h.get_text() for h in s.find_all('h1')] == ['2 The Age Discrimination Act']
+    assert s.find(id='b') is not None                       # the repeat's link target survives
+
+
+def test_repeated_title_drop_refuses_prose_in_between_or_a_different_title():
+    s = _soup('<h1>2 The Act</h1><p>Real text here.</p><h1>The Act</h1>'
+              '<h1>3 Costs</h1><h1>Costs Awards</h1>')
+    assert HO.drop_repeated_title_headings(s) == 0

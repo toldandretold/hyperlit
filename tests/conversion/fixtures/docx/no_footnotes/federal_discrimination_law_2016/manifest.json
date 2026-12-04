@@ -1,6 +1,6 @@
 {
     "name": "federal_discrimination_law_2016",
-    "description": "Federal Discrimination Law (AHRC 2016, Word). 3,381 Word footnotes. Before: 300s+ timeout in the audit (quadratic find_previous), 8,711 markers (every bracketed year/paragraph number wired to a note), and quoted judgment paragraphs \"[80] ...\" read as definitions. Headings: \"FDL Section Heading 1/2\" carry their level in the name; unnumbered \"abc\"/\"Roman\" sub-heading styles inherit Section Heading 2 (known limit).",
+    "description": "Federal Discrimination Law (AHRC 2016, Word). 3,381 Word footnotes. Before: 300s+ timeout in the audit (quadratic find_previous), 8,711 markers (every bracketed year/paragraph number wired to a note), and quoted judgment paragraphs \"[80] ...\" read as definitions. Headings: custom styles with no outline level, ranked by font size (Chapter 24pt > Section Heading 1 16pt > Section Heading 2 14pt > abc 12pt > Roman 12pt, the last two split by document order) and checked against the 3 > 3.1 > 3.1.1 numbering; each chapter title printed twice around its mini Contents list is kept once.",
     "book_id": "federal_discrimination_law_2016",
     "citation_style": "none",
     "footnote_strategy": "no_footnotes",

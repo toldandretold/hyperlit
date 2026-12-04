@@ -779,3 +779,50 @@ test('a page whose licence statement is a long sentence still imports, on both l
     $row = marxDb()->table('library')->where('book', marxDb()->table('marxists_works')->where('id', $workId)->value('book'))->first();
     expect($row->license)->toBe('PDM')->and($row->work_license)->toBe('PDM');
 });
+
+test('a single page that links the other parts of its series lists them for the next batch', function () {
+    Queue::fake();
+    $folder = MARXTEST_ROOT . '1881/state/';
+    marxMockStitcher($this, marxMetadata(['title' => 'Marxtest The Free Society', 'author' => 'Karl Kautsky', 'year' => 1881,
+        'index_url' => $folder . '3-freesoc.htm',
+        'siblings' => [$folder . '1-statesoc.htm', $folder . '2-abolition.htm', MARXTEST_ROOT . '1882/elsewhere.htm']]));
+    $workId = (int) marxDb()->table('marxists_works')->insertGetId([
+        'url' => $folder . '3-freesoc.htm', 'author' => 'kautsky', 'listing_url' => 'https://www.marxists.org/archive/marxtest/index.htm',
+        'link_title' => 'Marxtest The Free Society', 'kind' => 'folder_member', 'status' => MarxistsBulkImporter::STATUS_QUEUED,
+        'created_at' => now(), 'updated_at' => now(),
+    ]);
+
+    expect(app(MarxistsBulkImporter::class)->importWork($workId))->toBe('imported');
+
+    // Same folder only; same author, kind and listing; waiting for the next batch.
+    $rows = marxDb()->table('marxists_works')->where('url', 'LIKE', $folder . '%')->where('id', '!=', $workId)->orderBy('url')->get();
+    expect($rows->pluck('url')->all())->toBe([$folder . '1-statesoc.htm', $folder . '2-abolition.htm'])
+        ->and($rows->pluck('status')->unique()->all())->toBe(['listed'])
+        ->and($rows->pluck('author')->unique()->all())->toBe(['kautsky'])
+        ->and($rows->pluck('kind')->unique()->all())->toBe(['folder_member'])
+        ->and(marxDb()->table('marxists_works')->where('url', MARXTEST_ROOT . '1882/elsewhere.htm')->exists())->toBeFalse();
+
+    // A second sighting adds nothing.
+    $work = marxDb()->table('marxists_works')->where('id', $workId)->first();
+    expect(app(MarxistsBulkImporter::class)->listSiblings($work, [$folder . '1-statesoc.htm']))->toBe(0);
+});
+
+test('marxists:add records pages by hand, only inside that author\'s own folder', function () {
+    $this->artisan('marxists:add', ['author' => 'kautsky', 'urls' => [
+        'https://www.marxists.org/archive/kautsky/1881/state/1-statesoc.htm',
+        'https://www.marxists.org/archive/lenin/works/1917/x.htm',
+        'https://example.org/a.htm',
+    ]])->expectsOutputToContain('added')->expectsOutputToContain("not in kautsky's archive folder")->assertExitCode(0);
+
+    try {
+        $row = marxDb()->table('marxists_works')->where('url', 'https://www.marxists.org/archive/kautsky/1881/state/1-statesoc.htm')->first();
+        expect($row->author)->toBe('kautsky')->and($row->status)->toBe('listed')->and($row->kind)->toBe('article')
+            ->and(marxDb()->table('marxists_works')->where('url', 'LIKE', '%/lenin/works/1917/x.htm')->exists())->toBeFalse();
+
+        $this->artisan('marxists:add', ['author' => 'kautsky', 'urls' => [$row->url]])->expectsOutputToContain('already in the ledger');
+        $this->artisan('marxists:add', ['author' => 'nobody', 'urls' => [$row->url]])->assertExitCode(1);
+    } finally {
+        marxDb()->table('marxists_works')->where('url', 'https://www.marxists.org/archive/kautsky/1881/state/1-statesoc.htm')
+            ->where('created_at', '>', now()->subMinutes(5))->delete();
+    }
+});

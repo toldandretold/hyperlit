@@ -180,3 +180,101 @@ def test_an_unnumbered_custom_heading_name_is_not_given_a_level():
     # "FDL abc Heading", "Chapter Heading": their rank would be a guess.
     xml = _styles(_style('Abc', name='FDL abc Heading'), _style('Ch', name='Chapter Heading'))
     assert plan_heading_renames(xml, _doc_using('Abc', 'Ch')) == []
+
+
+# --- a document's own custom hierarchy, read from font size (Federal Discrimination Law) -------
+
+def _sized(style_id, name, size, based_on=None):
+    b = f'<w:basedOn w:val="{based_on}"/>' if based_on else ''
+    return (f'<w:style w:type="paragraph" w:styleId="{style_id}"><w:name w:val="{name}"/>{b}'
+            f'<w:rPr><w:sz w:val="{size}"/></w:rPr></w:style>')
+
+
+def _doc_paras(*pairs):
+    return '<w:document><w:body>' + ''.join(
+        f'<w:p><w:pPr><w:pStyle w:val="{s}"/></w:pPr><w:r><w:t>{t}</w:t></w:r></w:p>' for s, t in pairs) + '</w:body></w:document>'
+
+
+FDL_STYLES = _styles(_sized('Ch', 'Chapter Heading', 48), _sized('S1', 'FDL Section Heading 1', 32),
+                     _sized('S2', 'FDL Section Heading 2', 28),
+                     _sized('Abc', 'FDL abc Heading', 24, based_on='S2'),
+                     _sized('Rom', 'FDL Roman Heading', 24, based_on='S2'))
+FDL_DOC = _doc_paras(('Ch', '3 The Racial Discrimination Act'), ('S1', '3.1 Introduction'),
+                     ('S2', '3.1.1 Scope'), ('Abc', '(a) Section 9'), ('Rom', '(i) Elements'),
+                     ('Rom', '(ii) Causation'), ('Abc', '(b) Section 10'), ('S2', '3.1.2 Other acts'),
+                     ('Abc', '(a) Impact'), ('S1', '3.2 Race defined'))
+
+
+def test_custom_heading_styles_are_ranked_by_font_size_when_the_numbering_agrees():
+    from ingestion.word.normalize_docx_headings import plan_size_ranked_renames
+    got = dict((sid, lvl) for sid, _n, lvl in plan_size_ranked_renames(FDL_STYLES, FDL_DOC))
+    # chapter > section > subsection > (a) > (i): the same-size "(i)" style never follows anything
+    # larger than an "(a)", so it sits beneath it.
+    assert got == {'Ch': 'heading 1', 'S1': 'heading 2', 'S2': 'heading 3',
+                   'Abc': 'heading 4', 'Rom': 'heading 5'}
+
+
+def test_size_ranking_steps_aside_when_numbering_contradicts_it():
+    from ingestion.word.normalize_docx_headings import plan_size_ranked_renames
+    doc = _doc_paras(('Ch', '3.1.1 Deep text in the big style'), ('S1', '3 Shallow'), ('S2', '3.1 Mid'))
+    assert plan_size_ranked_renames(FDL_STYLES, doc) == []
+
+
+def test_same_size_styles_are_split_by_order_when_the_order_settles_it():
+    # H2 only ever follows H1, never anything larger: the order puts it beneath H1, as its name says.
+    from ingestion.word.normalize_docx_headings import plan_size_ranked_renames
+    xml = _styles(_sized('H1', 'CSA heading 1', 32), _sized('H2', 'CSA heading 2', 32),
+                  _sized('H3', 'CSA heading 3', 26))
+    doc = _doc_paras(('H1', 'Chapter 1'), ('H2', 'Introduction'), ('H3', 'Scope'))
+    assert [lvl for _s, _n, lvl in plan_size_ranked_renames(xml, doc)] == ['heading 1', 'heading 2', 'heading 3']
+
+
+def test_size_ranking_steps_aside_when_same_size_styles_name_different_levels():
+    # Sentencing for Child Sexual Abuse: "CSA heading 1" (chapters) and "CSA heading 2" (sections)
+    # share a size, and the order can't separate them; the names decide, via the name rule.
+    from ingestion.word.normalize_docx_headings import plan_size_ranked_renames
+    xml = _styles(_sized('H1', 'CSA heading 1', 32), _sized('H2', 'CSA heading 2', 32),
+                  _sized('H3', 'CSA heading 3', 26))
+    doc = _doc_paras(('H2', 'Preface'), ('H1', 'Chapter 1'), ('H2', 'Introduction'), ('H3', 'Scope'))
+    assert plan_size_ranked_renames(xml, doc) == []
+    assert sorted(lvl for _s, _n, lvl in plan_heading_renames(xml, doc)) == ['heading 1', 'heading 2', 'heading 3']
+
+
+def test_size_ranking_ignores_table_heading_styles_and_needs_two_tiers():
+    from ingestion.word.normalize_docx_headings import plan_size_ranked_renames
+    xml = _styles(_sized('T', 'CSA table headings', 40), _sized('H', 'Body Heading', 28))
+    assert plan_size_ranked_renames(xml, _doc_paras(('T', 'Table 1'), ('H', 'Intro'))) == []
+
+
+# --- Word's Title style: pandoc moves it to metadata, so it vanished from the body -------------
+
+def test_the_document_title_stays_in_the_body_as_the_top_heading():
+    # A user's own article (2026-12-05): Title paragraph, then Heading 1 sections, then a second
+    # paragraph in the Title style, "References". Pandoc dropped the title from the text.
+    from ingestion.word.normalize_docx_headings import plan_title_renames, retarget_later_titles
+    xml = _styles(_style('Title', name='Title'), _style('Heading', name='heading 1', outline=0))
+    doc = _doc_paras(('Title', 'A Non-Aligned Common Front'), ('Heading', 'Abstract:'),
+                     ('Heading', 'Conclusion'), ('Title', 'References'))
+    renames, retarget = plan_title_renames(xml, doc, plan_heading_renames(xml, doc))
+    assert sorted(renames) == [('Heading', 'heading 1', 'heading 2'), ('Title', 'Title', 'heading 1')]
+    assert retarget == ('Title', 'Heading')
+    fixed = retarget_later_titles(doc, *retarget)
+    assert fixed.count('w:val="Title"') == 1                   # only the real title keeps the style
+    assert '<w:pStyle w:val="Heading"/></w:pPr><w:r><w:t>References' in fixed
+
+
+def test_a_title_deep_in_the_document_is_kept_as_text_not_dropped():
+    from ingestion.word.normalize_docx_headings import plan_title_renames
+    xml = _styles(_style('Title', name='Title'), _style('Body', name='Body'))
+    doc = _doc_paras(*([('Body', f'para {i}') for i in range(10)] + [('Title', 'Late title')]))
+    renames, retarget = plan_title_renames(xml, doc, [])
+    assert renames == [('Title', 'Title', 'Title Text')] and retarget is None
+
+
+def test_a_subtitle_is_kept_as_text():
+    from ingestion.word.normalize_docx_headings import plan_title_renames
+    xml = _styles(_style('Title', name='Title'), _style('Sub', name='Subtitle'))
+    doc = _doc_paras(('Title', 'Big title'), ('Sub', 'A subtitle'))
+    renames, _ = plan_title_renames(xml, doc, [])
+    assert ('Sub', 'Subtitle', 'Subtitle Text') in renames
+    assert ('Title', 'Title', 'heading 1') in renames

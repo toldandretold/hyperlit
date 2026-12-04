@@ -94,6 +94,149 @@ def _named_level(name):
     return int(m.group(1)) if m else None
 
 
+_SZ_RE = re.compile(r'<w:sz\s+w:val="(\d+)"\s*/>')
+_RPR_RE = re.compile(r'<w:rPr>(.*?)</w:rPr>', re.DOTALL)
+_HEADINGISH_RE = re.compile(r'head(?:ing|line)', re.IGNORECASE)
+_NOT_A_HEADING_RE = re.compile(r'table|toc|caption|header|footer|note|index', re.IGNORECASE)
+_PARA_RE = re.compile(r'<w:p\b.*?</w:p>', re.DOTALL)
+_TBL_RE = re.compile(r'<w:tbl\b.*?</w:tbl>', re.DOTALL)
+_TEXT_RE = re.compile(r'<w:t(?:\s[^>]*)?>([^<]*)</w:t>')
+_DOTTED_NUM_RE = re.compile(r'^\s*(\d{1,3}(?:\.\d{1,3})*)(?!\d)')
+
+
+def _style_size(styles, style_id, default, _depth=0):
+    """Effective font size (half-points) of a style: its own rPr <w:sz>, else inherited."""
+    style = styles.get(style_id)
+    if style is None or _depth > 16:
+        return default
+    block = re.sub(r'<w:pPr>.*?</w:pPr>', '', style['block'], flags=re.DOTALL)  # pPr's rPr = mark only
+    rpr = _RPR_RE.search(block)
+    sz = _SZ_RE.search(rpr.group(1)) if rpr else None
+    if sz:
+        return int(sz.group(1))
+    if style['based_on']:
+        return _style_size(styles, style['based_on'], default, _depth + 1)
+    return default
+
+
+def plan_size_ranked_renames(styles_xml, document_xml):
+    """A document's OWN custom heading hierarchy, read from how its heading styles are drawn.
+
+    Federal Discrimination Law (AHRC, Word) defines Chapter Heading 24pt, "FDL Section Heading 1"
+    16pt, "FDL Section Heading 2" 14pt and "FDL abc Heading" / "FDL Roman Heading" 12pt — none
+    with an outline level. Pandoc saw no headings at all; the name-digit rule then found only the
+    two numbered styles, so chapters stayed paragraphs and "(a)" (based on Section Heading 2 for
+    its formatting) landed level with "3.1.1".
+
+    The candidates are the paragraph styles the document USES whose name says heading/headline
+    (not table/TOC/caption/header/note styles, and not ones used mostly inside tables). They are
+    ranked by effective font size, larger = higher; equal sizes share a level, except that a style
+    which NEVER directly follows a larger heading but does follow its same-size sibling sits one
+    deeper ("(i)" only ever comes after an "(a)"). The ranking is used only when the document
+    AGREES with it, and nothing happens otherwise:
+      * every style's dotted section numbers ("3", "3.1", "3.1.1") must deepen with its rank;
+      * any style that names a level ("… heading 2") must keep that order, and two styles naming
+        DIFFERENT levels may not share one (same font size, different named tier → names decide);
+      * no builtin "heading N" style may be in use (mixing two systems is ambiguous);
+      * at least two size tiers must exist.
+    Returns [(style_id, old_name, 'heading N'), ...] or [] when the document does not settle it.
+    """
+    if not document_xml:
+        return []
+    styles = _parse_styles(styles_xml)
+    used_list = _PSTYLE_RE.findall(document_xml)
+    used = set(used_list)
+    for sid in used:
+        if sid in styles and _BUILTIN_HEADING_RE.match((styles[sid]['name'] or '').strip()):
+            return []
+    doc_default = 24
+    dd = re.search(r'<w:rPrDefault>(.*?)</w:rPrDefault>', styles_xml, re.DOTALL)
+    if dd and _SZ_RE.search(dd.group(1)):
+        doc_default = int(_SZ_RE.search(dd.group(1)).group(1))
+
+    in_table = {}
+    for tbl in _TBL_RE.findall(document_xml):
+        for sid in _PSTYLE_RE.findall(tbl):
+            in_table[sid] = in_table.get(sid, 0) + 1
+    counts = {}
+    for sid in used_list:
+        counts[sid] = counts.get(sid, 0) + 1
+
+    cands = {}
+    for sid in used:
+        st = styles.get(sid)
+        if not st or st['type'] != 'paragraph' or st['outline'] is not None:
+            continue
+        name = st['name'] or sid
+        if not _HEADINGISH_RE.search(name) or _NOT_A_HEADING_RE.search(name):
+            continue
+        if in_table.get(sid, 0) * 2 > counts[sid]:
+            continue
+        cands[sid] = _style_size(styles, sid, doc_default)
+    sizes = sorted(set(cands.values()), reverse=True)
+    if len(cands) < 2 or len(sizes) < 2:
+        return []
+
+    # Document-order sequence of candidate headings, with their leading section number.
+    seq = []
+    for para in _PARA_RE.findall(document_xml):
+        m = _PSTYLE_RE.search(para)
+        if m and m.group(1) in cands:
+            seq.append((m.group(1), ''.join(_TEXT_RE.findall(para))))
+    tier = {sid: sizes.index(sz) for sid, sz in cands.items()}
+
+    # Same-size tie-break: a style that never directly follows a LARGER heading, but follows its
+    # same-size sibling, is subordinate to that sibling.
+    after_bigger = {sid: 0 for sid in cands}
+    after_sibling = {sid: 0 for sid in cands}
+    for (a, _ta), (b, _tb) in zip(seq, seq[1:]):
+        if tier[a] < tier[b]:
+            after_bigger[b] += 1
+        elif tier[a] == tier[b] and a != b:
+            after_sibling[b] += 1
+    rank = {}
+    level = 0
+    for t in range(len(sizes)):
+        group = [sid for sid in cands if tier[sid] == t]
+        heads = [sid for sid in group if after_bigger[sid] or not after_sibling[sid]]
+        subs = [sid for sid in group if sid not in heads]
+        if not heads:                     # nothing in the tier is anchored — no subordination
+            heads, subs = group, []
+        level += 1
+        for sid in heads:
+            rank[sid] = level
+        if subs:
+            level += 1
+            for sid in subs:
+                rank[sid] = level
+    if max(rank.values()) > 6:
+        return []
+
+    # Agreement 1: dotted numbering deepens with rank.
+    depth = {}
+    for sid, text in seq:
+        m = _DOTTED_NUM_RE.match(text)
+        if m:
+            depth.setdefault(sid, []).append(m.group(1).count('.') + 1)
+    modal = {sid: max(set(ds), key=ds.count) for sid, ds in depth.items()}
+    numbered = sorted(modal, key=lambda s: rank[s])
+    for a, b in zip(numbered, numbered[1:]):
+        if rank[a] < rank[b] and modal[a] >= modal[b]:
+            return []
+        if rank[a] == rank[b] and modal[a] != modal[b]:
+            return []
+    # Agreement 2: named levels keep their order.
+    named = [(rank[sid], _named_level(styles[sid]['name'])) for sid in cands
+             if _named_level(styles[sid]['name']) is not None]
+    for (ra, na), (rb, nb) in [(x, y) for x in named for y in named]:
+        if (ra < rb and na > nb) or (ra == rb and na != nb):
+            # Sentencing for Child Sexual Abuse: "CSA heading 1" (chapters) and "CSA heading 2"
+            # (sections) share a font size; the names know better than the sizes.
+            return []
+    return [(sid, styles[sid]['name'], f'heading {rank[sid]}')
+            for sid in styles if sid in rank]
+
+
 def plan_heading_renames(styles_xml, document_xml=None):
     """Decide which styles to rename, WITHOUT touching anything — the unit-testable half.
     Returns [(style_id, old_name, builtin_name), ...] in document order.
@@ -109,6 +252,9 @@ def plan_heading_renames(styles_xml, document_xml=None):
     whether or not anyone uses them, and an unused builtin creates no ambiguity in the output.
     Two custom styles wanting the same level: the first takes it (used styles first).
     """
+    ranked = plan_size_ranked_renames(styles_xml, document_xml)
+    if ranked:
+        return ranked
     styles = _parse_styles(styles_xml)
     used = set(_PSTYLE_RE.findall(document_xml)) if document_xml is not None else None
 
@@ -145,6 +291,99 @@ def plan_heading_renames(styles_xml, document_xml=None):
         claimed.add(target)
         renames.append((style_id, style['name'], f'heading {target}'))
     return renames
+
+
+_TITLE_RE = re.compile(r'^title$', re.IGNORECASE)
+_SUBTITLE_RE = re.compile(r'^subtitle$', re.IGNORECASE)
+_TITLE_POSITION_LIMIT = 6        # the Title must be among the document's first few text paragraphs
+
+
+def plan_title_renames(styles_xml, document_xml, renames):
+    """Keep Word's Title / Subtitle paragraphs in the BODY.
+
+    Pandoc lifts a paragraph styled "Title" (or "Subtitle") out of the body into document
+    METADATA, so it never reaches the converted text. A user's own article ('A Non-Aligned Common
+    Front: Strategic Imaginaries of the NIEO', 2026-12-05) came out headed "Abstract:" — its
+    title gone from the text (only the auto-citation, which reads the metadata, still had it).
+
+    The FIRST Title, among the document's first paragraphs, is the document's title: it becomes
+    "heading 1" and every heading level in use moves down one (builtin and the renames already
+    planned), so the sections sit beneath it, as Word's navigation shows them. A LATER paragraph
+    in the Title style is a section heading the author dressed as a title ("References" in the
+    same article): it is re-pointed at the document's own top section style. Without a first
+    Title near the top, or when a shift would pass level 6, every Title paragraph is kept as an
+    ordinary paragraph; so is any Subtitle. Text is never dropped.
+
+    Returns (renames, retarget) where retarget is None or (title_style_id, section_style_id):
+    every Title paragraph after the first is to be re-styled section_style_id in document.xml."""
+    if not document_xml:
+        return renames, None
+    styles = _parse_styles(styles_xml)
+    renamed = {sid: new for sid, _old, new in renames}
+
+    def name_of(sid):
+        return renamed.get(sid) or styles[sid]['name'] or sid
+
+    title_ids = [sid for sid, st in styles.items() if st['type'] == 'paragraph'
+                 and _TITLE_RE.match((st['name'] or '').strip())]
+    subtitle_ids = [sid for sid, st in styles.items() if st['type'] == 'paragraph'
+                    and _SUBTITLE_RE.match((st['name'] or '').strip())]
+    paras = []
+    for para in _PARA_RE.findall(document_xml):
+        if ''.join(_TEXT_RE.findall(para)).strip():
+            m = _PSTYLE_RE.search(para)
+            paras.append(m.group(1) if m else None)
+    title_uses = [i for i, sid in enumerate(paras) if sid in title_ids]
+    used = set(paras)
+
+    out = list(renames)
+    retarget = None
+    levels = {}
+    for sid in used:
+        if sid in styles:
+            m = _BUILTIN_HEADING_RE.match((name_of(sid) or '').strip())
+            if m:
+                levels[sid] = int(m.group(1))
+    promote = (len(title_ids) == 1 and title_uses and title_uses[0] < _TITLE_POSITION_LIMIT
+               and (max(levels.values()) if levels else 0) < 6)
+    if promote:
+        top = min(levels.values()) if levels else None
+        section_style = next((sid for sid in paras if sid in levels and levels[sid] == top), None)
+        if len(title_uses) > 1:
+            if section_style is None:
+                promote = False          # nowhere to put the later Title paragraphs but level 1
+            else:
+                retarget = (title_ids[0], section_style)
+    if promote:
+        out = [r for r in out if r[0] not in levels]
+        for sid, lvl in levels.items():
+            out.append((sid, styles[sid]['name'], f'heading {lvl + 1}'))
+        out.append((title_ids[0], styles[title_ids[0]]['name'], 'heading 1'))
+    else:
+        retarget = None
+        for sid in title_ids:
+            if sid in used:
+                out.append((sid, styles[sid]['name'], 'Title Text'))
+    for sid in subtitle_ids:
+        if sid in used:
+            out.append((sid, styles[sid]['name'], 'Subtitle Text'))
+    return out, retarget
+
+
+def retarget_later_titles(document_xml, title_id, section_id):
+    """Re-style every paragraph in `title_id` after the first as `section_id` (document.xml)."""
+    seen = [False]
+    tag = re.compile(r'<w:pStyle\s+w:val="' + re.escape(title_id) + r'"\s*/>')
+
+    def fix(match):
+        para = match.group(0)
+        if not tag.search(para):
+            return para
+        if not seen[0]:
+            seen[0] = True
+            return para
+        return tag.sub(f'<w:pStyle w:val="{section_id}"/>', para, count=1)
+    return _PARA_RE.sub(fix, document_xml)
 
 
 def rewrite_styles_xml(styles_xml, renames):
@@ -188,7 +427,10 @@ def normalize_headings(input_path, output_path=None):
         document_xml = (zin.read('word/document.xml').decode('utf-8', errors='replace')
                         if 'word/document.xml' in zin.namelist() else None)
 
-    renames = plan_heading_renames(styles_xml, document_xml)
+    renames, retarget = plan_title_renames(styles_xml, document_xml,
+                                           plan_heading_renames(styles_xml, document_xml))
+    new_document_xml = (retarget_later_titles(document_xml, *retarget)
+                        if retarget and document_xml else None)
     if not renames:
         print("DOCX heading styles already pandoc-readable — no change")
         return []
@@ -206,6 +448,8 @@ def normalize_headings(input_path, output_path=None):
                 data = zin.read(item.filename)
                 if item.filename == STYLES_PART:
                     data = new_styles_xml.encode('utf-8')
+                elif item.filename == 'word/document.xml' and new_document_xml is not None:
+                    data = new_document_xml.encode('utf-8')
                 zout.writestr(item, data)
         shutil.move(temp_path, output_path)
     finally:

@@ -267,6 +267,8 @@ class MarxistsBulkImporter
             Log::warning('marxists bulk: shelf add failed (continuing)', ['book' => $book, 'error' => $e->getMessage()]);
         }
 
+        $this->listSiblings($work, (array) ($metadata->data['siblings'] ?? []));
+
         // Bulk lane: `default`, NEVER the interactive `imports` lane — a person's upload must
         // not wait behind a few thousand of Lenin's letters.
         ProcessDocumentImportJob::dispatch(
@@ -278,6 +280,86 @@ class MarxistsBulkImporter
         )->onQueue('default');
 
         return $this->settle($work, self::STATUS_IMPORTED, null, $book, $sameTitle);
+    }
+
+    /**
+     * The other parts of a series an author's index left out. Kautsky's index links only part 3
+     * of "The Free Society" (1881); its page links parts 1 and 2 beside it. They are recorded
+     * as listed works of the same author and kind, so the next batch imports them like anything
+     * else — onto the archive, system-owned — instead of a person pasting them in by hand.
+     *
+     * @param  list<string>  $urls  same-folder pages the imported page links (never an index)
+     * @return int  how many were new to the ledger
+     */
+    public function listSiblings(object $work, array $urls): int
+    {
+        $folder = substr((string) $work->url, 0, (int) strrpos((string) $work->url, '/') + 1);
+        $urls = array_values(array_unique(array_filter($urls, fn ($u) => is_string($u)
+            && str_starts_with($u, $folder) && ! str_contains(substr($u, strlen($folder)), '/') && $u !== $work->url)));
+        if ($urls === []) {
+            return 0;
+        }
+        $known = self::db()->table('marxists_works')->whereIn('url', $urls)->pluck('url')->flip();
+        $new = 0;
+        foreach ($urls as $url) {
+            if (isset($known[$url])) {
+                continue;
+            }
+            $new += self::db()->table('marxists_works')->insertOrIgnore([
+                'url' => $url,
+                'author' => $work->author,
+                'listing_url' => $work->listing_url,
+                'link_title' => null,
+                'kind' => in_array($work->kind, ['article', 'folder_member'], true) ? $work->kind : 'folder_member',
+                'status' => self::STATUS_LISTED,
+                'created_at' => now(),
+                'updated_at' => now(),
+            ]);
+        }
+
+        return $new;
+    }
+
+    /**
+     * Record works by hand — a page the author's index never links. Each must be a marxists.org
+     * text inside that author's own archive folder.
+     *
+     * @param  list<string>  $urls
+     * @return array<string, string>  url => 'added' | 'already in the ledger' | why it was refused
+     */
+    public function addWorks(string $author, array $urls): array
+    {
+        $config = MarxistsArchive::AUTHORS[$author] ?? null;
+        if ($config === null) {
+            return [];
+        }
+        $root = preg_match('#^(https://www\.marxists\.org/archive/[^/]+/)#', $config['listing'], $m) ? $m[1] : null;
+        $out = [];
+        foreach ($urls as $raw) {
+            $id = $this->normaliser->parse(trim($raw));
+            $url = $id instanceof MarxistsId ? $id->url() : null;
+            if ($url === null) {
+                $out[$raw] = 'not a marxists.org text address';
+                continue;
+            }
+            if ($root === null || ! str_starts_with($url, $root)) {
+                $out[$raw] = "not in {$author}'s archive folder";
+                continue;
+            }
+            $added = self::db()->table('marxists_works')->insertOrIgnore([
+                'url' => $url,
+                'author' => $author,
+                'listing_url' => $config['listing'],
+                'link_title' => null,
+                'kind' => preg_match('#/index\.html?$#i', $url) ? 'work_folder' : 'article',
+                'status' => self::STATUS_LISTED,
+                'created_at' => now(),
+                'updated_at' => now(),
+            ]);
+            $out[$url] = $added ? 'added' : 'already in the ledger';
+        }
+
+        return $out;
     }
 
     private function settle(object $work, string $status, ?string $reason, ?string $book = null, ?string $sameTitleAs = null): string

@@ -151,6 +151,50 @@ def merge_number_headings(soup):
     return n
 
 
+_LEADING_LABEL_RE = re.compile(r'^\s*(?:(?:chapter|part|book)\s+)?(?:\d{1,3}|[ivxlc]{1,6})[.:]?\s+', re.IGNORECASE)
+
+
+def _is_internal_link_line(el):
+    """A block whose whole text is one or more links to anchors in this document (a ToC line)."""
+    links = el.find_all('a', href=re.compile(r'^#'))
+    return bool(links) and sum(len(_text(a)) for a in links) >= len(_text(el)) - 1
+
+
+def drop_repeated_title_headings(soup):
+    """'1 Introduction' immediately followed by a same-level 'Introduction' is one chapter title
+    printed twice (Federal Discrimination Law sets every chapter as two Chapter Heading
+    paragraphs, numbered and bare — with the chapter's own mini Contents list between them — so the
+    ToC listed each chapter twice). The repeat goes; its ids move onto the numbered heading. Only
+    an EXACT repeat of the title minus its number counts, and only a Contents label or link-only
+    lines may sit between them.
+    Returns n."""
+    n = 0
+    for h in list(soup.find_all(_HTAGS)):
+        if h.parent is None:
+            continue
+        t = _text(h)
+        bare = _LEADING_LABEL_RE.sub('', t, count=1)
+        if bare == t or not bare:
+            continue
+        nxt = _next_text_block(h)
+        # Skip the chapter's own mini Contents list in between ("Contents", then paragraphs that
+        # are nothing but an internal link "2.1 Introduction to the ADA 29") — and nothing else.
+        hops = 0
+        while (nxt is not None and nxt.name not in _HTAGS and hops < 400
+               and (_text(nxt).casefold() in ('contents', 'table of contents', 'chapter contents')
+                    or _is_internal_link_line(nxt))):
+            nxt = _next_text_block(nxt)
+            hops += 1
+        if nxt is None or nxt.name != h.name or _text(nxt).casefold() != bare.casefold():
+            continue
+        ids = ([nxt['id']] if nxt.get('id') else []) + [e['id'] for e in nxt.find_all(id=True)]
+        for eid in ids:
+            h.append(soup.new_tag('a', id=eid))
+        nxt.decompose()
+        n += 1
+    return n
+
+
 def promote_missed_numbered_headings(soup):
     """'4 Title' as a paragraph between headings '3 …' and '5 …', ahead of '4.1 …'. Returns n."""
     heads = soup.find_all(_HTAGS)
@@ -219,10 +263,11 @@ class RepairHeadingOutline(DocPass):
             return
         e = remove_empty_headings(soup)
         m = merge_number_headings(soup)
+        r = drop_repeated_title_headings(soup)
         s = split_paragraph_headings(soup)
         p = promote_missed_numbered_headings(soup)
         g = close_heading_level_gaps(soup)
-        if e or m or s or p or g:
+        if e or m or r or s or p or g:
             print(f"🔧 HEADING OUTLINE: {e} empty heading(s) dropped, {m} bare chapter number(s) merged "
-                  f"into their title, {s} paragraph(s) split out of headings, {p} numbered heading(s) "
+                  f"into their title, {r} repeated title(s) dropped, {s} paragraph(s) split out of headings, {p} numbered heading(s) "
                   f"promoted, {g} level gap(s) closed")

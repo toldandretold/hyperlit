@@ -84,6 +84,30 @@ def is_work_link(abs_url):
     return bool(is_marxists_host(u.netloc) and re.search(r'\.html?$', u.path, re.I) and not NOT_WORK.search(u.path))
 
 
+def sibling_pages(soup, url):
+    """The other texts in a single page's OWN folder that the page links.
+
+    An author's index sometimes links one part of a series and not the rest (Kautsky's index has
+    "The Free Society", 1881, part 3; its page links parts 1 and 2 beside it, which the index
+    never does). A contents page links its chapters, which are not works, so an index page
+    reports nothing.
+    """
+    if INDEX_FILE.match(url.rsplit('/', 1)[-1]):
+        return []
+    folder = url.rsplit('/', 1)[0] + '/'
+    found = []
+    for a in (soup.body or soup).find_all('a', href=True):
+        absu = urljoin(url, a['href'])
+        if not is_work_link(absu):
+            continue
+        n = norm(absu)
+        rest = n[len(folder):] if n.startswith(folder) else None
+        if not rest or '/' in rest or n == url or INDEX_FILE.match(rest) or n in found:
+            continue
+        found.append(n)
+    return found
+
+
 def text_of(el):
     return re.sub(r'\s+', ' ', el.get_text(' ', strip=True)).strip()
 
@@ -693,6 +717,7 @@ class Stitcher:
         meta = index_metadata(soup, url)
         if not meta.get('title'):
             raise StitchRefusal('no_title', url)
+        meta['siblings'] = sibling_pages(soup, url)
         return meta, soup
 
     @staticmethod
@@ -948,7 +973,7 @@ def progress_writer(dest_dir):
 
 
 def public_metadata(meta):
-    return {k: meta.get(k) for k in ('index_url', 'title', 'author', 'year', 'language', 'licence', 'note', 'info')}
+    return {k: meta.get(k) for k in ('index_url', 'title', 'author', 'year', 'language', 'licence', 'note', 'info', 'siblings')}
 
 
 def main(argv):

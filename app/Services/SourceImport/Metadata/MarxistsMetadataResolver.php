@@ -75,6 +75,9 @@ class MarxistsMetadataResolver implements MetadataResolver
             // The information block (Written / Source / Translated / Transcription …).
             'note'         => isset($meta['note']) ? mb_substr((string) $meta['note'], 0, 5000) : null,
             'author_credit' => $meta['author'] ?? null,
+            // Other texts in a single page's own folder that it links (parts of a series the
+            // author's index left out) — the bulk import lists them.
+            'siblings'     => array_values(array_filter((array) ($meta['siblings'] ?? []), 'is_string')),
         ], 'marxists');
     }
 
