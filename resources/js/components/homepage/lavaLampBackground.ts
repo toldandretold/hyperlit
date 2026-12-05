@@ -4,8 +4,15 @@
  *
  * - Deterministic: same seed → same leaf shapes every frame, so animating the
  *   hill parameters (H/W/x) reads as smooth liquid, never re-randomising.
- * - Only path `d` attributes change per frame (~30fps); gradients are static.
- * - Respects prefers-reduced-motion (renders one static frame, no loop).
+ * - Only path `d` attributes change per frame; gradients are static.
+ * - Ticks at FRAME_MS (~15fps) off a TIMER, not every requestAnimationFrame:
+ *   the loop runs for as long as the page is open (the hills never scroll off
+ *   — they rise), and a per-rAF loop woke a 120Hz display 120×/s to redraw 30×,
+ *   measured at ~12% of a core on an idle homepage tab, forever. The drift is
+ *   slow enough that 15fps reads the same.
+ * - Suspended while the tab is hidden (visibilitychange) — independent of the
+ *   adjuster's pause, so returning to the tab never un-pauses a user pause.
+ * - prefers-reduced-motion → "gentle mode" (slower, smaller morphs), NOT frozen.
  * - Hidden adjuster panel: Shift+L toggles it (tune, then Copy settings and
  *   bake the JSON into DEFAULT_CFG / the fuller playground at backgrounds/demo.html).
  */
@@ -60,6 +67,10 @@ const DEFAULT_CFG: LavaCfg = {
     { x: 1080, H: 130, W: 440, n: 6,  stepDown: 0.03, stepX: -15, scatter: 160 },
   ],
 };
+
+/** Animation tick. Motion is driven by elapsed time (simT), so this changes
+ *  smoothness only, never speed. */
+const FRAME_MS = 66;
 
 const BASE_Y = 1001;
 const VW = 1600;
@@ -156,9 +167,10 @@ class LavaLampBackground {
   private riseRaf = 0;
   private simT = 0;
   private lastNow = 0;
-  private lastFrame = 0;
   private rafId = 0;
-  private running = false;
+  private tickTimer = 0;
+  private running = false; // animation ON (the adjuster's pause turns it off)
+  private hiddenHandler: () => void;
   private reducedMotion: boolean;
   private adjuster: HTMLDivElement | null = null;
   private smoke: LavaSmoke; // experimental clouds over the hills, under the copy (Shift+L / ?smoke)
@@ -177,6 +189,14 @@ class LavaLampBackground {
       if (e.key.toLowerCase() === 'l' && e.shiftKey && !e.metaKey && !e.ctrlKey && !e.altKey && !this.isTypingTarget(e.target)) this.toggleAdjuster();
     };
     document.addEventListener('keydown', this.keyHandler);
+    // A hidden tab draws nothing — stop ticking rather than burn a core in the
+    // background. Resume only if the animation was on (a user pause sticks).
+    this.hiddenHandler = () => {
+      if (!this.running) return;
+      if (document.hidden) this.cancelTick();
+      else this.resumeTicking();
+    };
+    document.addEventListener('visibilitychange', this.hiddenHandler);
     if (this.reducedMotion) {
       // Don't freeze (the deck-art motion IS the page) — go gentle instead:
       // slower cycles, smaller morphs. Shift+L still allows full pause.
@@ -197,6 +217,7 @@ class LavaLampBackground {
     this.stop();
     cancelAnimationFrame(this.riseRaf);
     document.removeEventListener('keydown', this.keyHandler);
+    document.removeEventListener('visibilitychange', this.hiddenHandler);
     this.adjuster?.remove();
     this.adjuster = null;
     this.smoke.destroy();
@@ -217,28 +238,50 @@ class LavaLampBackground {
   private start(): void {
     if (this.running) return;
     this.running = true;
-    this.lastNow = performance.now();
-    const loop = (now: number) => {
-      if (!this.running) return;
-      const dt = (now - this.lastNow) / 1000;
-      this.lastNow = now;
-      this.simT += dt * this.cfg.animSpeed;
-      if (now - this.lastFrame > 33) {
-        this.lastFrame = now;
-        const blobs = this.buildBlobs();
-        if (blobs.length !== this.pathEls.length) this.renderFull();
-        else blobs.forEach((b, i) => this.pathEls[i]?.setAttribute('d', b.d));
-        this.smoke.follow(); // hills moved → re-clamp the clouds under them
-      }
-      this.rafId = requestAnimationFrame(loop);
-    };
-    this.rafId = requestAnimationFrame(loop);
+    if (!document.hidden) this.resumeTicking();
   }
 
   private stop(): void {
     this.running = false;
+    this.cancelTick();
+  }
+
+  /** (Re)start the tick from NOW — the time spent hidden/paused is not added to
+   *  simT, so the lava carries on where it left off instead of jumping. */
+  private resumeTicking(): void {
+    this.cancelTick();
+    this.lastNow = performance.now();
+    this.scheduleTick();
+  }
+
+  /** Timer → one frame-aligned draw → next timer: the page wakes FRAME_MS
+   *  apart instead of on every display refresh. */
+  private scheduleTick(): void {
+    this.tickTimer = window.setTimeout(() => {
+      this.tickTimer = 0;
+      this.rafId = requestAnimationFrame((now) => {
+        this.rafId = 0;
+        if (!this.running) return;
+        this.simT += ((now - this.lastNow) / 1000) * this.cfg.animSpeed;
+        this.lastNow = now;
+        this.drawFrame();
+        this.scheduleTick();
+      });
+    }, FRAME_MS);
+  }
+
+  private cancelTick(): void {
+    if (this.tickTimer) clearTimeout(this.tickTimer);
+    this.tickTimer = 0;
     if (this.rafId) cancelAnimationFrame(this.rafId);
     this.rafId = 0;
+  }
+
+  private drawFrame(): void {
+    const blobs = this.buildBlobs();
+    if (blobs.length !== this.pathEls.length) this.renderFull();
+    else blobs.forEach((b, i) => this.pathEls[i]?.setAttribute('d', b.d));
+    this.smoke.follow(); // hills moved → re-clamp the clouds under them
   }
 
   /** Scroll-driven "rise": like the lava-lamp cycle, but every hill grows
@@ -267,15 +310,12 @@ class LavaLampBackground {
     this.redrawSoon();
   }
 
+  /** Scroll-driven changes redraw on the NEXT frame even while animating:
+   *  at FRAME_MS the tick alone would make the scroll-rise visibly step. This
+   *  only costs anything while the user is actually scrolling. */
   private redrawSoon(): void {
-    if (this.running) return; // the animation loop redraws anyway
     cancelAnimationFrame(this.riseRaf);
-    this.riseRaf = requestAnimationFrame(() => {
-      const blobs = this.buildBlobs();
-      if (blobs.length !== this.pathEls.length) this.renderFull();
-      else blobs.forEach((b, i) => this.pathEls[i]?.setAttribute('d', b.d));
-      this.smoke.follow();
-    });
+    this.riseRaf = requestAnimationFrame(() => this.drawFrame());
   }
 
   private riseCluster(c: Cluster): Cluster {
