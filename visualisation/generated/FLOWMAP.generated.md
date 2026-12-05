@@ -2,7 +2,7 @@
 
 # Full-stack data map — Hyperlit
 
-**MarkdownDB** schema v28 · 2082 functions in 435 modules · 10 object stores · 10 PG tables · 4357 edges
+**MarkdownDB** schema v28 · 2091 functions in 435 modules · 10 object stores · 10 PG tables · 4359 edges
 
 Data moves DOM (bottom) → functions → IndexedDB object stores → PostgreSQL tables (top), via JS here and PHP at the API seam. Interactive (collapse/expand by module): `visualisation/generated/full-stack-data-map.html`.
 
@@ -83,22 +83,31 @@ Data moves DOM (bottom) → functions → IndexedDB object stores → PostgreSQL
 | `destroyLavaLampBackground` | `components/homepage/lavaLampBackground` | — | — | — | — |
 | `initLavaLampBackground` | `components/homepage/lavaLampBackground` | — | — | read | — |
 | `LavaLampBackground.animCluster` | `components/homepage/lavaLampBackground` | — | — | — | — |
+| `LavaLampBackground.applyRise` | `components/homepage/lavaLampBackground` | — | — | write | — |
 | `LavaLampBackground.buildBlobs` | `components/homepage/lavaLampBackground` | — | — | — | — |
+| `LavaLampBackground.buildRestingBlobs` | `components/homepage/lavaLampBackground` | — | — | — | — |
+| `LavaLampBackground.cancelTick` | `components/homepage/lavaLampBackground` | — | — | — | — |
 | `LavaLampBackground.constructor` | `components/homepage/lavaLampBackground` | — | — | write | — |
 | `LavaLampBackground.destroy` | `components/homepage/lavaLampBackground` | — | — | write | — |
+| `LavaLampBackground.drawFrame` | `components/homepage/lavaLampBackground` | — | — | — | — |
 | `LavaLampBackground.gradStops` | `components/homepage/lavaLampBackground` | — | — | — | — |
 | `LavaLampBackground.isMountedIn` | `components/homepage/lavaLampBackground` | — | — | — | — |
 | `LavaLampBackground.isTypingTarget` | `components/homepage/lavaLampBackground` | — | — | — | — |
-| `LavaLampBackground.redrawSoon` | `components/homepage/lavaLampBackground` | — | — | write | — |
+| `LavaLampBackground.recordDrawCost` | `components/homepage/lavaLampBackground` | — | — | write | — |
+| `LavaLampBackground.redrawSoon` | `components/homepage/lavaLampBackground` | — | — | — | — |
 | `LavaLampBackground.renderFull` | `components/homepage/lavaLampBackground` | — | — | read/write | — |
+| `LavaLampBackground.resumeTicking` | `components/homepage/lavaLampBackground` | — | — | — | — |
 | `LavaLampBackground.riseCluster` | `components/homepage/lavaLampBackground` | — | — | — | — |
+| `LavaLampBackground.riseDelta` | `components/homepage/lavaLampBackground` | — | — | — | — |
+| `LavaLampBackground.scheduleTick` | `components/homepage/lavaLampBackground` | — | — | — | — |
 | `LavaLampBackground.setCeiling` | `components/homepage/lavaLampBackground` | — | — | read | — |
 | `LavaLampBackground.setRise` | `components/homepage/lavaLampBackground` | — | — | — | — |
 | `LavaLampBackground.skyline` | `components/homepage/lavaLampBackground` | — | — | read | — |
 | `LavaLampBackground.sliderRow` | `components/homepage/lavaLampBackground` | — | — | — | — |
-| `LavaLampBackground.start` | `components/homepage/lavaLampBackground` | — | — | write | — |
+| `LavaLampBackground.start` | `components/homepage/lavaLampBackground` | — | — | — | — |
 | `LavaLampBackground.stop` | `components/homepage/lavaLampBackground` | — | — | — | — |
 | `LavaLampBackground.toggleAdjuster` | `components/homepage/lavaLampBackground` | — | — | read/write | — |
+| `nextLavaTier` | `components/homepage/lavaLampBackground` | — | — | — | — |
 | `setLavaCeiling` | `components/homepage/lavaLampBackground` | — | — | — | — |
 | `setLavaRise` | `components/homepage/lavaLampBackground` | — | — | — | — |
 | `LavaSmoke.appendControls` | `components/homepage/lavaSmoke` | — | — | read/write | — |

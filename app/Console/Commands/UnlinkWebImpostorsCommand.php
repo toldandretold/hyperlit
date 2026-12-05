@@ -5,11 +5,12 @@ namespace App\Console\Commands;
 use App\Services\CanonicalVersions\VersionPointerRegistry;
 use App\Services\Licensing\HostingPolicy;
 use App\Services\OpenAlex\LibraryStubWriter;
+use App\Support\WorkTypes;
 use Illuminate\Console\Command;
 use Illuminate\Support\Facades\DB;
 
 /**
- * Undo web pages recorded as versions of books and papers.
+ * Undo web pages recorded as versions of BOOKS.
  *
  * `LibraryStubWriter::createStubDirect` used to dedupe a citation stub by title+year against the
  * WHOLE library. A WebFetch page is stored under the cited reference's own title/author/year, so
@@ -30,9 +31,9 @@ class UnlinkWebImpostorsCommand extends Command
 {
     protected $signature = 'library:unlink-web-impostors
         {--apply : Write the changes (default: dry run)}
-        {--book=* : Only these web rows}';
+        {--book=* : Only these web rows — named rows are unlinked even when their work is not a book}';
 
-    protected $description = 'Unlink web pages recorded as versions of books/papers and repoint their citations (dry run by default)';
+    protected $description = 'Unlink web pages recorded as versions of books and repoint their citations (dry run by default)';
 
     /** The identifier-backed scan methods (CitationScanBibliographyJob::CANONICAL_FOUNDATION_BY_METHOD). */
     private const IDENTIFIER_METHODS = ['doi', 'openalex', 'openalex_referenced', 'open_library', 'semantic_scholar'];
@@ -57,6 +58,16 @@ class UnlinkWebImpostorsCommand extends Command
             ->orderBy('l.book')
             ->get(['l.book', 'l.title', 'l.url', 'l.visibility', 'c.id as cid', 'c.title as ctitle', 'c.author as cauthor',
                 'c.year as cyear', 'c.type as ctype', 'c.open_library_key', 'c.foundation_source']);
+
+        // Only a BOOK can't be a web page (App\Support\WorkTypes). A page linked to an article or
+        // an untyped work may well BE it — an Al Jazeera op-ed, a full text on marx2mao — or may be a
+        // repository record page; that takes a human, so it is listed and left alone.
+        // Naming a row with --book IS that human decision.
+        [$rows, $unsure] = $rows->partition(fn ($r) => WorkTypes::isBook($r->ctype) || $books !== []);
+        foreach ($unsure as $r) {
+            $this->line(sprintf('  left linked (not a book — check by hand): %s  "%s" (%s) → [%s]',
+                $r->book, $r->title, $r->url ?: 'no url', $r->ctype ?: 'untyped'));
+        }
 
         $repointed = 0;
         foreach ($rows as $r) {
@@ -109,7 +120,7 @@ class UnlinkWebImpostorsCommand extends Command
             });
         }
 
-        $this->info(sprintf('%s %d web row(s) linked to a non-web canonical; %d citation(s) %s.',
+        $this->info(sprintf('%s %d web row(s) linked to a book; %d citation(s) %s.',
             $apply ? 'Unlinked' : 'Would unlink', $rows->count(), $repointed, $apply ? 'repointed' : 'to repoint'));
         if (! $apply && $rows->isNotEmpty()) {
             $this->line('Dry run. Re-run with --apply, then re-run hypercite "detect candidates".');

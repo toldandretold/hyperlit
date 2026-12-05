@@ -253,6 +253,9 @@ class TocIndex:
         self.navpoint_count = navpoint_count
         self._label_by_id = label_by_id or {}   # {prefixed_id: label} — validate an anchor sits on its title
         self.whole_file = []                # [(file id prefix, depth, label)] for fragment-less nav targets
+        self.whole_file_label = {}          # {(file id prefix, label lowercased): label as printed}
+        self.nav_parent = {}                # {entry key: parent entry key or None} — key = prefixed id,
+                                            # or ('file', prefix, label lowercased) for a whole-file target
         self.original_label = {}            # {prefixed_id: label as printed}
 
     @property
@@ -270,7 +273,9 @@ class TocIndex:
         """Parse a toc.ncx string. Returns an empty index on any failure (never fatal)."""
         depth_by_id, labels, count, label_by_id = {}, set(), 0, {}
         whole_file = []                    # [(file id prefix, depth, label)] — nav entries naming a whole file
+        whole_file_label = {}              # {(prefix, label lowercased): label as printed}
         original_label = {}                # {prefixed_id: label as printed}
+        nav_parent = {}                    # {entry key: parent entry key} (see __init__)
         if not ncx_xml:
             return cls(depth_by_id, labels, 0, label_by_id)
         try:
@@ -279,7 +284,7 @@ class TocIndex:
             for el in root.iter():
                 el.tag = re.sub(r'\{.*?\}', '', el.tag)
 
-            def walk(node, depth):
+            def walk(node, depth, parent_key=None):
                 nonlocal count
                 for np in node.findall('navPoint'):
                     count += 1
@@ -289,17 +294,23 @@ class TocIndex:
                         labels.add(label.lower())
                     content = np.find('content')
                     src = content.get('src') if content is not None else None
+                    key = None
                     if src and '#' not in src and label:
+                        key = ('file', spine_id_prefix(src), label.lower())
                         whole_file.append((spine_id_prefix(src), depth, label.lower()))
+                        whole_file_label[(spine_id_prefix(src), label.lower())] = label
                     if src and '#' in src:
                         file_part, _, frag = src.partition('#')
                         if frag:
                             pid = spine_id_prefix(file_part) + frag
+                            key = pid
                             depth_by_id[pid] = depth
                             if label:
                                 label_by_id[pid] = label.lower()
                                 original_label[pid] = label
-                    walk(np, depth + 1)            # nested navPoints are deeper headings
+                    if key is not None:
+                        nav_parent.setdefault(key, parent_key)
+                    walk(np, depth + 1, key if key is not None else parent_key)   # nested navPoints are deeper headings
 
             nav_map = root.find('navMap')
             if nav_map is not None:
@@ -308,5 +319,7 @@ class TocIndex:
             return cls(depth_by_id, labels, count, label_by_id)
         idx = cls(depth_by_id, labels, count, label_by_id)
         idx.whole_file = whole_file
+        idx.whole_file_label = whole_file_label
         idx.original_label = original_label
+        idx.nav_parent = nav_parent
         return idx

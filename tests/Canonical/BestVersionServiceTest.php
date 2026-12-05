@@ -185,15 +185,18 @@ test('a WebFetch page is never the content version of a book, only of a web cano
     expect(app(BestVersionService::class)->bestPublicContentVersion(CanonicalSource::find($book)))->toBeNull();
 
     // ...even when it sits in a precedence pointer.
-    $pointed = canonvSeedCanonical(['title' => 'CanonV Pointed Book']);
+    $pointed = canonvSeedCanonical(['title' => 'CanonV Pointed Book', 'type' => 'book']);
     $page = canonvSeedLibrary(['title' => 'CanonV Pointed Page', 'type' => 'web_source', 'creator' => 'WebFetch']);
     canonvDb()->table('canonical_source')->where('id', $pointed)->update(['auto_version_book' => $page]);
     expect(app(BestVersionService::class)->bestPublicContentVersion(CanonicalSource::find($pointed)))->toBeNull();
 
-    // A web canonical's version IS a web page.
-    $web = canonvSeedCanonical(['title' => 'CanonV News Page', 'type' => 'web']);
-    $news = canonvSeedLibrary(['title' => 'CanonV News Page', 'type' => 'web_source', 'creator' => 'WebFetch', 'canonical_source_id' => $web]);
-    expect(app(BestVersionService::class)->bestPublicContentVersion(CanonicalSource::find($web))['book'])->toBe($news);
+    // A web canonical's version IS a web page — and so may an untyped work's be
+    // (an op-ed, a full text posted as HTML): only a BOOK is ruled out.
+    foreach (['web', null, 'article'] as $type) {
+        $web = canonvSeedCanonical(['title' => 'CanonV News Page ' . $type, 'type' => $type]);
+        $news = canonvSeedLibrary(['title' => 'CanonV News Page ' . $type, 'type' => 'web_source', 'creator' => 'WebFetch', 'canonical_source_id' => $web]);
+        expect(app(BestVersionService::class)->bestPublicContentVersion(CanonicalSource::find($web))['book'])->toBe($news);
+    }
 });
 
 test('a citation stub never adopts a WebFetch page, a private book or a sub-book by title+year', function () {
@@ -214,11 +217,11 @@ test('a citation stub never adopts a WebFetch page, a private book or a sub-book
     expect($writer->createOrFindStub($work))->toBe($stub);
 });
 
-test('linkFromNormalisedWork returns the canonical but never links a WebFetch page to it', function () {
+test('linkFromNormalisedWork returns the canonical but never links a WebFetch page to a BOOK', function () {
     $page = canonvSeedLibrary(['title' => 'CanonV Wikipedia Page', 'type' => 'web_source', 'creator' => 'WebFetch']);
     $canonical = app(\App\Services\CanonicalSourceMatcher::class)->linkFromNormalisedWork(
         \App\Models\PgLibrary::on('pgsql_admin')->where('book', $page)->first(),
-        canonvNormalisedWork(['title' => 'CanonV Wikipedia Linked Work', 'openalex_id' => 'W_canonv_web_1', 'doi' => '10.9999/canonv-web']),
+        canonvNormalisedWork(['title' => 'CanonV Wikipedia Linked Work', 'type' => 'book', 'openalex_id' => 'W_canonv_web_1', 'doi' => '10.9999/canonv-web']),
         'open_library',
         'citation_scan_open_library',
     );
@@ -252,4 +255,21 @@ test('library:unlink-web-impostors unlinks the page and repoints identifier-reso
     expect(canonvDb()->table('library')->where('book', $stub)->first(['type', 'canonical_source_id']))
         ->type->toBe('book')->canonical_source_id->toBe($cid);
     expect($bib['webcite']->foundation_source)->toBe($page); // resolved BY the fetch: the page is honest there
+
+    // A page linked to a NON-book work may be that work: listed, never touched.
+    $oped = canonvSeedCanonical(['title' => 'CanonV Occupy Roots', 'type' => null]);
+    $alj = canonvSeedLibrary(['title' => 'CanonV Occupy Roots', 'type' => 'web_source', 'creator' => 'WebFetch', 'canonical_source_id' => $oped]);
+    $this->artisan('library:unlink-web-impostors', ['--apply' => true])->assertSuccessful();
+    expect(canonvDb()->table('library')->where('book', $alj)->value('canonical_source_id'))->toBe($oped);
+
+    // ...unless a human names it.
+    $this->artisan('library:unlink-web-impostors', ['--apply' => true, '--book' => [$alj]])->assertSuccessful();
+    expect(canonvDb()->table('library')->where('book', $alj)->value('canonical_source_id'))->toBeNull();
+});
+
+test('canonicalize never title-searches a WebFetch page into a book', function () {
+    $page = canonvSeedLibrary(['title' => 'CanonV The Marbled Swarm', 'author' => 'Cooper, Dennis', 'type' => 'web_source', 'creator' => 'WebFetch']);
+    $result = app(\App\Services\CanonicalSourceMatcher::class)->match(\App\Models\PgLibrary::on('pgsql_admin')->where('book', $page)->first());
+    expect($result['status'])->toBe(\App\Services\CanonicalSourceMatcher::STATUS_NO_MATCH);
+    expect(canonvDb()->table('library')->where('book', $page)->value('canonical_source_id'))->toBeNull();
 });

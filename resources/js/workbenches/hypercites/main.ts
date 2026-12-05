@@ -135,6 +135,7 @@ function initDetail(boot: ConsoleBoot): void {
   };
   const titleEl = el<HTMLHeadingElement>('hx-title');
   if (titleEl && boot.scopeLabel) titleEl.textContent = boot.scopeLabel;
+  initColumnResizers();
   const citingPane = new ReaderPane('hx-citing', 'hx-citing-placeholder', 'hx-citing-label');
   const citedPane = new ReaderPane('hx-cited', 'hx-cited-placeholder', 'hx-cited-label');
 
@@ -1189,18 +1190,26 @@ function initDetail(boot: ConsoleBoot): void {
       t.rel = 'noopener';
     }
 
-    row.append(n, t);
+    // Title on its own line (wrapping), status + actions on the line below — on one
+    // no-wrap line the badges squeezed the title to nothing.
+    const body = document.createElement('div');
+    body.className = 'hx-mc-body';
+    const meta = document.createElement('div');
+    meta.className = 'hx-mc-meta';
+    body.append(t, meta);
+    row.append(n, body);
 
-    // The licence the work resolves to (the same resolver every import path uses), linked
-    // to the open copy OpenAlex lists so the claim can be checked from the row.
+    // The licence the work resolves to (the same resolver every import path uses). Every
+    // listed copy is linkable: the badge toggles a list of them, one link per copy.
     if (!r.held && r.is_oa) {
-      const oa = document.createElement(r.oa_copy_url ? 'a' : 'span');
-      oa.className = 'hx-badge hx-mc-oa';
       const copies = r.copies ?? [];
+      const expandable = copies.length > 0;
+      const oa = document.createElement(expandable ? 'button' : (r.oa_copy_url ? 'a' : 'span'));
+      oa.className = 'hx-badge hx-mc-oa';
       const count = copies.length === 0
         ? 'no copy listed'
         : `${copies.length} cop${copies.length === 1 ? 'y' : 'ies'}${r.copies_checked ? '' : ', unchecked'}`;
-      oa.textContent = `${r.license_label ?? 'open'} · ${count}${r.oa_copy_url ? ' ↗' : ''}`;
+      oa.textContent = `${r.license_label ?? 'open'} · ${count}${expandable ? ' ▾' : (r.oa_copy_url ? ' ↗' : '')}`;
       // What the claim rests on: the copies the fetch would try, in order. None of them
       // has been opened until an import runs — the badge says so rather than implying it.
       oa.title = [
@@ -1212,27 +1221,55 @@ function initDetail(boot: ConsoleBoot): void {
           ? 'Listed by the indexes; not opened until you import.'
           : 'Only OpenAlex has been asked so far; Unpaywall, CORE and others are asked when you import.',
       ].join(' ');
-      if (r.oa_copy_url && oa instanceof HTMLAnchorElement) {
+      if (oa instanceof HTMLAnchorElement && r.oa_copy_url) {
         oa.href = r.oa_copy_url;
         oa.target = '_blank';
         oa.rel = 'noopener';
       }
-      row.appendChild(oa);
+      meta.appendChild(oa);
+
+      if (expandable && oa instanceof HTMLButtonElement) {
+        oa.type = 'button';
+        oa.setAttribute('aria-expanded', 'false');
+        const list = document.createElement('ol');
+        list.className = 'hx-mc-copies';
+        list.hidden = true;
+        for (const c of copies) {
+          const li = document.createElement('li');
+          const a = document.createElement('a');
+          a.href = c.url;
+          a.target = '_blank';
+          a.rel = 'noopener';
+          a.textContent = `${c.host} ↗`;
+          a.title = c.url;
+          const info = document.createElement('span');
+          info.className = 'hx-mc-copy-info';
+          info.textContent = ` ${c.kind} · via ${c.source}${c.license ? ` · ${c.license}` : ''}`;
+          li.append(a, info);
+          list.appendChild(li);
+        }
+        body.appendChild(list);
+        oa.addEventListener('click', () => {
+          list.hidden = !list.hidden;
+          oa.setAttribute('aria-expanded', String(!list.hidden));
+          oa.textContent = oa.textContent!.replace(/[▾▴]$/, list.hidden ? '▾' : '▴');
+        });
+      }
     }
 
     if (r.held) {
       const b = document.createElement('span');
       b.className = 'hx-badge hx-badge-applied';
       b.textContent = 'held';
-      row.appendChild(b);
+      meta.appendChild(b);
     } else if (r.importable) {
       // Confirmed open by something other than an index — say what, then offer the import.
       const ok = document.createElement('span');
       ok.className = 'hx-badge hx-mc-confirmed';
       ok.textContent = '✓ open';
       ok.title = `Confirmed: ${r.open_basis ?? 'open access'}.`;
-      row.appendChild(ok);
-      appendImportButton(row, r, r.import_failed ? '↻ retry import' : '⇩ import');
+      meta.appendChild(ok);
+      appendImportButton(meta, r, r.import_failed ? '↻ retry import' : '⇩ import');
     } else if (r.claimed_open) {
       // An index (OpenAlex) says this is open; nothing authoritative does. Indexes take a
       // repository RECORD for an open file and one free page for a whole book, so this is
@@ -1244,7 +1281,7 @@ function initDetail(boot: ConsoleBoot): void {
       claim.title = checked
         ? `Checked: ${r.open_basis ?? 'nothing confirmed it'}.`
         : 'An index lists this as open access. Not yet checked against the publisher or the copy itself.';
-      row.appendChild(claim);
+      meta.appendChild(claim);
 
       const check = document.createElement('button');
       check.type = 'button';
@@ -1253,9 +1290,9 @@ function initDetail(boot: ConsoleBoot): void {
       if (!checked) check.dataset.unchecked = '1';
       check.title = 'Ask the publisher’s registry deposit and open the repository copies to see whether this is really open.';
       check.addEventListener('click', () => void verifyRow(row, r, check));
-      row.appendChild(check);
+      meta.appendChild(check);
 
-      if (checked) appendImportButton(row, r, 'try anyway');
+      if (checked) appendImportButton(meta, r, 'try anyway');
     } else {
       const b = document.createElement('span');
       b.className = 'hx-badge';
@@ -1265,7 +1302,7 @@ function initDetail(boot: ConsoleBoot): void {
       if (r.is_oa && r.hostable === false) {
         b.title = 'Readable at the publisher, but its licence does not allow a hosted copy. Upload the file yourself to add it.';
       }
-      row.appendChild(b);
+      meta.appendChild(b);
     }
 
     return row;
@@ -1291,6 +1328,7 @@ function initDetail(boot: ConsoleBoot): void {
   }
 
   function appendImportButton(row: HTMLElement, r: MostCitedRow, label: string): void {
+    // `row` is the row's actions line (.hx-mc-meta), where the button and its badge go.
     const btn = document.createElement('button');
     btn.type = 'button';
     btn.className = 'hx-import-btn';
@@ -1423,6 +1461,95 @@ function initDetail(boot: ConsoleBoot): void {
 }
 
 /* ────────────────────────────── Help + boot ────────────────────────────── */
+
+/**
+ * The two column dividers: one sets the list's width, the other the citing reader's (the
+ * cited reader takes the rest). Widths are px, remembered per browser, double-click resets.
+ */
+const COLUMN_WIDTHS_KEY = 'hx-column-widths';
+const MIN_LIST_PX = 260;
+const MIN_PANE_PX = 200;
+
+function initColumnResizers(): void {
+  const cols = el<HTMLDivElement>('hx-columns');
+  if (!cols) return;
+  const vars = { list: '--hx-list-w', citing: '--hx-citing-w' } as const;
+  type Which = keyof typeof vars;
+  let saved: Partial<Record<Which, number>> = {};
+  try { saved = JSON.parse(window.localStorage.getItem(COLUMN_WIDTHS_KEY) ?? '{}') ?? {}; } catch { saved = {}; }
+
+  const list = el<HTMLElement>('hx-list');
+  const citing = cols.querySelector<HTMLElement>('.hx-pane');
+
+  /** Clamp so the other columns always keep room. */
+  const clamp = (which: Which, px: number): number => {
+    const total = cols.clientWidth;
+    if (which === 'list') {
+      const citingW = citing?.getBoundingClientRect().width ?? MIN_PANE_PX;
+      const max = total - 10 - MIN_PANE_PX - Math.max(MIN_PANE_PX, Math.min(citingW, total));
+      return Math.round(Math.max(MIN_LIST_PX, Math.min(px, Math.max(MIN_LIST_PX, max))));
+    }
+    const listW = list?.getBoundingClientRect().width ?? MIN_LIST_PX;
+    const max = total - listW - 10 - MIN_PANE_PX;
+    return Math.round(Math.max(MIN_PANE_PX, Math.min(px, Math.max(MIN_PANE_PX, max))));
+  };
+  const apply = (which: Which, px: number | undefined): void => {
+    if (px === undefined) cols.style.removeProperty(vars[which]);
+    else cols.style.setProperty(vars[which], `${px}px`);
+  };
+  const persist = (): void => {
+    try { window.localStorage.setItem(COLUMN_WIDTHS_KEY, JSON.stringify(saved)); } catch { /* not remembered */ }
+  };
+  const set = (which: Which, px: number | undefined): void => {
+    if (px === undefined) delete saved[which];
+    else saved[which] = clamp(which, px);
+    apply(which, saved[which]);
+    persist();
+  };
+
+  if (typeof saved.list === 'number') apply('list', clamp('list', saved.list));
+  if (typeof saved.citing === 'number') apply('citing', clamp('citing', saved.citing));
+
+  cols.querySelectorAll<HTMLElement>('.hx-col-resizer').forEach((handle) => {
+    const which = handle.dataset.resize as Which | undefined;
+    if (!which || !(which in vars)) return;
+    const target = which === 'list' ? list : citing;
+    if (!target) return;
+
+    handle.addEventListener('pointerdown', (e: PointerEvent) => {
+      if (e.button !== 0) return;
+      e.preventDefault();
+      const startX = e.clientX;
+      const startW = target.getBoundingClientRect().width;
+      handle.setPointerCapture(e.pointerId);
+      handle.classList.add('is-active');
+      cols.classList.add('hx-resizing');
+      const move = (ev: PointerEvent): void => {
+        const px = clamp(which, startW + ev.clientX - startX);
+        saved[which] = px;
+        apply(which, px);
+      };
+      const up = (): void => {
+        handle.removeEventListener('pointermove', move);
+        handle.removeEventListener('pointerup', up);
+        handle.removeEventListener('pointercancel', up);
+        handle.classList.remove('is-active');
+        cols.classList.remove('hx-resizing');
+        persist();
+      };
+      handle.addEventListener('pointermove', move);
+      handle.addEventListener('pointerup', up);
+      handle.addEventListener('pointercancel', up);
+    });
+    handle.addEventListener('dblclick', () => set(which, undefined));
+    handle.addEventListener('keydown', (e: KeyboardEvent) => {
+      if (e.key !== 'ArrowLeft' && e.key !== 'ArrowRight') return;
+      e.preventDefault();
+      const step = e.shiftKey ? 80 : 20;
+      set(which, target.getBoundingClientRect().width + (e.key === 'ArrowRight' ? step : -step));
+    });
+  });
+}
 
 function initHelp(): void {
   const toggle = el<HTMLButtonElement>('hx-help-toggle');

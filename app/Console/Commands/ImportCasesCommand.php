@@ -553,8 +553,15 @@ class ImportCasesCommand extends Command
     private function captureFixture(string $book): bool
     {
         $source = resource_path("markdown/{$book}");
-        if (!File::exists("{$source}/ocr_response.json") && !File::exists("{$source}/debug_converted.html")) {
-            $this->warn('  no ocr_response.json/debug_converted.html — fixture capture skipped (EPUB/MD cases: capture manually, see cases/README.md).');
+        // Replayable inputs, as add_fixture.py picks them: the PDF lane's OCR cache, a converted
+        // HTML intermediate, or the uploaded ORIGINAL for the epub/docx/md lanes (every bundle
+        // carries it — BookExport copies the whole artifact dir).
+        $replayable = ['ocr_response.json', 'debug_converted.html', 'original.md', 'original.docx', 'original.epub'];
+        if (!collect($replayable)->contains(fn ($f) => File::exists("{$source}/{$f}"))) {
+            $other = collect(['original.doc', 'original.odt', 'original.rtf'])->first(fn ($f) => File::exists("{$source}/{$f}"));
+            $this->warn($other
+                ? "  {$other} has no regression lane (prod pandoc-converts it first) — fixture capture skipped."
+                : '  no replayable input (ocr_response.json / debug_converted.html / original.{md,docx,epub}) — fixture capture skipped.');
             return false;
         }
 

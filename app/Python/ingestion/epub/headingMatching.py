@@ -337,6 +337,8 @@ class CSSClassHeadingDetector(EpubTransform):
         'chaptitle': 'h1', # Chapter titles (alternative naming)
         'fm-title': 'h1',  # Front matter titles (Contents, Introduction, Index, etc.)
         'note-sec': 'h3',  # Notes section chapter dividers (endnotes)
+        'subhead': 'h3',   # Penguin section heads (Grundrisse, Capital) — no CSS signal beyond spacing;
+        'subhead1': 'h3',  # NavDepthHeadingLeveler places them under the nav division they follow
     }
 
     # Classes that need style-based auto-detection
@@ -797,6 +799,132 @@ class StyleHeadingDetector(EpubTransform):
         return {'headings_converted': converted}
 
 
+class NavWholeFileTitlePromoter(EpubTransform):
+    """A division the toc.ncx names by WHOLE FILE whose title is printed as plain paragraphs.
+
+    Grundrisse (Penguin) opens each notebook's file with `<p class="head">NOTEBOOK I</p>` +
+    `<p class="head1">October 1857</p>` — bold styling, but too little of it for the CSS
+    hierarchy, and no heading tag — while its toc.ncx lists 'NOTEBOOK I: October 1857' pointing
+    at the file with no #fragment. Every other nav-driven pass resolves a heading that already
+    exists, so all seven notebooks vanished from the reader's ToC.
+
+    Determinable, not guessed: take the first one to three short text blocks of that file; when
+    their joined text EQUALS the nav label (punctuation-insensitive) and none of them is already a
+    heading, they become one heading reading as the nav prints it, every id kept as an anchor. It
+    is emitted at h1 on purpose: the LEVEL is NavDepthHeadingLeveler's decision (it runs next and
+    re-levels from the nav nesting), not this pass's.
+    """
+
+    name = "NavWholeFileTitlePromoter"
+    description = "Promote a file's opening paragraphs to a heading when they spell its toc.ncx label"
+    plain = ('A chapter the toc.ncx names by whole file, whose title is printed as ordinary paragraphs '
+             '(NOTEBOOK I / October 1857), becomes one heading when those paragraphs joined equal the '
+             'nav label exactly.')
+
+    _HTAGS = ['h1', 'h2', 'h3', 'h4', 'h5', 'h6']
+    _BLOCKS = ['p', 'div'] + _HTAGS
+    _MAX_RUN = 3
+    _MAX_BLOCK_LEN = 120
+
+    def __init__(self):
+        self.toc = None
+        self._plan = []
+
+    def set_style_context(self, profiler, toc_index):
+        self.toc = toc_index
+
+    @staticmethod
+    def _norm(t):
+        return re.sub(r'[\W_]+', ' ', (t or '').lower()).strip()
+
+    def _opening_blocks(self, body, prefixes):
+        """{file prefix: [its first text blocks, in order]} — leaf blocks only (no block children)."""
+        opening = {}
+        for el in body.find_all(self._BLOCKS):
+            if el.find(self._BLOCKS) is not None or not el.get_text(strip=True):
+                continue
+            ids = ([el['id']] if el.get('id') else []) + [e.get('id') for e in el.find_all(id=True)]
+            pre = next((p for hid in ids for p in prefixes if hid.startswith(p)), None)
+            if pre is None:
+                continue
+            run = opening.setdefault(pre, [])
+            if len(run) < self._MAX_RUN:
+                run.append(el)
+        return opening
+
+    def detect(self, soup) -> bool:
+        self._plan = []
+        whole = getattr(self.toc, 'whole_file', None) or []
+        if not whole:
+            return False
+        body = soup.body if soup.body else soup
+        # spine file names carry underscores themselves, so match the known prefixes longest first
+        prefixes = sorted({p for p, _d, _l in whole}, key=len, reverse=True)
+        opening = self._opening_blocks(body, prefixes)
+        claimed = set()
+        for prefix, _depth, label in whole:
+            run = opening.get(prefix) or []
+            want = self._norm(label)
+            if prefix in claimed or not run or not want or run[0].name in self._HTAGS:
+                continue
+            for k in range(1, len(run) + 1):
+                block = run[k - 1]
+                if block.name in self._HTAGS or len(block.get_text(' ', strip=True)) > self._MAX_BLOCK_LEN:
+                    break
+                joined = self._norm(' '.join(b.get_text(' ', strip=True) for b in run[:k]))
+                if joined == want:
+                    labels = getattr(self.toc, 'whole_file_label', {}) or {}
+                    printed = labels.get((prefix, label), label)
+                    self._plan.append((run[:k], printed, prefix, self._unprinted_parent(prefix, label, body)))
+                    claimed.add(prefix)
+                    break
+                if not want.startswith(joined):
+                    break
+        return bool(self._plan)
+
+    def _unprinted_parent(self, prefix, label, body):
+        """The nav PARENT of this entry when it names the SAME file and prints no title of its own
+        (Grundrisse's 'Grundrisse' wraps the seven notebooks and targets NOTEBOOK I's file; the
+        edition has no part-title page). The division begins exactly here, by the book's own nav,
+        so its label is emitted as a heading — otherwise the notebooks nest under whatever heading
+        came before them (the Introduction). Returns the label as printed, or None."""
+        parent = (getattr(self.toc, 'nav_parent', None) or {}).get(('file', prefix, label))
+        if not parent or parent[0] != 'file' or parent[1] != prefix:
+            return None
+        plabel = parent[2]
+        want = self._norm(plabel)
+        for h in body.find_all(self._HTAGS):
+            if self._norm(h.get_text(' ', strip=True)) == want and any(
+                    (i or '').startswith(prefix) for i in [h.get('id')] + [e.get('id') for e in h.find_all(id=True)]):
+                return None
+        return (getattr(self.toc, 'whole_file_label', {}) or {}).get((prefix, plabel), plabel)
+
+    def transform(self, soup, log) -> dict:
+        n = 0
+        for run, label, prefix, parent_label in self._plan:
+            first = run[0]
+            if first.parent is None:
+                continue
+            if parent_label:
+                part = soup.new_tag('h1', id=f'{prefix}navparent')
+                part.string = parent_label
+                first.insert_before(part)
+                log(f"    nav parent title -> heading: {parent_label[:80]!r}")
+            ids = [e['id'] for b in run for e in ([b] if b.get('id') else []) + b.find_all(id=True)]
+            first.name = 'h1'
+            first.attrs = {'id': ids[0]} if ids else {}
+            first.clear()
+            for eid in ids[1:]:
+                first.append(soup.new_tag('a', id=eid))
+            first.append(label)
+            for b in run[1:]:
+                b.decompose()
+            n += 1
+            log(f"    nav title -> heading: {label[:80]!r}")
+        log(f"    Promoted {n} whole-file nav title(s) printed as plain paragraphs")
+        return {'nav_titles_promoted': n}
+
+
 class NavLabelHeadingMerger(EpubTransform):
     """One chapter title split across consecutive headings, re-joined when the NAV says so.
 
@@ -970,11 +1098,17 @@ class NavDepthHeadingLeveler(EpubTransform):
 
     def _build_plan(self, soup):
         toc = self.toc
-        if not toc or not getattr(toc, '_depth', None):
+        # A nav made ONLY of whole-file targets (no #fragments — Grundrisse, Penguin) has an empty
+        # _depth, and gating on it alone skipped the whole-file branch below that exists for it.
+        if not toc or not (getattr(toc, '_depth', None) or getattr(toc, 'whole_file', None)):
             return None
         body = soup.body if soup.body else soup
         by_id = {e.get('id'): e for e in body.find_all(id=True)}
         depth_of = {}
+
+        def claim(h, depth):
+            depth_of[id(h)] = min(depth, depth_of.get(id(h), depth))
+
         for pid, depth in toc._depth.items():
             el = by_id.get(pid)
             if el is None:
@@ -983,7 +1117,7 @@ class NavDepthHeadingLeveler(EpubTransform):
             label = toc.label_for_id(pid)
             if h is None or not label or not self._label_matches(h.get_text(' ', strip=True), label):
                 continue
-            depth_of[id(h)] = min(depth, depth_of.get(id(h), depth))
+            claim(h, depth)
         heads = body.find_all(self._HTAGS)
         # A bare chapter NUMBER as a heading ('5' — a poetry chapter's drop-cap in an <h1>) is a
         # meaningless ToC entry; when the block right after it is the nav target labelled for
@@ -1010,18 +1144,26 @@ class NavDepthHeadingLeveler(EpubTransform):
             # spine file names carry underscores themselves ('005_FM_acknowledgements_'), so a
             # heading's file is found by the known prefixes, longest first, never by splitting
             prefixes = sorted({p for p, _d, _l in whole}, key=len, reverse=True)
-            first_by_prefix = {}
+            # a file's OPENING headings (a part title then its first chapter title can share one
+            # file — Grundrisse's nav names 'Grundrisse' and 'NOTEBOOK I' for the same document);
+            # each whole-file entry takes the first of them its label matches, never a claimed one
+            opening_by_prefix = {}
             for h in heads:
                 ids = ([h['id']] if h.get('id') else []) + [e.get('id') for e in h.find_all(id=True)]
                 for hid in ids:
                     pre = next((p for p in prefixes if hid.startswith(p)), None)
                     if pre:
-                        first_by_prefix.setdefault(pre, h)
+                        run = opening_by_prefix.setdefault(pre, [])
+                        if len(run) < 3:
+                            run.append(h)
                         break
+            taken = set()
             for prefix, depth, label in whole:
-                h = first_by_prefix.get(prefix)
-                if h is not None and self._label_matches(h.get_text(' ', strip=True), label):
-                    depth_of[id(h)] = min(depth, depth_of.get(id(h), depth))
+                h = next((x for x in opening_by_prefix.get(prefix, [])
+                          if id(x) not in taken and self._label_matches(x.get_text(' ', strip=True), label)), None)
+                if h is not None:
+                    taken.add(id(h))
+                    claim(h, depth)
         if len(depth_of) < self._MIN_MATCHED:
             return None
         matched = [(h, depth_of[id(h)], int(h.name[1])) for h in heads if id(h) in depth_of]

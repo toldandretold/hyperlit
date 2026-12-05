@@ -827,3 +827,36 @@ def test_a_link_target_standing_between_blocks_is_seated_in_the_block_it_precede
     assert s.find('h5').find('a', id='s3') is not None and s.find('h5').get_text() == 'Third Observation'
     assert s.find_all('p')[-1].find('a', id='end') is not None          # nothing follows: the last block takes it
     assert s.find('a', id='unused').parent.name == 'body'               # nothing links to it: left alone
+
+
+# ---------------------------------------------------------------------------
+# Index page LOCATORS are not note markers (Grundrisse: ~1,000 locators read as refs, then the
+# reverse-definition lookup cut 31 body paragraphs out as their "definitions").
+# ---------------------------------------------------------------------------
+def _bare_refs(soup, html):
+    s = soup(html)
+    _, log = _logs()
+    out = E.HeuristicFootnoteDetector().transform(s, log)
+    return [r['original_marker'] for r in out['noterefs'] if r['strategy'] == 'heuristic_bare_symbol_link']
+
+
+def test_index_entry_locators_are_not_noterefs(soup):
+    assert _bare_refs(soup, '<body><p><em>Ager Publicus</em>, <a href="#c4" id="i1">471</a>, '
+                            '<a href="#c5" id="i2">483</a>, <a href="#c6" id="i3">490</a></p>'
+                            '<p>Darimon, Alfred, <a href="#c7" id="i4">115</a></p></body>') == []
+
+
+def test_a_glued_bare_number_marker_still_counts(soup):
+    # the marker shape locators must not swallow: glued to the text, or after a comma in PROSE
+    assert _bare_refs(soup, '<body><p>De la réforme des banques, Paris, 1856.<a href="#n1" id="r1">1</a></p>'
+                            '<p>the Robinsonades, <a href="#n2" id="r2">2</a> which express the idea that '
+                            'society is made of individuals. And more prose follows here.</p></body>') == ['1', '2']
+
+
+def test_table_header_cell_marker_is_not_a_note_row(soup):
+    # 'Date¹ | Author²' in a data table: the first cell carries text besides its anchor, so it is an
+    # in-text marker, not a note number — taking 'Author²' as the definition orphaned the real note
+    s = soup('<body><table><tr><td><p><em>Date</em><a href="#n1" id="m1"><sup>1</sup></a></p></td>'
+             '<td><p><em>Author</em><a href="#n2" id="m2"><sup>2</sup></a></p></td></tr></table></body>')
+    _, log = _logs()
+    assert E.TableFootnoteDetector().transform(s, log)['footnotes'] == []

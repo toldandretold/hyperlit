@@ -79,6 +79,13 @@ class CanonicalSourceMatcher
             return $this->result(self::STATUS_NO_MATCH, null, null, null, 'owner rejected a match — left for [check source]');
         }
 
+        // A WebFetch page's identity is its URL (linkWebSourceToCanonical). Title-searching it
+        // against OpenAlex / Open Library finds the BOOK the page is about — Goodreads' and Apple
+        // Books' pages became their books this way.
+        if (\App\Support\WorkTypes::isWebEvidence($library->type ?? null, $library->creator ?? null)) {
+            return $this->result(self::STATUS_NO_MATCH, null, null, null, 'web page — linked only to its URL canonical');
+        }
+
         // 1. Existing canonical via identifier match
         if ($existing = $this->findExistingCanonical($library)) {
             $method = $this->identifierMethod($library, $existing);
@@ -622,16 +629,6 @@ class CanonicalSourceMatcher
         string $method = 'openalex_doi'
     ): CanonicalSource {
         $canonical = $this->upsertCanonicalFromNormalised($normalised, $foundationSource, false);
-        // A WebFetch page is never a version of an identifier-backed work: it is
-        // evidence read for a citation, at best a page ABOUT the work. Its only
-        // canonical is the URL-keyed web one (linkWebSourceToCanonical). The
-        // canonical is still returned — the reference IS that work.
-        if (\App\Services\Licensing\HostingPolicy::isWebEvidence($library)) {
-            Log::warning('Refused to link a web page as a version of a work', [
-                'book' => $library->book, 'canonical' => $canonical->id, 'method' => $method,
-            ]);
-            return $canonical;
-        }
         $this->linkLibraryToCanonical($library, $canonical, 1.0, $method, false);
         return $canonical;
     }
@@ -975,6 +972,16 @@ class CanonicalSourceMatcher
         bool $dryRun
     ): void {
         if ($dryRun || !$canonical->exists) return;
+
+        // A web page is never recorded as a BOOK's version (App\Support\WorkTypes). Every link
+        // path comes through here: the citation scan's stub link, canonicalize's title search,
+        // verify, vault re-import.
+        if (!\App\Support\WorkTypes::mayBeVersionOf($library->type ?? null, $library->creator ?? null, $canonical->type ?? null)) {
+            Log::warning('Refused to link a web page as a version of a book', [
+                'book' => $library->book, 'canonical' => $canonical->id, 'method' => $method,
+            ]);
+            return;
+        }
 
         $metadataScore = $this->scoreLibraryAgainstCanonical($library, $canonical);
         $now = now();

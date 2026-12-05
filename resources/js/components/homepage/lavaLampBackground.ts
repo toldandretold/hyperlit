@@ -5,11 +5,16 @@
  * - Deterministic: same seed → same leaf shapes every frame, so animating the
  *   hill parameters (H/W/x) reads as smooth liquid, never re-randomising.
  * - Only path `d` attributes change per frame; gradients are static.
- * - Ticks at FRAME_MS (~15fps) off a TIMER, not every requestAnimationFrame:
+ * - Ticks at FRAME_MS (~10fps) off a TIMER, not every requestAnimationFrame:
  *   the loop runs for as long as the page is open (the hills never scroll off
  *   — they rise), and a per-rAF loop woke a 120Hz display 120×/s to redraw 30×,
  *   measured at ~12% of a core on an idle homepage tab, forever. The drift is
- *   slow enough that 15fps reads the same.
+ *   slow enough that 10fps reads fine (5 visibly steps; 8–10 tested OK in Safari).
+ * - Adapts to the DEVICE by timing its own redraws (see nextLavaTier): 10fps,
+ *   8fps on a slow device, frozen on a very slow one. Browsers hide hardware
+ *   details (Safari on purpose), so measuring the real cost is the only signal
+ *   that works everywhere — and it also catches a fast phone gone slow (hot,
+ *   battery saver). Frozen hills still RISE with scroll; they just stop drifting.
  * - Suspended while the tab is hidden (visibilitychange) — independent of the
  *   adjuster's pause, so returning to the tab never un-pauses a user pause.
  * - prefers-reduced-motion → "gentle mode" (slower, smaller morphs), NOT frozen.
@@ -70,7 +75,50 @@ const DEFAULT_CFG: LavaCfg = {
 
 /** Animation tick. Motion is driven by elapsed time (simT), so this changes
  *  smoothness only, never speed. */
-const FRAME_MS = 66;
+const FRAME_MS = 100;
+
+/**
+ * How the scroll-rise is drawn, decided once per engine (measured 2026-12-05,
+ * phone viewport, scripted scroll):
+ *  - Chromium / WebKit: a `transform` on each path — no path text to build or
+ *    re-parse, so a CPU-throttled (budget-phone) Chrome scrolls at ~62fps (4×)
+ *    / ~45fps (6×) vs ~48 / ~34 rewriting `d`.
+ *  - Gecko (Firefox desktop + Android): rewrite `d` — Firefox re-rasterises
+ *    transformed SVG paths so expensively that the transform version scrolled
+ *    at ~12–20fps there; rewriting `d` holds ~67fps.
+ * Engine, not browser NAME: `-moz-appearance` is Gecko-only, and Firefox on iOS
+ * is WebKit underneath (and correctly gets the transform path). Measuring
+ * instead was rejected — Gecko's cost lands in paint, after our JS returns, so
+ * we would only see it as dropped scroll frames the user already felt.
+ */
+const RISE_BY_TRANSFORM = !(typeof CSS !== 'undefined' && typeof CSS.supports === 'function'
+  && CSS.supports('-moz-appearance', 'none'));
+
+/* ---------- device-speed adaptation ---------- */
+// Median redraw cost measured 2026-12 (phone viewport): ~2.4ms on an M1 Pro,
+// ~10ms with the CPU throttled 4× (mid-range Android), ~15ms at 6× (budget).
+export type LavaTier = 'full' | 'reduced' | 'frozen';
+export const LAVA_TIER_FRAME_MS: Record<Exclude<LavaTier, 'frozen'>, number> = { full: FRAME_MS, reduced: 125 }; // 10fps, 8fps
+export const LAVA_REDUCED_ABOVE_MS = 6;
+export const LAVA_FROZEN_ABOVE_MS = 12;
+const LAVA_SAMPLE_SIZE = 20;      // draws per verdict (median, so one GC pause can't decide)
+const LAVA_SAMPLE_DELAY_MS = 3000; // skip the busy page-load window
+
+const TIER_RANK: Record<LavaTier, number> = { full: 0, reduced: 1, frozen: 2 };
+
+/** Tier for a measured median redraw cost — but only ever DOWN from the current
+ *  one, so the lava can't flicker between speeds. */
+export function nextLavaTier(current: LavaTier, medianMs: number): LavaTier {
+  const measured: LavaTier = medianMs > LAVA_FROZEN_ABOVE_MS ? 'frozen'
+    : medianMs > LAVA_REDUCED_ABOVE_MS ? 'reduced' : 'full';
+  return TIER_RANK[measured] > TIER_RANK[current] ? measured : current;
+}
+
+function median(xs: number[]): number {
+  const s = [...xs].sort((a, b) => a - b);
+  const m = Math.floor(s.length / 2);
+  return s.length % 2 ? (s[m] ?? 0) : ((s[m - 1] ?? 0) + (s[m] ?? 0)) / 2;
+}
 
 const BASE_Y = 1001;
 const VW = 1600;
@@ -126,9 +174,17 @@ export function ceilingCapRy(
   return Math.max(0, (BASE_Y - yVbCeil) / (1 + 1.9 * wobble + 0.01));
 }
 
-interface Blob { d: string; id: string; capped: boolean; cx: number; rx: number; ry: number; pink: number; orange: number; aqua: number; }
+interface Blob {
+  d: string; id: string; capped: boolean; cx: number; rx: number; ry: number; pink: number; orange: number; aqua: number;
+  /** cluster leaves only: scroll-rise grows ry by (1 + rise·riseGain); scatter blobs scale by the shared `lift` */
+  riseGain?: number;
+  /** the resting dome's control points (see domeShape) — the rise rescales these */
+  shape: Float64Array;
+}
 
-function domePath(rng: Rng, cx: number, rx: number, ry: number, wobble: number): string {
+/** One dome as its spline's control points, RELATIVE to its base centre
+ *  (dx = x − cx, dy = BASE_Y − y), unrounded: [M dx dy, then 40 × (c1 c2 p)]. */
+function domeShape(rng: Rng, cx: number, rx: number, ry: number, wobble: number): Float64Array {
   const lean = (rng() - 0.5) * 0.20;
   const terms: Array<[number, number, number]> = [
     [wobble * (0.6 + rng() * 0.6), 3 + rng() * 4, rng() * 6.283],
@@ -146,22 +202,47 @@ function domePath(rng: Rng, cx: number, rx: number, ry: number, wobble: number):
     pts.push([x, y]);
   }
   const at = (i: number): [number, number] => pts[clamp(i, 0, pts.length - 1)] ?? [0, BASE_Y];
+  const out = new Float64Array(2 + (pts.length - 1) * 6);
+  let o = 0;
+  const put = (x: number, y: number) => { out[o++] = x - cx; out[o++] = BASE_Y - y; };
   const start = at(0);
-  let d = `M ${start[0].toFixed(0)} ${start[1].toFixed(0)} `;
+  put(start[0], start[1]);
   for (let i = 0; i < pts.length - 1; i++) {
     const p0 = at(i - 1), p1 = at(i), p2 = at(i + 1), p3 = at(i + 2);
-    const c1x = p1[0] + (p2[0] - p0[0]) / 6, c1y = p1[1] + (p2[1] - p0[1]) / 6;
-    const c2x = p2[0] - (p3[0] - p1[0]) / 6, c2y = p2[1] - (p3[1] - p1[1]) / 6;
-    d += `C ${c1x.toFixed(0)} ${c1y.toFixed(0)} ${c2x.toFixed(0)} ${c2y.toFixed(0)} ${p2[0].toFixed(0)} ${p2[1].toFixed(0)} `;
+    put(p1[0] + (p2[0] - p0[0]) / 6, p1[1] + (p2[1] - p0[1]) / 6);
+    put(p2[0] - (p3[0] - p1[0]) / 6, p2[1] - (p3[1] - p1[1]) / 6);
+    put(p2[0], p2[1]);
+  }
+  return out;
+}
+
+/**
+ * Path string for a dome shape, stretched by (sx, sy) about its base centre.
+ * The dome is linear in rx/ry about (cx, BASE_Y), so this IS the dome built
+ * with rx·sx / ry·sy — and rounding still happens last, as it always did.
+ * The scroll-rise uses it to avoid recomputing the wobble/spline maths.
+ */
+function shapePath(sh: Float64Array, cx: number, sx: number, sy: number): string {
+  const X = (i: number) => (cx + sx * (sh[i] ?? 0)).toFixed(0);
+  const Y = (i: number) => (BASE_Y - sy * (sh[i] ?? 0)).toFixed(0);
+  let d = `M ${X(0)} ${Y(1)} `;
+  for (let i = 2; i < sh.length; i += 6) {
+    d += `C ${X(i)} ${Y(i + 1)} ${X(i + 2)} ${Y(i + 3)} ${X(i + 4)} ${Y(i + 5)} `;
   }
   return d + 'Z';
+}
+
+function dome(rng: Rng, cx: number, rx: number, ry: number, wobble: number): { d: string; shape: Float64Array } {
+  const shape = domeShape(rng, cx, rx, ry, wobble);
+  return { d: shapePath(shape, cx, 1, 1), shape };
 }
 
 class LavaLampBackground {
   private cfg: LavaCfg;
   private root: HTMLDivElement;
   private pathEls: SVGPathElement[] = [];
-  private lastBlobs: Blob[] = []; // geometry of the frame on screen (skyline)
+  private lastBlobs: Blob[] = []; // RISEN geometry of the frame on screen (skyline)
+  private restingBlobs: Blob[] = []; // this phase's rest-height geometry; applyRise stretches it
   private rise = 0; // 0..1: scroll-driven — hills GROW toward the viewport top
   private capRy: number | null = null; // ceiling for capped blobs, viewBox units (see setCeiling)
   private riseRaf = 0;
@@ -169,6 +250,9 @@ class LavaLampBackground {
   private lastNow = 0;
   private rafId = 0;
   private tickTimer = 0;
+  private tier: LavaTier = 'full';
+  private drawSamples: number[] = [];
+  private sampleFrom = performance.now() + LAVA_SAMPLE_DELAY_MS;
   private running = false; // animation ON (the adjuster's pause turns it off)
   private hiddenHandler: () => void;
   private reducedMotion: boolean;
@@ -180,6 +264,7 @@ class LavaLampBackground {
     this.cfg = cfg;
     this.reducedMotion = window.matchMedia('(prefers-reduced-motion: reduce)').matches;
     this.root = document.createElement('div');
+    this.root.dataset.lavaTier = 'full';
     this.root.className = 'lava-lamp-bg';
     this.root.setAttribute('aria-hidden', 'true');
     mount.prepend(this.root);
@@ -250,6 +335,7 @@ class LavaLampBackground {
    *  simT, so the lava carries on where it left off instead of jumping. */
   private resumeTicking(): void {
     this.cancelTick();
+    if (this.tier === 'frozen') return; // a frozen device stays frozen (scroll-rise still redraws)
     this.lastNow = performance.now();
     this.scheduleTick();
   }
@@ -264,10 +350,28 @@ class LavaLampBackground {
         if (!this.running) return;
         this.simT += ((now - this.lastNow) / 1000) * this.cfg.animSpeed;
         this.lastNow = now;
+        const t0 = performance.now();
         this.drawFrame();
-        this.scheduleTick();
+        this.recordDrawCost(now, performance.now() - t0);
+        if (this.tier !== 'frozen') this.scheduleTick();
       });
-    }, FRAME_MS);
+    }, this.tier === 'reduced' ? LAVA_TIER_FRAME_MS.reduced : LAVA_TIER_FRAME_MS.full);
+  }
+
+  /** Every LAVA_SAMPLE_SIZE ambient draws, re-judge the device from their
+   *  median cost (continuously, so a phone that heats up mid-visit still steps
+   *  down). Scroll-rise redraws are not sampled — they are the user's action. */
+  private recordDrawCost(now: number, ms: number): void {
+    if (now < this.sampleFrom) return;
+    this.drawSamples.push(ms);
+    if (this.drawSamples.length < LAVA_SAMPLE_SIZE) return;
+    const med = median(this.drawSamples);
+    this.drawSamples = [];
+    const next = nextLavaTier(this.tier, med);
+    if (next === this.tier) return;
+    this.tier = next;
+    this.root.dataset.lavaTier = next;
+    verbose.init(`lavaLampBackground: redraw median ${med.toFixed(1)}ms → ${next}`, 'components/homepage/lavaLampBackground');
   }
 
   private cancelTick(): void {
@@ -277,11 +381,65 @@ class LavaLampBackground {
     this.rafId = 0;
   }
 
+  /** Ambient frame: rebuild the drifting shapes WITHOUT the scroll-rise, then
+   *  stretch them for the current rise (see applyRise). */
   private drawFrame(): void {
-    const blobs = this.buildBlobs();
-    if (blobs.length !== this.pathEls.length) this.renderFull();
-    else blobs.forEach((b, i) => this.pathEls[i]?.setAttribute('d', b.d));
-    this.smoke.follow(); // hills moved → re-clamp the clouds under them
+    const blobs = this.buildRestingBlobs();
+    if (blobs.length !== this.pathEls.length) { this.renderFull(); return; }
+    this.restingBlobs = blobs;
+    this.applyRise();
+  }
+
+  /** The current animation phase with rise = 0 (no ceiling squash either —
+   *  capRise is the identity at rise 0). */
+  private buildRestingBlobs(): Blob[] {
+    const rise = this.rise;
+    this.rise = 0;
+    try { return this.buildBlobs(); } finally { this.rise = rise; }
+  }
+
+  /**
+   * The scroll-rise never changes a hill's SHAPE, only its height: a cluster
+   * leaf is its resting dome stretched up from its base (rx and x are
+   * rise-independent), a scatter blob is scaled evenly (its rx ∝ ry), and the
+   * ceiling clamp only limits the stretch. So a scroll frame never recomputes
+   * the wobble/spline maths (10–15ms a frame on a budget-phone CPU, which
+   * halved the homepage's scroll frame rate there): it stretches each dome
+   * about its base centre — as a transform, or on Gecko by rescaling the
+   * cached control points (see RISE_BY_TRANSFORM). Both give the same hill.
+   *
+   * shapesChanged: the resting shapes were rebuilt (ambient tick / full render)
+   * and the transform path must re-write `d`; scroll frames pass false.
+   */
+  private applyRise(shapesChanged = true): void {
+    const rise = this.rise;
+    const lift = 1 + 0.5 * rise;
+    const risen: Blob[] = [];
+    this.restingBlobs.forEach((b, i) => {
+      const el = this.pathEls[i];
+      let sx = 1;
+      let sy = 1;
+      if (rise > 0 && b.ry > 0) {
+        if (b.riseGain !== undefined) {
+          const ry1 = b.ry * (1 + rise * b.riseGain);
+          sy = (b.capped ? capRise(b.ry, ry1, this.capRy, rise) : ry1) / b.ry;
+        } else {
+          sy = capRise(b.ry, b.ry * lift, this.capRy, rise) / b.ry;
+          sx = sy;
+        }
+      }
+      if (el && RISE_BY_TRANSFORM) {
+        if (shapesChanged) el.setAttribute('d', b.d);
+        if (sx === 1 && sy === 1) el.removeAttribute('transform'); // at rest: the plain path
+        else el.setAttribute('transform', `matrix(${sx.toFixed(5)} 0 0 ${sy.toFixed(5)} ${(b.cx * (1 - sx)).toFixed(2)} ${(BASE_Y * (1 - sy)).toFixed(2)})`);
+      } else {
+        el?.setAttribute('d', sx === 1 && sy === 1 ? b.d : shapePath(b.shape, b.cx, sx, sy));
+      }
+      risen.push({ ...b, rx: b.rx * sx, ry: b.ry * sy });
+    });
+    this.lastBlobs = risen; // the skyline (smoke) reads the RISEN geometry
+    // optional: the constructor's first renderFull runs before the smoke exists
+    (this.smoke as LavaSmoke | undefined)?.follow(); // hills moved → re-clamp the clouds under them
   }
 
   /** Scroll-driven "rise": like the lava-lamp cycle, but every hill grows
@@ -315,11 +473,19 @@ class LavaLampBackground {
    *  only costs anything while the user is actually scrolling. */
   private redrawSoon(): void {
     cancelAnimationFrame(this.riseRaf);
-    this.riseRaf = requestAnimationFrame(() => this.drawFrame());
+    this.riseRaf = requestAnimationFrame(() => {
+      if (this.restingBlobs.length === this.pathEls.length && this.pathEls.length) this.applyRise(false);
+      else this.drawFrame();
+    });
   }
 
   private riseCluster(c: Cluster): Cluster {
     if (this.rise === 0) return c; // at rest: pixel-identical to the base art
+    return { ...c, H: c.H + this.rise * this.riseDelta(c) };
+  }
+
+  /** viewBox units a cluster's height grows by at rise = 1. */
+  private riseDelta(c: Cluster): number {
     // Hills BEHIND the text column rise ~1:1 with the scrolling copy (rise=1
     // ≈ 700px of scroll ≈ +760 viewBox units); hills outside the column
     // (e.g. the already-tall right mass) only drift. Weight = how much of
@@ -333,7 +499,7 @@ class LavaLampBackground {
       const w = Math.min(1, overlap / Math.max(1, x1 - x0));
       delta = 760 * w + 110 * (1 - w);
     }
-    return { ...c, H: c.H + this.rise * delta };
+    return delta;
   }
 
   private animCluster(c: Cluster, ci: number): Cluster {
@@ -381,7 +547,7 @@ class LavaLampBackground {
         const rx = c.W * Math.pow(ry1 / c.H, 0.75) * (1 + (rng() - 0.5) * 0.20);
         const x = c.x + c.stepX * i + (rng() - 0.5) * 2 * c.scatter;
         const ry = capped ? capRise(ry1 * restRatio, ry1, this.capRy, this.rise) : ry1;
-        blobs.push({ d: domePath(rng, x, rx, ry, cfg.wobble), id: `c${ci}-${i}`, capped, cx: x, rx, ry, ...this.gradStops(rng, false) });
+        blobs.push({ ...dome(rng, x, rx, ry, cfg.wobble), id: `c${ci}-${i}`, capped, cx: x, rx, ry, riseGain: this.riseDelta(cBase) / cBase.H, ...this.gradStops(rng, false) });
       }
     });
     const bobX = (i: number) => (this.simT ? Math.sin(this.simT * 0.15 + i * 1.9) * 30 * k : 0);
@@ -402,7 +568,7 @@ class LavaLampBackground {
       const ry = capScatter((140 + sRng() * 180) * bobY(i) * lift);
       const rx = ry * (1.3 + sRng() * 1.9);
       const x = 560 + sRng() * 390 + bobX(i);
-      mids.push({ d: domePath(sRng, x, rx, ry, cfg.wobble), id: `m${i}`, capped: true, cx: x, rx, ry, ...this.gradStops(sRng, true) });
+      mids.push({ ...dome(sRng, x, rx, ry, cfg.wobble), id: `m${i}`, capped: true, cx: x, rx, ry, ...this.gradStops(sRng, true) });
     }
     const firstN = cfg.clusters[0] ? cfg.clusters[0].n : 0;
     blobs.splice(firstN, 0, ...mids);
@@ -410,13 +576,13 @@ class LavaLampBackground {
       const ry = capScatter((70 + sRng() * 130) * bobY(i + 40) * lift);
       const rx = ry * (1.3 + sRng() * 1.9);
       const x = -80 + sRng() * 1780 + bobX(i + 40);
-      blobs.push({ d: domePath(sRng, x, rx, ry, cfg.wobble), id: `f${i}`, capped: true, cx: x, rx, ry, ...this.gradStops(sRng, true) });
+      blobs.push({ ...dome(sRng, x, rx, ry, cfg.wobble), id: `f${i}`, capped: true, cx: x, rx, ry, ...this.gradStops(sRng, true) });
     }
     for (let i = 0; i < tiny; i++) {
       const ry = capScatter((45 + sRng() * 65) * bobY(i + 80) * lift);
       const rx = ry * (1.3 + sRng() * 1.9);
       const x = -80 + sRng() * 1780 + bobX(i + 80);
-      blobs.push({ d: domePath(sRng, x, rx, ry, cfg.wobble), id: `t${i}`, capped: true, cx: x, rx, ry, ...this.gradStops(sRng, true) });
+      blobs.push({ ...dome(sRng, x, rx, ry, cfg.wobble), id: `t${i}`, capped: true, cx: x, rx, ry, ...this.gradStops(sRng, true) });
     }
     this.lastBlobs = blobs;
     return blobs;
@@ -443,7 +609,7 @@ class LavaLampBackground {
   }
 
   private renderFull(): void {
-    const blobs = this.buildBlobs();
+    const blobs = this.buildRestingBlobs();
     let defs = '';
     let paths = '';
     blobs.forEach((b, i) => {
@@ -459,6 +625,8 @@ class LavaLampBackground {
     this.root.innerHTML =
       `<svg viewBox="0 0 ${VW} ${VH}" preserveAspectRatio="xMidYMax slice"><defs>${defs}</defs>${paths}</svg>`;
     this.pathEls = Array.from(this.root.querySelectorAll('path'));
+    this.restingBlobs = blobs;
+    this.applyRise();
   }
 
   /* ---------- hidden adjuster (Shift+L) ---------- */
@@ -492,8 +660,9 @@ class LavaLampBackground {
     });
     const animate = panel.querySelector('[data-act="animate"]');
     animate?.addEventListener('click', () => {
-      // explicit user action — overrides prefers-reduced-motion
-      if (this.running) this.stop(); else this.start();
+      // explicit user action — overrides prefers-reduced-motion AND a slow-device freeze
+      if (this.running) this.stop();
+      else { this.tier = 'full'; this.drawSamples = []; this.root.dataset.lavaTier = 'full'; this.start(); }
       animate.textContent = this.running ? '⏸ pause' : '▶ animate';
     });
     const reroll = panel.querySelector('[data-act="reroll"]');

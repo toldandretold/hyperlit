@@ -773,7 +773,7 @@ class CandidateDetector
                     'book'     => $resolved['book'],
                     'title'    => $canonical->title ?: $lib?->title,
                     'is_web'   => ($lib?->type ?? null) === 'web_source',
-                    'bookish'  => self::isBookType($canonical->type),
+                    'bookish'  => \App\Support\WorkTypes::isBook($canonical->type),
                 ];
             }
         }
@@ -789,7 +789,7 @@ class CandidateDetector
             // listing, both rejected 2026-12-04. A web copy stays a target for
             // what a web page can actually be: an article, a report, a site.
             if (isset($held[$cid]) && $held[$cid]['is_web']
-                && ($held[$cid]['bookish'] || self::isBookType($refType[$refId] ?? null))) {
+                && ($held[$cid]['bookish'] || \App\Support\WorkTypes::isBook($refType[$refId] ?? null))) {
                 continue;
             }
             if (isset($held[$cid]) && $held[$cid]['book'] !== $citingBook) {
@@ -802,15 +802,6 @@ class CandidateDetector
         }
 
         return $out;
-    }
-
-    /** Reference / canonical types whose text a web page cannot be. */
-    public static function isBookType(?string $type): bool
-    {
-        return in_array(strtolower((string) $type), [
-            'book', 'book-chapter', 'book-section', 'monograph', 'edited-book',
-            'reference-book', 'book-part', 'thesis', 'dissertation',
-        ], true);
     }
 
     /**

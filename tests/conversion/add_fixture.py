@@ -3,8 +3,9 @@
 Add a new conversion regression test fixture.
 
 Copies ocr_response.json (preferred) or debug_converted.html from a source
-directory, runs the appropriate pipeline to generate current outputs, and
-saves a manifest with extracted stats.
+directory — or, for an EPUB / Word / Markdown upload, its original.{md,docx,epub}
+(staged as input.*, the file run_regression.py's lane detection keys on) — runs the
+appropriate pipeline to generate current outputs, and saves a manifest with extracted stats.
 
 Usage:
     # From a book in resources/markdown/ (has ocr_response.json → full pipeline test)
@@ -40,6 +41,119 @@ MISTRAL_OCR_SCRIPT = os.path.join(PROJECT_ROOT, 'app', 'Python', 'mistral_ocr.py
 MD_TO_HTML_SCRIPT = os.path.join(PROJECT_ROOT, 'app', 'Python', 'simple_md_to_html.py')
 
 
+# Upload originals with a regression lane, in the order prod's own source detection picks between
+# them when a book somehow holds two (ImportController::reconvertInfo — md, docx, epub). The value
+# is the input filename run_regression.py's _detect_pipeline() keys its lane on.
+SOURCE_ORIGINALS = [
+    ('original.md', 'input.md', 'md'),
+    ('original.docx', 'input.docx', 'docx'),
+    ('original.epub', 'input.epub', 'epub'),
+]
+# Converted by PandocConversionJob into another format before app/Python sees them — no lane.
+UNLANED_ORIGINALS = ['original.doc', 'original.odt', 'original.rtf']
+
+
+def _find_source_original(source_dir):
+    for src_name, input_name, pipeline in SOURCE_ORIGINALS:
+        path = os.path.join(source_dir, src_name)
+        if os.path.isfile(path):
+            return path, input_name, pipeline
+    return None
+
+
+def _prepare_fixture_dir(fixture_dir):
+    """Read what a maintainer DECLARED about an existing fixture (it survives a re-capture),
+    then clear the directory. Returns the declared dict."""
+    declared = {}
+    old_manifest = os.path.join(fixture_dir, 'manifest.json')
+    if os.path.isfile(old_manifest):
+        try:
+            old = json.load(open(old_manifest))
+            declared = {k: old[k] for k in ('known_debt',) if k in old}
+            for k in ('max_unmatched_defs', 'heading_lint', 'footnote_links'):
+                if k in old.get('expected', {}):
+                    declared[k] = old['expected'][k]
+            if old.get('description') and not str(old['description']).startswith('pulled prod case'):
+                declared['description'] = old['description']
+        except (ValueError, OSError):
+            declared = {}
+    if os.path.exists(fixture_dir):
+        print(f'Warning: Fixture directory already exists: {fixture_dir}')
+        if not sys.stdin.isatty():
+            print('Non-interactive: overwriting with the newer bundle.')
+        else:
+            if input('Overwrite? [y/N] ').strip().lower() != 'y':
+                print('Aborted.')
+                sys.exit(0)
+        shutil.rmtree(fixture_dir)
+    return declared
+
+
+def _capture_source_fixture(args, source_input, book_id, fixture_dir):
+    """EPUB / DOCX / MD case: stage the uploaded original as the fixture input and freeze the
+    current output as golden, using run_regression.py's OWN lane runners so the capture converts
+    exactly the way every later replay will (two copies of the pipeline invocation would drift)."""
+    sys.path.insert(0, SCRIPT_DIR)
+    import run_regression as rr
+
+    src_path, input_name, pipeline = source_input
+    print(f'Pipeline: {pipeline} ({os.path.basename(src_path)})')
+    declared = _prepare_fixture_dir(fixture_dir)
+    os.makedirs(os.path.join(fixture_dir, 'golden'), exist_ok=True)
+    shutil.copy2(src_path, os.path.join(fixture_dir, input_name))
+    print(f'Copied {os.path.basename(src_path)} → {input_name} '
+          f'({os.path.getsize(os.path.join(fixture_dir, input_name)):,} bytes)')
+
+    fixture = {'name': args.name, 'dir': fixture_dir, 'pipeline': pipeline,
+               'manifest': {'book_id': book_id}}
+    with tempfile.TemporaryDirectory(prefix=f'conv_fixture_{args.name}_') as tmp_dir:
+        error = rr.RUNNERS[pipeline](fixture, tmp_dir)
+        if isinstance(error, str) and error.startswith('skipped'):
+            print(f'Pipeline unavailable ({error}) — is pandoc installed?')
+            shutil.rmtree(fixture_dir)
+            sys.exit(1)
+        if error:
+            print(f'Pipeline failed at {error["stage"]} (exit {error["returncode"]}):')
+            print((error.get('stderr') or error.get('stdout') or '')[-1000:])
+            shutil.rmtree(fixture_dir)
+            sys.exit(1)
+        rr.normalize_outputs(tmp_dir)
+        for fname in rr.write_goldens(fixture, tmp_dir):
+            print(f'  golden/{fname}')
+
+        stats_path = os.path.join(tmp_dir, 'conversion_stats.json')
+        stats = json.load(open(stats_path)) if os.path.isfile(stats_path) else {}
+        audit_path = os.path.join(tmp_dir, 'audit.json')
+        audit_gaps = len(json.load(open(audit_path)).get('gaps', [])) if os.path.isfile(audit_path) else 0
+
+    manifest = {
+        'name': args.name,
+        'description': declared.get('description', args.description),
+        **({'license': args.license_note} if args.license_note else {}),
+        'book_id': book_id,
+        'citation_style': stats.get('citation_style', 'unknown'),
+        'footnote_strategy': stats.get('footnote_strategy', 'unknown'),
+        'pipeline': pipeline,
+        'expected': {
+            'references_count': stats.get('references_found', 0),
+            'citations_linked': stats.get('citations_linked', 0),
+            'citations_total': stats.get('citations_total', 0),
+            'footnotes_count': stats.get('footnotes_matched', 0),
+            'audit_gaps': audit_gaps,
+            **{k: declared[k] for k in ('max_unmatched_defs', 'heading_lint', 'footnote_links') if k in declared},
+        },
+        **({'known_debt': declared['known_debt']} if 'known_debt' in declared else {}),
+    }
+    with open(os.path.join(fixture_dir, 'manifest.json'), 'w') as f:
+        json.dump(manifest, f, indent=4, ensure_ascii=False)
+
+    print(f'\nFixture created: {fixture_dir}')
+    print(f'  Pipeline: {pipeline}')
+    print(f'  Footnotes: {manifest["expected"]["footnotes_count"]}')
+    print(f'  Strategy: {manifest["footnote_strategy"]}')
+    print(f'\nRun tests: python3 tests/conversion/run_regression.py --fixture {args.name}')
+
+
 def main():
     parser = argparse.ArgumentParser(description='Add a new conversion regression test fixture')
     parser.add_argument('--name', required=True, help='Fixture name (e.g. bracket_citations_no_fn)')
@@ -69,8 +183,21 @@ def main():
     has_html = os.path.isfile(os.path.join(source_dir, 'debug_converted.html'))
 
     if not has_ocr and not has_html:
-        print(f'Error: No ocr_response.json or debug_converted.html found in {source_dir}')
-        sys.exit(1)
+        # An EPUB / Word / Markdown upload has no OCR cache — its replayable input is the
+        # ORIGINAL file the user uploaded, which every case bundle carries (BookExport copies
+        # the whole artifact dir). Before this, every non-PDF case was "capture manually".
+        source_input = _find_source_original(source_dir)
+        if source_input is None:
+            unsupported = [n for n in UNLANED_ORIGINALS if os.path.isfile(os.path.join(source_dir, n))]
+            if unsupported:
+                print(f'Error: {unsupported[0]} has no regression lane (prod converts it via pandoc '
+                      f'to another format first) — capture that intermediate manually.')
+            else:
+                print(f'Error: No ocr_response.json, debug_converted.html or original.{{epub,docx,md}} '
+                      f'found in {source_dir}')
+            sys.exit(1)
+        _capture_source_fixture(args, source_input, book_id, fixture_dir)
+        return
 
     pipeline = 'full' if has_ocr else 'html'
     print(f'Pipeline: {pipeline} ({"ocr_response.json" if has_ocr else "debug_converted.html"})')

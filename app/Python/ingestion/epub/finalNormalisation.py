@@ -36,21 +36,22 @@ class HeadingNormalizer(EpubTransform):
             log("  No headings found")
             return {'changes': 0}
 
-        current_level = 0
+        # A stack of (source level, new level) for the open ancestors: a heading closes every open
+        # heading at its source level or deeper, then sits one below what remains. Siblings with the
+        # same source level therefore always land on the same new level. The old running-counter
+        # version lowered only the FIRST of a run (h1, h3, h3 → h1, h2, h3 — Grundrisse's Foreword
+        # sections 'I' at h2 and 'II'..'V' at h3).
+        stack = []
         changes = 0
 
         for heading in headings:
             original_level = int(heading.name[1])
-
-            if original_level == 1:
-                new_level = 1
-                current_level = 1
-            elif original_level <= current_level + 1:
+            while stack and stack[-1][0] >= original_level:
+                stack.pop()
+            new_level = min(stack[-1][1] + 1, 6) if stack else 1
+            if original_level < new_level:          # never push a heading DEEPER than it was authored
                 new_level = original_level
-                current_level = max(current_level, original_level)
-            else:
-                new_level = current_level + 1
-                current_level = new_level
+            stack.append((original_level, new_level))
 
             if original_level != new_level:
                 heading.name = f'h{new_level}'

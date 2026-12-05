@@ -583,6 +583,13 @@ class TableFootnoteDetector(EpubTransform):
                 fn_id = anchor.get('id', '')
                 href = anchor.get('href', '')
 
+                # In a note table the first cell IS the note number. A cell that carries other text
+                # ('Date¹' in a data table's header row) holds an in-text MARKER, and taking its
+                # neighbour ('Author²') as the definition orphans the real note (Grundrisse's
+                # Chronology of the Works of Marx and Engels).
+                if first_td.get_text(strip=True) != anchor.get_text(strip=True):
+                    continue
+
                 # Verify it has a backlink (typical footnote pattern)
                 has_backlink = bool(href and href.startswith('#'))
 
@@ -1549,6 +1556,8 @@ class HeuristicFootnoteDetector(EpubTransform):
             # real footnote refs need an id for back-linking, verse cross-refs often don't
             if not is_match and bare_digit.match(link_text) and a_tag.get('id'):
                 is_match = True
+            if is_match and self._is_page_locator(a_tag):
+                is_match = False
             if is_match:
                 seen_ref_ids.add(id(a_tag))
                 noterefs.append({
@@ -1726,6 +1735,38 @@ class HeuristicFootnoteDetector(EpubTransform):
 
         log(f"    Total: {len(footnotes)} definitions, {len(noterefs)} references")
         return {'footnotes': footnotes, 'noterefs': noterefs}
+
+    _LOCATOR_BEFORE = re.compile(r'(?:,|;|–|—)\s+$|(?:–|—)$')
+    _LOCATOR_SEP_AFTER = re.compile(r'^\s*[,;]\s*$')
+    _DIGITS = re.compile(r'^\d{1,4}(?:\s*[–—-]\s*\d{1,4})?$')
+
+    @classmethod
+    def _is_page_locator(cls, a_tag):
+        """An index entry's page LOCATOR ('Ager Publicus, 471, 483, 490') — a bare number link that
+        is NOT a footnote marker. A marker is glued to the text it annotates ('Paris, 1856.1'); a
+        locator follows a list separator AND a space, or sits in a comma-separated run of number
+        links. Missing this, Grundrisse's index registered ~1,000 locators as note references and
+        the reverse-definition lookup then took 31 BODY PARAGRAPHS they pointed at as footnote
+        definitions — cutting them (and the real markers inside them) out of the text."""
+        if not cls._DIGITS.match(a_tag.get_text(strip=True)):
+            return False          # '[1]', '*', 'a' are marker shapes; an index locator is a bare number
+        nxt = a_tag.next_sibling
+        if isinstance(nxt, NavigableString) and cls._LOCATOR_SEP_AFTER.match(str(nxt)):
+            after = nxt.next_sibling
+            if getattr(after, 'name', None) == 'a' and cls._DIGITS.match(after.get_text(strip=True)):
+                return True       # one of a comma-separated RUN of number links
+        prev = a_tag.previous_sibling
+        if not (isinstance(prev, NavigableString) and cls._LOCATOR_BEFORE.search(str(prev))):
+            return False
+        # After a separator is only index-shaped when the BLOCK is an index entry: other number links
+        # in it, or hardly any text besides its links ('Darimon, Alfred, 115'). Prose that happens to
+        # put a marker after a comma ('the Robinsonades, 1 which…') keeps its marker.
+        block = a_tag.find_parent(['p', 'li', 'div', 'dd', 'td']) or a_tag.parent
+        links = [x for x in block.find_all('a') if cls._DIGITS.match(x.get_text(strip=True))]
+        if len(links) >= 2:
+            return True
+        rest = block.get_text(' ', strip=True).replace(a_tag.get_text(strip=True), '', 1)
+        return len(rest) <= 60 and not re.search(r'[.!?]\s+\w', rest)
 
     def _extract_target_id(self, href):
         """Extract target ID from href, handling cross-file links."""

@@ -195,11 +195,17 @@
             </div>
         </aside>
 
+        <div class="hx-col-resizer" data-resize="list" role="separator" aria-orientation="vertical" tabindex="0"
+             aria-label="Resize the list column" title="Drag to resize · double-click to reset"></div>
+
         <section class="hx-pane">
             <div class="hx-pane-label" id="hx-citing-label">citing article</div>
             <iframe id="hx-citing" title="Citing article" src="about:blank"></iframe>
             <div class="hx-pane-placeholder" id="hx-citing-placeholder">select a candidate</div>
         </section>
+
+        <div class="hx-col-resizer" data-resize="citing" role="separator" aria-orientation="vertical" tabindex="0"
+             aria-label="Resize the citing and cited readers" title="Drag to resize · double-click to reset"></div>
 
         <section class="hx-pane">
             <div class="hx-pane-label" id="hx-cited-label">cited article</div>

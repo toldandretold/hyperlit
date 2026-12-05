@@ -2,11 +2,11 @@
   "meta": {
     "dbName": "MarkdownDB",
     "dbVersion": 28,
-    "fnCount": 2082,
+    "fnCount": 2091,
     "moduleCount": 435,
     "storeCount": 10,
     "tableCount": 10,
-    "edgeCount": 4357,
+    "edgeCount": 4359,
     "sources": [
       "exported functions (TS AST)",
       "indexedDB layer + hyperlights/hypercites/divEditor (DOM↔IDB modules)",
@@ -736,8 +736,32 @@
       "leaf": true
     },
     {
+      "id": "components/homepage/lavaLampBackground:LavaLampBackground.applyRise",
+      "label": "LavaLampBackground.applyRise",
+      "kind": "fn",
+      "stage": "components",
+      "module": "components/homepage/lavaLampBackground",
+      "leaf": false
+    },
+    {
       "id": "components/homepage/lavaLampBackground:LavaLampBackground.buildBlobs",
       "label": "LavaLampBackground.buildBlobs",
+      "kind": "fn",
+      "stage": "components",
+      "module": "components/homepage/lavaLampBackground",
+      "leaf": true
+    },
+    {
+      "id": "components/homepage/lavaLampBackground:LavaLampBackground.buildRestingBlobs",
+      "label": "LavaLampBackground.buildRestingBlobs",
+      "kind": "fn",
+      "stage": "components",
+      "module": "components/homepage/lavaLampBackground",
+      "leaf": true
+    },
+    {
+      "id": "components/homepage/lavaLampBackground:LavaLampBackground.cancelTick",
+      "label": "LavaLampBackground.cancelTick",
       "kind": "fn",
       "stage": "components",
       "module": "components/homepage/lavaLampBackground",
@@ -758,6 +782,14 @@
       "stage": "components",
       "module": "components/homepage/lavaLampBackground",
       "leaf": false
+    },
+    {
+      "id": "components/homepage/lavaLampBackground:LavaLampBackground.drawFrame",
+      "label": "LavaLampBackground.drawFrame",
+      "kind": "fn",
+      "stage": "components",
+      "module": "components/homepage/lavaLampBackground",
+      "leaf": true
     },
     {
       "id": "components/homepage/lavaLampBackground:LavaLampBackground.gradStops",
@@ -784,12 +816,20 @@
       "leaf": true
     },
     {
+      "id": "components/homepage/lavaLampBackground:LavaLampBackground.recordDrawCost",
+      "label": "LavaLampBackground.recordDrawCost",
+      "kind": "fn",
+      "stage": "components",
+      "module": "components/homepage/lavaLampBackground",
+      "leaf": false
+    },
+    {
       "id": "components/homepage/lavaLampBackground:LavaLampBackground.redrawSoon",
       "label": "LavaLampBackground.redrawSoon",
       "kind": "fn",
       "stage": "components",
       "module": "components/homepage/lavaLampBackground",
-      "leaf": false
+      "leaf": true
     },
     {
       "id": "components/homepage/lavaLampBackground:LavaLampBackground.renderFull",
@@ -800,8 +840,32 @@
       "leaf": false
     },
     {
+      "id": "components/homepage/lavaLampBackground:LavaLampBackground.resumeTicking",
+      "label": "LavaLampBackground.resumeTicking",
+      "kind": "fn",
+      "stage": "components",
+      "module": "components/homepage/lavaLampBackground",
+      "leaf": true
+    },
+    {
       "id": "components/homepage/lavaLampBackground:LavaLampBackground.riseCluster",
       "label": "LavaLampBackground.riseCluster",
+      "kind": "fn",
+      "stage": "components",
+      "module": "components/homepage/lavaLampBackground",
+      "leaf": true
+    },
+    {
+      "id": "components/homepage/lavaLampBackground:LavaLampBackground.riseDelta",
+      "label": "LavaLampBackground.riseDelta",
+      "kind": "fn",
+      "stage": "components",
+      "module": "components/homepage/lavaLampBackground",
+      "leaf": true
+    },
+    {
+      "id": "components/homepage/lavaLampBackground:LavaLampBackground.scheduleTick",
+      "label": "LavaLampBackground.scheduleTick",
       "kind": "fn",
       "stage": "components",
       "module": "components/homepage/lavaLampBackground",
@@ -845,7 +909,7 @@
       "kind": "fn",
       "stage": "components",
       "module": "components/homepage/lavaLampBackground",
-      "leaf": false
+      "leaf": true
     },
     {
       "id": "components/homepage/lavaLampBackground:LavaLampBackground.stop",
@@ -862,6 +926,14 @@
       "stage": "components",
       "module": "components/homepage/lavaLampBackground",
       "leaf": false
+    },
+    {
+      "id": "components/homepage/lavaLampBackground:nextLavaTier",
+      "label": "nextLavaTier",
+      "kind": "fn",
+      "stage": "components",
+      "module": "components/homepage/lavaLampBackground",
+      "leaf": true
     },
     {
       "id": "components/homepage/lavaLampBackground:setLavaCeiling",
@@ -18828,15 +18900,23 @@
       "band": "components",
       "fnIds": [
         "components/homepage/lavaLampBackground:LavaLampBackground.animCluster",
+        "components/homepage/lavaLampBackground:LavaLampBackground.applyRise",
         "components/homepage/lavaLampBackground:LavaLampBackground.buildBlobs",
+        "components/homepage/lavaLampBackground:LavaLampBackground.buildRestingBlobs",
+        "components/homepage/lavaLampBackground:LavaLampBackground.cancelTick",
         "components/homepage/lavaLampBackground:LavaLampBackground.constructor",
         "components/homepage/lavaLampBackground:LavaLampBackground.destroy",
+        "components/homepage/lavaLampBackground:LavaLampBackground.drawFrame",
         "components/homepage/lavaLampBackground:LavaLampBackground.gradStops",
         "components/homepage/lavaLampBackground:LavaLampBackground.isMountedIn",
         "components/homepage/lavaLampBackground:LavaLampBackground.isTypingTarget",
+        "components/homepage/lavaLampBackground:LavaLampBackground.recordDrawCost",
         "components/homepage/lavaLampBackground:LavaLampBackground.redrawSoon",
         "components/homepage/lavaLampBackground:LavaLampBackground.renderFull",
+        "components/homepage/lavaLampBackground:LavaLampBackground.resumeTicking",
         "components/homepage/lavaLampBackground:LavaLampBackground.riseCluster",
+        "components/homepage/lavaLampBackground:LavaLampBackground.riseDelta",
+        "components/homepage/lavaLampBackground:LavaLampBackground.scheduleTick",
         "components/homepage/lavaLampBackground:LavaLampBackground.setCeiling",
         "components/homepage/lavaLampBackground:LavaLampBackground.setRise",
         "components/homepage/lavaLampBackground:LavaLampBackground.skyline",
@@ -18848,6 +18928,7 @@
         "components/homepage/lavaLampBackground:ceilingCapRy",
         "components/homepage/lavaLampBackground:destroyLavaLampBackground",
         "components/homepage/lavaLampBackground:initLavaLampBackground",
+        "components/homepage/lavaLampBackground:nextLavaTier",
         "components/homepage/lavaLampBackground:setLavaCeiling",
         "components/homepage/lavaLampBackground:setLavaRise"
       ]
@@ -24888,6 +24969,18 @@
       "rel": "write"
     },
     {
+      "id": "components/homepage/lavaLampBackground:LavaLampBackground.applyRise__call__components/homepage/lavaLampBackground:capRise",
+      "source": "components/homepage/lavaLampBackground:LavaLampBackground.applyRise",
+      "target": "components/homepage/lavaLampBackground:capRise",
+      "rel": "call"
+    },
+    {
+      "id": "components/homepage/lavaLampBackground:LavaLampBackground.applyRise__domwrite__dom",
+      "source": "components/homepage/lavaLampBackground:LavaLampBackground.applyRise",
+      "target": "dom",
+      "rel": "domwrite"
+    },
+    {
       "id": "components/homepage/lavaLampBackground:LavaLampBackground.buildBlobs__call__components/homepage/lavaLampBackground:capRise",
       "source": "components/homepage/lavaLampBackground:LavaLampBackground.buildBlobs",
       "target": "components/homepage/lavaLampBackground:capRise",
@@ -24906,8 +24999,14 @@
       "rel": "domwrite"
     },
     {
-      "id": "components/homepage/lavaLampBackground:LavaLampBackground.redrawSoon__domwrite__dom",
-      "source": "components/homepage/lavaLampBackground:LavaLampBackground.redrawSoon",
+      "id": "components/homepage/lavaLampBackground:LavaLampBackground.recordDrawCost__call__components/homepage/lavaLampBackground:nextLavaTier",
+      "source": "components/homepage/lavaLampBackground:LavaLampBackground.recordDrawCost",
+      "target": "components/homepage/lavaLampBackground:nextLavaTier",
+      "rel": "call"
+    },
+    {
+      "id": "components/homepage/lavaLampBackground:LavaLampBackground.recordDrawCost__domwrite__dom",
+      "source": "components/homepage/lavaLampBackground:LavaLampBackground.recordDrawCost",
       "target": "dom",
       "rel": "domwrite"
     },
@@ -24922,12 +25021,6 @@
       "source": "components/homepage/lavaLampBackground:LavaLampBackground.setCeiling",
       "target": "components/homepage/lavaLampBackground:ceilingCapRy",
       "rel": "call"
-    },
-    {
-      "id": "components/homepage/lavaLampBackground:LavaLampBackground.start__domwrite__dom",
-      "source": "components/homepage/lavaLampBackground:LavaLampBackground.start",
-      "target": "dom",
-      "rel": "domwrite"
     },
     {
       "id": "components/homepage/lavaLampBackground:LavaLampBackground.toggleAdjuster__domwrite__dom",

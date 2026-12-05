@@ -333,3 +333,65 @@ def test_repeated_title_drop_refuses_prose_in_between_or_a_different_title():
     s = _soup('<h1>2 The Act</h1><p>Real text here.</p><h1>The Act</h1>'
               '<h1>3 Costs</h1><h1>Costs Awards</h1>')
     assert HO.drop_repeated_title_headings(s) == 0
+
+
+# --- EPUB: a nav made of WHOLE-FILE targets (Grundrisse, Penguin) ---------------------------------
+
+WHOLE_NCX = '''<ncx xmlns="http://www.daisy.org/z3986/2005/ncx/"><navMap>
+<navPoint><navLabel><text>Introduction</text></navLabel><content src="intro.html"/></navPoint>
+<navPoint><navLabel><text>Grundrisse</text></navLabel><content src="ch1.html"/>
+  <navPoint><navLabel><text>NOTEBOOK I: October 1857</text></navLabel><content src="ch1.html"/></navPoint>
+  <navPoint><navLabel><text>NOTEBOOK II: c. November 1857</text></navLabel><content src="ch2.html"/></navPoint>
+</navPoint>
+<navPoint><navLabel><text>Index</text></navLabel><content src="index.html"/></navPoint>
+</navMap></ncx>'''
+
+WHOLE_BOOK = ('<h1 id="intro_a">Introduction</h1><h1 id="intro_b">1. Production</h1><p id="intro_c">x</p>'
+              '<p id="ch1_a">NOTEBOOK I</p><p id="ch1_b">October 1857</p>'
+              '<h1 id="ch1_c">The Chapter on Money</h1><h3 id="ch1_d">(a) Gold and silver</h3><p id="ch1_e">y</p>'
+              '<p id="ch2_a">NOTEBOOK II</p><p id="ch2_b"><em>c</em>. November 1857</p>'
+              '<h1 id="ch2_c">The Chapter on Capital</h1><p id="ch2_d">z</p>'
+              '<h1 id="index_a">Index</h1>')
+
+
+def _run_nav(html, *transforms):
+    from ingestion.epub.headingMatching import NavWholeFileTitlePromoter
+    from ingestion.epub.finalNormalisation import HeadingNormalizer
+    s = _soup(html)
+    toc = TocIndex.from_ncx(WHOLE_NCX)
+    for t in (NavWholeFileTitlePromoter(), NavDepthHeadingLeveler(), HeadingNormalizer()):
+        if hasattr(t, 'set_style_context'):
+            t.set_style_context(None, toc)
+        if t.detect(s):
+            t.transform(s, lambda *_: None)
+    return [(h.name, h.get_text(' ', strip=True)) for h in s.find_all(['h1', 'h2', 'h3', 'h4', 'h5', 'h6'])]
+
+
+def test_whole_file_nav_titles_printed_as_paragraphs_become_the_outline():
+    # Notebook titles were plain <p>s under fragment-less nav entries, and the leveler returned early
+    # because a whole-file-only nav has no fragment targets — all seven notebooks vanished from the
+    # ToC and the chapters sat flat beside the front matter. The unprinted 'Grundrisse' nav parent
+    # (same file as NOTEBOOK I, no part-title page) is emitted so the notebooks don't nest under
+    # the Introduction.
+    assert _run_nav(WHOLE_BOOK) == [
+        ('h1', 'Introduction'), ('h2', '1. Production'),
+        ('h1', 'Grundrisse'),
+        ('h2', 'NOTEBOOK I: October 1857'), ('h3', 'The Chapter on Money'), ('h4', '(a) Gold and silver'),
+        ('h2', 'NOTEBOOK II: c. November 1857'), ('h3', 'The Chapter on Capital'),
+        ('h1', 'Index')]
+
+
+def test_whole_file_promoter_needs_the_label_exactly():
+    # opening paragraphs that only START like the label are body text, not its title
+    html = WHOLE_BOOK.replace('<p id="ch1_b">October 1857</p>', '<p id="ch1_b">October 1857 was cold.</p>')
+    got = _run_nav(html)
+    assert ('h2', 'NOTEBOOK I: October 1857') not in got and not any('cold' in t for _l, t in got)
+
+
+def test_heading_normalizer_keeps_siblings_on_one_level():
+    # the running-counter version lowered only the FIRST of a run: h1, h3, h3 → h1, h2, h3
+    from ingestion.epub.finalNormalisation import HeadingNormalizer
+    s = _soup('<h1>Foreword</h1><h3>I</h3><p>a</p><h3>II</h3><h3>III</h3><h1>Next</h1><h4>x</h4><h6>y</h6>')
+    HeadingNormalizer().transform(s, lambda *_: None)
+    assert [h.name for h in s.find_all(['h1', 'h2', 'h3', 'h4', 'h5', 'h6'])] == \
+        ['h1', 'h2', 'h2', 'h2', 'h1', 'h2', 'h3']

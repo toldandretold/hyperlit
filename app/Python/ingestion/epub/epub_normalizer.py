@@ -199,6 +199,7 @@ from ingestion.epub.headingMatching import (  # noqa: E402,F401
     DivToSemanticConverter,
     CSSClassHeadingDetector,
     StyleHeadingDetector,
+    NavWholeFileTitlePromoter,
     NavLabelHeadingMerger,
     NavDepthHeadingLeveler,
 )
@@ -256,6 +257,7 @@ TRANSFORM_PIPELINE = [
     ImageProcessor(),                   # Copy images to storage, fix paths, convert to <figure>
     StyledSuperscriptFootnoteDetector(),  # CSS-superscript markers + numbered self-anchored defs — MUST run
                                         # before SectionUnwrapper (which div.unwrap()s the id-bearing def blocks)
+    NavWholeFileTitlePromoter(),        # A whole-file nav title printed as plain <p>s (NOTEBOOK I / October 1857) → heading
     NavLabelHeadingMerger(),            # One chapter title split over consecutive headings, joined when the nav label is their join
     NavDepthHeadingLeveler(),           # Levels from the toc.ncx nesting when <hN> contradicts it — MUST run
                                         # before SectionUnwrapper (nav targets are often the container ids it drops)
@@ -753,6 +755,8 @@ class EpubNormalizer:
     # The heading-detection strategies (Phase 1) — recover real <h1>/<h2>/<h3> from the varied ways
     # publishers fake headings. Keyed by class name → the markup-and-level map each one looks for.
     _HEADING_NEEDS = {
+        'NavWholeFileTitlePromoter': 'a toc.ncx entry naming a WHOLE file whose first 1–3 short paragraphs, '
+                                     'joined, equal its label (NOTEBOOK I / October 1857) → one heading',
         'NavLabelHeadingMerger': 'consecutive same-level headings (number / title / subtitle) whose joined text '
                                  'equals the toc.ncx label of the nav entry pointing at the first',
         'NavDepthHeadingLeveler': 'toc.ncx nesting depth → heading level, only when the <hN> markup '

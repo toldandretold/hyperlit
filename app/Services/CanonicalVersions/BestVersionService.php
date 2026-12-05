@@ -58,11 +58,10 @@ class BestVersionService
      * Reads via pgsql_admin — this runs in queue workers, where the RLS'd
      * default connection has no HTTP session context.
      *
-     * A WebFetch page (`type = web_source`) is a version only of a WEB canonical
-     * (`type = 'web'`, the URL-keyed grouping `linkWebSourceToCanonical` mints).
-     * Linked to a book or paper it is a page ABOUT the work — a Wikipedia article,
-     * a publisher's shop page — and returning it handed citation review and
-     * hypercite detection that page as the work's text (tripleC 2026-12-04:
+     * A WebFetch page (`type = web_source`) is never returned for a BOOK
+     * (App\Support\WorkTypes). Linked to one it is a page ABOUT the work — a
+     * Wikipedia article, a publisher's shop page — and returning it handed citation
+     * review and hypercite detection that page as the work's text (tripleC 2026-12-04:
      * Vedral's Decoding Reality resolved to its Wikipedia article, because
      * LibraryStubWriter's title+year dedup adopted the WebFetch row as the
      * book's citation stub).
@@ -74,7 +73,7 @@ class BestVersionService
         }
 
         $db = DB::connection('pgsql_admin');
-        $webOk = ($canonical->type ?? null) === 'web';
+        $webOk = !\App\Support\WorkTypes::isBook($canonical->type ?? null);
 
         foreach (VersionPointerRegistry::precedenceColumns() as $column) {
             $candidate = $canonical->{$column};
