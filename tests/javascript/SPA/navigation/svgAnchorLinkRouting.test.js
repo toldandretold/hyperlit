@@ -75,7 +75,10 @@ beforeAll(async () => {
   ({ LinkNavigationHandler } = await import('../../../../resources/js/SPA/navigation/LinkNavigationHandler'));
   ({ NavigationManager } = await import('../../../../resources/js/SPA/navigation/NavigationManager'));
   ({ initJournalHyperciteMap, destroyJournalHyperciteMap } = await import('../../../../resources/js/components/journalHyperciteMap'));
-});
+  // These are the REAL modules (only NavigationManager is mocked), so this hook cold-transforms the
+  // SPA navigation graph: ~1s idle, but past the 10s hook default when the suite shares the CPU
+  // (verify:full) — a "Hook timed out", never a wrong assertion. State the budget the work needs.
+}, 60_000);
 
 beforeEach(() => {
   closeFeed();

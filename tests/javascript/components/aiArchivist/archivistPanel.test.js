@@ -130,6 +130,18 @@ function sseBody(wireText) {
 
 const askButton = () => document.getElementById('archivist-ask-button');
 
+// The answer mounts through lazy imports (homepageDisplayUnit, then the
+// annotation-stack chunks), so "has it rendered yet" is a CONDITION to wait
+// on, not a fixed sleep — a 25ms guess lost the race whenever the suite
+// shared the CPU (verify:full) and the next line read a null panel.
+const SETTLE = { timeout: 5000 };
+const waitForAnswerPanel = () => vi.waitFor(() => {
+    const panel = document.querySelector('.main-content.archivist-panel');
+    // the action row is appended in the same synchronous step as the class
+    expect(panel?.querySelector('.archivist-delete-btn')).toBeTruthy();
+    return panel;
+}, SETTLE);
+
 beforeEach(() => {
     isLoggedInMock.mockReset();
     isLoggedInMock.mockResolvedValue(false);
@@ -209,7 +221,11 @@ describe('panel lifecycle', () => {
 
         // Dismissing the answer disarms the stack (feed text must never grow a toolbar)
         document.getElementById('copy-feed-close').dispatchEvent(new MouseEvent('click', { bubbles: true }));
-        await new Promise((r) => setTimeout(r, 25));
+        await vi.waitFor(() => {
+            expect(annotationSpies.cleanupHighlighting).toHaveBeenCalled();
+            expect(annotationSpies.cleanupHyperciting).toHaveBeenCalled();
+            expect(annotationSpies.destroySelection).toHaveBeenCalled();
+        }, SETTLE);
         expect(annotationSpies.cleanupHighlighting).toHaveBeenCalled();
         expect(annotationSpies.cleanupHyperciting).toHaveBeenCalled();
         expect(annotationSpies.destroySelection).toHaveBeenCalled();
@@ -309,7 +325,7 @@ describe('panel lifecycle', () => {
     it('initAiArchivist dims the brain button for guests', async () => {
         buildDom();
         initAiArchivist();
-        await new Promise((r) => setTimeout(r, 25));
+        await vi.waitFor(() => expect(document.getElementById('archivist-brain-button').classList.contains('archivist-guest')).toBe(true), SETTLE);
         expect(document.getElementById('archivist-brain-button').classList.contains('archivist-guest')).toBe(true);
     });
 });
@@ -320,7 +336,9 @@ describe('stored-answer restore', () => {
         seedAnswerState();
 
         initAiArchivist();
-        await new Promise((r) => setTimeout(r, 25));
+        await waitForAnswerPanel();
+        // the search-mode restore runs after the render + annotation arm resolve
+        await vi.waitFor(() => expect(localStorage.getItem('homepage_search_mode')).toBe('archivist'), SETTLE);
 
         expect(transitionToBookContentMock).toHaveBeenCalledWith('book_42', false);
         const panel = document.querySelector('.main-content.archivist-panel');
@@ -352,7 +370,7 @@ describe('stored-answer restore', () => {
         buildDom({ withFeed: false, activeTab: false });
         seedAnswerState();
         initAiArchivist();
-        await new Promise((r) => setTimeout(r, 25));
+        await waitForAnswerPanel();
         expect(document.querySelector('.main-content.archivist-panel')).not.toBeNull();
 
         // 2. user closes it (×) — tombstoned tab-wide
@@ -376,7 +394,7 @@ describe('stored-answer restore', () => {
         buildDom({ withFeed: false, activeTab: false });
         seedAnswerState();
         initAiArchivist();
-        await new Promise((r) => setTimeout(r, 25));
+        await waitForAnswerPanel();
         expect(document.querySelector('.main-content.archivist-panel')).not.toBeNull();
 
         document.getElementById('copy-feed-close').dispatchEvent(new MouseEvent('click', { bubbles: true }));
@@ -392,7 +410,7 @@ describe('brain toggle semantics (hide vs clear)', () => {
         buildDom({ withFeed: false, activeTab: false });
         seedAnswerState();
         initAiArchivist();
-        await new Promise((r) => setTimeout(r, 25));
+        await waitForAnswerPanel();
         expect(document.querySelector('.main-content.archivist-panel')).not.toBeNull();
 
         modeChanged(false); // brain off — header and feed slot must agree
@@ -401,7 +419,7 @@ describe('brain toggle semantics (hide vs clear)', () => {
         expect(answerState()).toBeTruthy(); // entry still remembers the answer
 
         modeChanged(true); // brain back on — answer reshows
-        await new Promise((r) => setTimeout(r, 25));
+        await waitForAnswerPanel();
         expect(document.querySelector('.main-content.archivist-panel')).not.toBeNull();
     });
 
@@ -409,7 +427,7 @@ describe('brain toggle semantics (hide vs clear)', () => {
         buildDom({ withFeed: false, activeTab: false });
         seedAnswerState();
         initAiArchivist();
-        await new Promise((r) => setTimeout(r, 25));
+        await waitForAnswerPanel();
 
         document.getElementById('copy-feed-close').dispatchEvent(new MouseEvent('click', { bubbles: true }));
         expect(sessionStorage.getItem('hyperlit:archivist:dismissed:home')).toBe('book_42');
@@ -424,7 +442,7 @@ describe('brain toggle semantics (hide vs clear)', () => {
         buildDom({ withFeed: false, activeTab: false });
         seedAnswerState();
         initAiArchivist();
-        await new Promise((r) => setTimeout(r, 25));
+        await waitForAnswerPanel();
         expect(document.getElementById('copy-feed-close').getAttribute('aria-label')).toBe('Clear answer');
 
         document.getElementById('copy-feed-close').dispatchEvent(new MouseEvent('click', { bubbles: true }));
@@ -437,8 +455,7 @@ describe('footer actions', () => {
         buildDom({ withFeed: false, activeTab: false });
         seedAnswerState();
         initAiArchivist();
-        await new Promise((r) => setTimeout(r, 25));
-        return document.querySelector('.main-content.archivist-panel');
+        return waitForAnswerPanel();
     }
 
     it('"View full hypertext" navigates into the reader via the SPA pathway', async () => {

@@ -45,6 +45,22 @@ import { uploadBookImage, isInsertableImageFile } from '../../utilities/bookImag
 import { setUserProfileEditingEnabled } from './userProfileEditor';
 import { readArchiveEditSeed, setArchiveTitleEditing } from '../archivePage/archiveTitleEditor';
 
+/* The About book's edit ceremony is lazy (it pulls in the whole editor), and
+   init (hydrate) + the pencil (enter/exit) can each reach for it within the
+   same tick — so every caller shares ONE import promise. A failed chunk load
+   is forgotten so the next attempt retries rather than replaying the error.
+   (Also load-bearing for tests: vitest < 4.1 hands a concurrent second
+   import() of a vi.mock'ed module the REAL module, so two overlapping imports
+   here silently loaded the whole editor graph under the mock.) */
+let aboutBookModule: Promise<typeof import('./userAboutBook')> | null = null;
+function loadAboutBook(): Promise<typeof import('./userAboutBook')> {
+    aboutBookModule ??= import('./userAboutBook').catch((error: unknown) => {
+        aboutBookModule = null;
+        throw error;
+    });
+    return aboutBookModule;
+}
+
 interface PageSettings {
     logo_image?: string | null;
     background_image?: string | null;
@@ -296,13 +312,13 @@ function engageAboutEditing(): void {
         (document.getElementById('copy-feed-close') as HTMLElement | null)?.click();
     }
     const containerId = ABOUT_CONTAINER();
-    void import('./userAboutBook').then(m => m.enterAboutEdit(containerId))
+    void loadAboutBook().then(m => m.enterAboutEdit(containerId))
         .catch(error => log.error('About editor failed to start', '/components/userProfile/userPageEditor.ts', error as Error));
 }
 
 function releaseAboutEditing(): void {
     const containerId = ABOUT_CONTAINER();
-    void import('./userAboutBook').then(m => m.exitAboutEdit(containerId))
+    void loadAboutBook().then(m => m.exitAboutEdit(containerId))
         .catch(error => log.error('About editor failed to stop', '/components/userProfile/userPageEditor.ts', error as Error));
 }
 
@@ -463,7 +479,7 @@ export function initUserPageEditor(): void {
     // the server-rendered HTML stands until it lands.
     // (Both About containers: the user page's and an owner-minted archive's —
     // hydrate is a no-op where the container is absent.)
-    void import('./userAboutBook').then(m => {
+    void loadAboutBook().then(m => {
         void m.hydrateAboutBook('user-about-book');
         void m.hydrateAboutBook('archive-about-book');
     });
@@ -611,7 +627,7 @@ function onPanelChange(e: Event): void {
             if (!saved) { target.checked = !on; return; }
             const containerId = ABOUT_CONTAINER();
             try {
-                const m = await import('./userAboutBook');
+                const m = await loadAboutBook();
                 await m.exitAboutEdit(containerId);
             } catch (error) {
                 log.error('About editor failed to stop', '/components/userProfile/userPageEditor.ts', error as Error);
