@@ -148,7 +148,7 @@
           <h2 class="copy-journals-intro">We are currently importing, and systematically hyperciting:</h2>
 
           @if (!empty($certifiedJournals))
-            <h3 class="copy-group-heading">Diamond open access journals</h3>
+            <h2 class="copy-group-heading">Diamond open access journals</h2>
             <ul class="copy-journal-list">
               @foreach ($certifiedJournals as $journal)
                 <li><a href="/j/{{ $journal['slug'] }}" tabindex="-1">{{ $journal['display_name'] }} · {{ $journal['readable'] }} article{{ $journal['readable'] === 1 ? '' : 's' }} <span class="open-icon">↗</span></a></li>
@@ -157,7 +157,7 @@
           @endif
 
           @if (!empty($homeArchives))
-            <h3 class="copy-group-heading">Archives</h3>
+            <h2 class="copy-group-heading">Archives</h2>
             <ul class="copy-archive-list">
               @foreach ($homeArchives as $archive)
                 <li><a href="/a/{{ $archive['slug'] }}" tabindex="-1">{{ $archive['display_name'] }} · {{ $archive['readable'] }} document{{ $archive['readable'] === 1 ? '' : 's' }} <span class="open-icon">↗</span></a></li>
@@ -166,7 +166,7 @@
           @endif
 
           @if (!empty($homeCourses))
-            <h3 class="copy-group-heading">Courses</h3>
+            <h2 class="copy-group-heading">Courses</h2>
             <ul class="copy-archive-list copy-course-list">
               @foreach ($homeCourses as $course)
                 <li><a href="/a/{{ $course['slug'] }}" tabindex="-1">{{ $course['display_name'] }} · {{ $course['readable'] }} text{{ $course['readable'] === 1 ? '' : 's' }} <span class="open-icon">↗</span></a></li>

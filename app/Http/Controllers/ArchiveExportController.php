@@ -167,7 +167,7 @@ class ArchiveExportController extends Controller
             return null;
         }
         if ($shelf->visibility !== 'public') {
-            return ['note' => 'Make this shelf public to open it in the import and hypercite consoles.'];
+            return ['note' => 'Make this shelf public to open it in the import and hypercite workbenches.'];
         }
 
         return [

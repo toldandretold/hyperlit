@@ -96,6 +96,30 @@ body[data-page="journal"] .journal-about .journal-about-sources a {
   text-decoration: underline;
 }
 
+/* A collection archive's authors (ArchiveAuthors): one per line with the ↗,
+   like the homepage's journal list, at the about-meta size. */
+body[data-page="journal"] .journal-about .journal-about-authors {
+  margin-bottom: 0.3em;
+}
+
+body[data-page="journal"] .journal-about .journal-about-authors-list {
+  list-style: none;
+  padding: 0;
+  margin: 0 0 1em;
+  font-size: clamp(0.95rem, 1.8vw, 1.15rem);
+  font-weight: 600;
+  line-height: 1.35;
+}
+
+body[data-page="journal"] .journal-about .journal-about-authors-list li {
+  margin: 0 0 0.35em;
+}
+
+body[data-page="journal"] .journal-about .journal-about-authors-list a {
+  color: inherit;
+  text-decoration: underline;
+}
+
 /* Who brought the texts in sits a step below the archive line it follows. */
 body[data-page="journal"] .journal-about .journal-about-contributors {
   font-size: clamp(0.8rem, 1.4vw, 0.95rem);

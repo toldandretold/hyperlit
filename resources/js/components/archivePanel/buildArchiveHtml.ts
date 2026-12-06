@@ -23,7 +23,7 @@ export interface ArchivePanelData {
   /** The viewer owns the shelf behind this archive: the URL of its hypercite workbench. */
   curateUrl?: string | null;
   /**
-   * Admin only: the operator consoles for this corpus (or, on a user page, for
+   * Admin only: the maintainer workbenches for this corpus (or, on a user page, for
    * the shelf on screen). Absent for everyone else. `note` explains why the
    * links are missing when the scope can't be opened in them (a private shelf).
    */
@@ -179,23 +179,28 @@ function actionBar(data: ArchivePanelData): string {
  * Creator Tools — the same collapsible section (same ids, same toggle style) the
  * book panel carries, for whoever keeps the shelf behind this archive (the
  * hypercite workbench, granted via `curateUrl` / ShelfWorkbenchAccess) and for
- * an admin (the operator consoles, via `maintainer`). Standalone pages, so each
+ * an admin (the maintainer workbenches, via `maintainer`). Standalone pages, so each
  * row opens in a new tab.
  */
-const CONSOLE_ICON = '<svg class="download-icon" viewBox="0 0 24 24" preserveAspectRatio="xMidYMid meet" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" xmlns="http://www.w3.org/2000/svg" aria-hidden="true"><rect x="3" y="4" width="18" height="16" rx="2"></rect><path d="M7 9l3 3-3 3"></path><path d="M13 15h4"></path></svg>';
+/** The hypercite workbench's mark — shared by the owner's workbench row and the admin's. */
+const HYPERCITE_ICON = `<svg class="download-icon" viewBox="0 0 122.88 122.44" preserveAspectRatio="xMidYMid meet" xmlns="http://www.w3.org/2000/svg" aria-hidden="true">
+                <path fill="currentColor" fill-rule="evenodd" clip-rule="evenodd" d="M50.14,42.06l39.38,37.6C107.96,56.04,88.92,15.88,61.27,0c41.32,9.42,65.89,58.63,42.23,92.52l17.75,16.87 c5.75,6.5-5.04,17.12-12.41,11.44l-16.7-18.12c-22.17,10-41.35,5.93-55.09-10.11c-0.34,2.18-2.33,3.69-4.92,5.31 c-6.12,3.84-8.02,7.07-9.27,9.99c-0.84,1.96-1.38,3.78-2.7,5.55c-4.09,5.46-8.33,9.51-15.44,8.54c-2.8,0.85-5.06-0.76-4.45-3.48 c-1.51-6.83,3.42-14.05,10.86-17.91c2.33-1.21,4.47-1.75,6.74-3.21c0.87-0.56,1.67-1.17,2.37-1.88c5.01-5.11,3.75-6.61,6.51-9.04 c0.96-0.85,2.08-1.36,3.39-1.42c0.95-1.46,3.13-2.47,5.62-1.6l3.36-2.86c11.66,11.96,25.97,12.95,39.02,7.77L41.68,50.65 L27.29,64.77L11.98,49.44l30.59-30.29l26.76,3.86L50.14,42.06L50.14,42.06z"></path>
+              </svg>`;
 
-function consoleButton(id: string, href: string, name: string, desc: string): string {
+const IMPORT_ICON = '<svg class="download-icon" viewBox="0 0 24 24" preserveAspectRatio="xMidYMid meet" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" xmlns="http://www.w3.org/2000/svg" aria-hidden="true"><rect x="3" y="4" width="18" height="16" rx="2"></rect><path d="M7 9l3 3-3 3"></path><path d="M13 15h4"></path></svg>';
+
+function workbenchButton(id: string, href: string, icon: string, name: string, desc: string): string {
   return `
           <button type="button" id="${id}" class="download-btn archive-export-btn" data-href="${escapeHtml(href)}">
-            <div class="icon-wrapper">${CONSOLE_ICON}</div>
+            <div class="icon-wrapper">${icon}</div>
             <span class="export-name">${escapeHtml(name)}</span>
             <span class="export-desc">${escapeHtml(desc)}</span>
           </button>`;
 }
 
 /**
- * The admin's operator consoles — the import console (conversion lanes, lint,
- * case downloads, reconvert-all) and the hypercite console — for this corpus.
+ * The admin's maintainer workbenches — the import workbench (conversion lanes,
+ * lint, case downloads, reconvert-all) and the hypercite workbench — for this corpus.
  * Only rendered when the server sends `maintainer` (admins only).
  */
 function maintainerTools(data: ArchivePanelData): string {
@@ -203,11 +208,11 @@ function maintainerTools(data: ArchivePanelData): string {
   if (!m) return '';
   const rows: string[] = [];
   if (m.importUrl) {
-    rows.push(consoleButton('archive-maintainer-import', m.importUrl, 'Import console',
+    rows.push(workbenchButton('archive-maintainer-import', m.importUrl, IMPORT_ICON, 'Import workbench',
       'Conversions, lint, case downloads, reconvert — maintainer, opens in a new tab'));
   }
   if (m.hypercitesUrl) {
-    rows.push(consoleButton('archive-maintainer-hypercites', m.hypercitesUrl, 'Hypercite console',
+    rows.push(workbenchButton('archive-maintainer-hypercites', m.hypercitesUrl, HYPERCITE_ICON, 'Hypercite workbench',
       'Detect and approve hypercites across this collection — maintainer, opens in a new tab'));
   }
   if (m.note) {
@@ -232,9 +237,7 @@ function creatorToolsSection(data: ArchivePanelData): string {
         <div id="creator-tools-content" style="display: none;">${data.curateUrl ? `
           <button type="button" id="archive-hypercite-workbench" class="download-btn archive-export-btn" data-href="${escapeHtml(data.curateUrl)}">
             <div class="icon-wrapper">
-              <svg class="download-icon" viewBox="0 0 122.88 122.44" preserveAspectRatio="xMidYMid meet" xmlns="http://www.w3.org/2000/svg" aria-hidden="true">
-                <path fill="currentColor" fill-rule="evenodd" clip-rule="evenodd" d="M50.14,42.06l39.38,37.6C107.96,56.04,88.92,15.88,61.27,0c41.32,9.42,65.89,58.63,42.23,92.52l17.75,16.87 c5.75,6.5-5.04,17.12-12.41,11.44l-16.7-18.12c-22.17,10-41.35,5.93-55.09-10.11c-0.34,2.18-2.33,3.69-4.92,5.31 c-6.12,3.84-8.02,7.07-9.27,9.99c-0.84,1.96-1.38,3.78-2.7,5.55c-4.09,5.46-8.33,9.51-15.44,8.54c-2.8,0.85-5.06-0.76-4.45-3.48 c-1.51-6.83,3.42-14.05,10.86-17.91c2.33-1.21,4.47-1.75,6.74-3.21c0.87-0.56,1.67-1.17,2.37-1.88c5.01-5.11,3.75-6.61,6.51-9.04 c0.96-0.85,2.08-1.36,3.39-1.42c0.95-1.46,3.13-2.47,5.62-1.6l3.36-2.86c11.66,11.96,25.97,12.95,39.02,7.77L41.68,50.65 L27.29,64.77L11.98,49.44l30.59-30.29l26.76,3.86L50.14,42.06L50.14,42.06z"></path>
-              </svg>
+              ${HYPERCITE_ICON}
             </div>
             <span class="export-name">Hypercite workbench</span>
             <span class="export-desc">Find the citations between these texts and link them — opens in a new tab</span>

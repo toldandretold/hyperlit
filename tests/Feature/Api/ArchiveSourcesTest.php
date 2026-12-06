@@ -273,8 +273,8 @@ test('a collection archive names its authors, each linking to their author page'
     $html = $this->get('/a/' . $archive->slug)->assertOk()->getContent();
 
     expect($html)->toContain('Authors so far:')
-        ->toContain('<a href="/a/' . $marx . '">ArchTest Marx</a> (2)')
-        ->toContain('<a href="/a/' . $lenin . '">ArchTest Lenin</a> (1)')
+        ->toContain('<a href="/a/' . $marx . '" tabindex="-1">ArchTest Marx · 2 texts <span class="open-icon">↗</span></a>')
+        ->toContain('<a href="/a/' . $lenin . '" tabindex="-1">ArchTest Lenin · 1 text <span class="open-icon">↗</span></a>')
         ->not->toContain('ArchTest Pageless');
     // Most texts first.
     expect(strpos($html, 'ArchTest Marx'))->toBeLessThan(strpos($html, 'ArchTest Lenin'));
@@ -300,12 +300,12 @@ test('the homepage groups certified archives into Archives and Courses under one
     $html = $this->get('/')->assertOk()->getContent();
 
     expect($html)->toContain('We are currently importing, and systematically hyperciting:')
-        ->toContain('>Archives</h3>')
-        ->toContain('>Courses</h3>')
+        ->toContain('>Archives</h2>')
+        ->toContain('>Courses</h2>')
         ->toContain('ArchTest Collection · 2 documents')
         ->toContain('ArchTest Reading List · 1 text');
     // Each lands under its own heading.
-    $courses = strpos($html, '>Courses</h3>');
+    $courses = strpos($html, '>Courses</h2>');
     expect(strpos($html, 'ArchTest Collection'))->toBeLessThan($courses)
         ->and(strpos($html, 'ArchTest Reading List'))->toBeGreaterThan($courses);
 });
