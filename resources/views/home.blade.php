@@ -151,7 +151,7 @@
             <h2 class="copy-group-heading">Diamond open access journals</h2>
             <ul class="copy-journal-list">
               @foreach ($certifiedJournals as $journal)
-                <li><a href="/j/{{ $journal['slug'] }}" tabindex="-1"><span class="copy-list-name">{{ $journal['display_name'] }}</span> <span class="copy-list-count">· {{ $journal['readable'] }} article{{ $journal['readable'] === 1 ? '' : 's' }} <span class="open-icon">↗</span></span></a></li>
+                <li><a href="/j/{{ $journal['slug'] }}" tabindex="-1"><span class="copy-list-name">{{ $journal['display_name'] }}</span>&nbsp;<span class="open-icon">↗</span> <span class="copy-list-count">· {{ $journal['readable'] }} article{{ $journal['readable'] === 1 ? '' : 's' }}</span></a></li>
               @endforeach
             </ul>
           @endif
@@ -160,7 +160,7 @@
             <h2 class="copy-group-heading">Archives</h2>
             <ul class="copy-archive-list">
               @foreach ($homeArchives as $archive)
-                <li><a href="/a/{{ $archive['slug'] }}" tabindex="-1"><span class="copy-list-name">{{ $archive['display_name'] }}</span> <span class="copy-list-count">· {{ $archive['readable'] }} document{{ $archive['readable'] === 1 ? '' : 's' }} <span class="open-icon">↗</span></span></a></li>
+                <li><a href="/a/{{ $archive['slug'] }}" tabindex="-1"><span class="copy-list-name">{{ $archive['display_name'] }}</span>&nbsp;<span class="open-icon">↗</span> <span class="copy-list-count">· {{ $archive['readable'] }} document{{ $archive['readable'] === 1 ? '' : 's' }}</span></a></li>
               @endforeach
             </ul>
           @endif
@@ -169,7 +169,7 @@
             <h2 class="copy-group-heading">Courses</h2>
             <ul class="copy-archive-list copy-course-list">
               @foreach ($homeCourses as $course)
-                <li><a href="/a/{{ $course['slug'] }}" tabindex="-1"><span class="copy-list-name">{{ $course['display_name'] }}</span> <span class="copy-list-count">· {{ $course['readable'] }} text{{ $course['readable'] === 1 ? '' : 's' }} <span class="open-icon">↗</span></span></a></li>
+                <li><a href="/a/{{ $course['slug'] }}" tabindex="-1"><span class="copy-list-name">{{ $course['display_name'] }}</span>&nbsp;<span class="open-icon">↗</span> <span class="copy-list-count">· {{ $course['readable'] }} text{{ $course['readable'] === 1 ? '' : 's' }}</span></a></li>
               @endforeach
             </ul>
           @endif

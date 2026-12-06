@@ -302,8 +302,8 @@ test('the homepage groups certified archives into Archives and Courses under one
     expect($html)->toContain('We are currently importing, and systematically hyperciting:')
         ->toContain('>Archives</h2>')
         ->toContain('>Courses</h2>')
-        ->toContain('ArchTest Collection</span> <span class="copy-list-count">· 2 documents')
-        ->toContain('ArchTest Reading List</span> <span class="copy-list-count">· 1 text');
+        ->toContain('ArchTest Collection</span>&nbsp;<span class="open-icon">↗</span> <span class="copy-list-count">· 2 documents</span>')
+        ->toContain('ArchTest Reading List</span>&nbsp;<span class="open-icon">↗</span> <span class="copy-list-count">· 1 text</span>');
     // Each lands under its own heading.
     $courses = strpos($html, '>Courses</h2>');
     expect(strpos($html, 'ArchTest Collection'))->toBeLessThan($courses)

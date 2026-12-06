@@ -89,7 +89,7 @@ test('a certified journal with a readable article is listed on the homepage', fu
     expect($html)->toContain('We are currently importing, and systematically hyperciting:')
         ->toContain('Diamond open access journals');
     expect($html)->toContain('href="/j/' . $journal->slug . '"');
-    expect($html)->toContain('Cert Listed Journal</span> <span class="copy-list-count">· 2 articles');
+    expect($html)->toContain('Cert Listed Journal</span>&nbsp;<span class="open-icon">↗</span> <span class="copy-list-count">· 2 articles</span>');
 });
 
 test('the count is singular for one article', function () {
@@ -98,7 +98,7 @@ test('the count is singular for one article', function () {
 
     $html = $this->get('/')->assertOk()->getContent();
 
-    expect($html)->toContain('Cert Single</span> <span class="copy-list-count">· 1 article <span class="open-icon">');
+    expect($html)->toContain('Cert Single</span>&nbsp;<span class="open-icon">↗</span> <span class="copy-list-count">· 1 article</span>');
 });
 
 test('an uncertified journal is not listed, however readable it is', function () {

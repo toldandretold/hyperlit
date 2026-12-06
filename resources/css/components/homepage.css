@@ -390,8 +390,9 @@ body[data-page="user"] #app-container.lava-lamp-background #logoNavWrapper {
   color: currentColor;
 }
 
-/* The eye goes to the NAME: semibold and underlined. The count and arrow ride
-   along quieter and un-underlined, so a long journal name doesn't become a
+/* The eye goes to the NAME: semibold and underlined, its ↗ glued to the last
+   word with a &nbsp; so the arrow never wraps alone. The count rides along
+   quieter and un-underlined, so a long journal name doesn't become a
    wall of rule. The whole line is still one link. */
 .welcome-copy .copy-journal-list a,
 .welcome-copy .copy-archive-list a {
@@ -399,6 +400,7 @@ body[data-page="user"] #app-container.lava-lamp-background #logoNavWrapper {
 }
 
 .welcome-copy .copy-list-name {
+  hyphens: manual;
   font-weight: 650;
   text-decoration: underline;
   text-decoration-color: #221F20;
@@ -407,6 +409,7 @@ body[data-page="user"] #app-container.lava-lamp-background #logoNavWrapper {
 }
 
 .welcome-copy .copy-list-count {
+  white-space: nowrap; /* "· 20 documents" never splits across lines */
   font-weight: 400;
   opacity: 0.75;
 }
