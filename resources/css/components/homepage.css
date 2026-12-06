@@ -371,8 +371,8 @@ body[data-page="user"] #app-container.lava-lamp-background #logoNavWrapper {
    typo at this size. */
 .welcome-copy .copy-journal-list,
 .welcome-copy .copy-archive-list {
-  list-style: disc;
-  padding: 0 0 0 1.2em;
+  list-style: disc outside;
+  padding: 0 0 0 1.4em;
   margin: 0 0 1.1em;
   font-size: clamp(1.05rem, 2.1vw, 1.3rem);
   line-height: 1.35;
@@ -390,12 +390,25 @@ body[data-page="user"] #app-container.lava-lamp-background #logoNavWrapper {
   color: currentColor;
 }
 
-/* thinner underline at the smaller size — the 4px hero underline overwhelms
-   body-sized text */
+/* The eye goes to the NAME: semibold and underlined. The count and arrow ride
+   along quieter and un-underlined, so a long journal name doesn't become a
+   wall of rule. The whole line is still one link. */
 .welcome-copy .copy-journal-list a,
 .welcome-copy .copy-archive-list a {
+  text-decoration: none;
+}
+
+.welcome-copy .copy-list-name {
+  font-weight: 650;
+  text-decoration: underline;
+  text-decoration-color: #221F20;
   text-decoration-thickness: 2px;
   text-underline-offset: 3px;
+}
+
+.welcome-copy .copy-list-count {
+  font-weight: 400;
+  opacity: 0.75;
 }
 
 /* The hypercite-network figure at the end of .welcome-copy is styled by
