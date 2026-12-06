@@ -352,7 +352,13 @@ def outline_from_nodes(nodes_jsonl_path):
                 continue
             m = re.match(r'\s*<h([1-6])\b[^>]*>(.*?)</h\1>', node.get('content', '') or '', re.S)
             if m:
-                text = re.sub(r'\s+', ' ', _plain(m.group(2)))
+                # A footnote marker in a heading is the BOOK-WIDE number, not part of the title: a
+                # marxists.org chapter "‘On the Concept of the Derived Function’¹" became the heading
+                # text "…Function’2" against a nav label "…Function’ 1" (the source's own number),
+                # and every titled-with-a-note chapter read as nav_missing (9 in the Mathematical
+                # Manuscripts) while each was in the book.
+                inner = re.sub(r'<sup\b[^>]*\bfootnote-ref\b[^>]*>.*?</sup>', '', m.group(2), flags=re.S)
+                text = re.sub(r'\s+', ' ', _plain(inner))
                 lines.append(('#' * int(m.group(1)) + ' ' + text).rstrip())
             else:
                 lines.append('p')
@@ -448,6 +454,19 @@ def _nav_norm(t):
     return re.sub(r'[\W_]+', ' ', (t or '').casefold()).strip()
 
 
+_NAV_FILENAME_RE = re.compile(r'(?i)^\S+\.x?html?$')
+
+
+def _nav_label_norm(label):
+    """A nav label as a TITLE: a file name ("ch03.htm" — what the marxists.org stitcher wrote for a
+    page with no heading, 22 of them in the Grundrisse) is no title at all, and a bracketed note number
+    copied in from the heading ("The Leipzig Council [37] I") is not part of one."""
+    label = (label or '').strip()
+    if _NAV_FILENAME_RE.match(label):
+        return ''
+    return _nav_norm(re.sub(r'\[\d{1,4}[a-z*]?\]', ' ', label))
+
+
 def nav_findings(md, nav):
     """{check: [example, …]} comparing the outline with the EPUB's own nav ({} when too small)."""
     nav = [(d, l, s) for d, l, s in (nav or []) if l]
@@ -483,7 +502,7 @@ def nav_findings(md, nav):
         return best
 
     for idx, (d, label, _src) in enumerate(nav):
-        ln = _nav_norm(label)
+        ln = _nav_label_norm(label)
         if not ln:
             continue
         k = find(ln, last)
@@ -493,7 +512,7 @@ def nav_findings(md, nav):
             last = k
     top = min(d for d, _l, _s in nav)
     for idx, (d, label, src) in enumerate(nav):
-        if d != top or idx in hits or _NAV_FRONT_MATTER_RE.match(label.strip()):
+        if d != top or idx in hits or _NAV_FRONT_MATTER_RE.match(label.strip()) or not _nav_label_norm(label):
             continue
         # a grouping node ('Front Matter', 'Part One' as a bare container) opens the same file
         # its first child does and has no heading of its own

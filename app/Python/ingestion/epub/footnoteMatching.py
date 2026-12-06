@@ -9,7 +9,7 @@ import time
 import random
 import string
 import json
-from bs4 import BeautifulSoup, NavigableString
+from bs4 import BeautifulSoup, NavigableString, Tag
 import bleach
 from ingestion.epub.epub_base import EpubTransform
 from digestion.footnoteLinking.footnote_link_rules import link_epub_footnotes
@@ -112,6 +112,69 @@ class AriaRoleFootnoteDetector(EpubTransform):
         return {'footnotes': footnotes, 'noterefs': noterefs}
 
 
+# A note marker as printed: a number, a lone letter, a short roman numeral, a star/dagger run — bare,
+# bracketed or followed by a dot. Anything else (a person's NAME) is a word link.
+_NOTE_MARKER_TEXT_RE = re.compile(
+    r'^[\[\(]?\s*(?:\d{1,4}[a-z]?|\d{1,3}[*†‡]{1,3}|[a-z]|[ivxlc]{1,6}|[*†‡§¶#]+\d*)\s*[\]\)]?\.?$', re.I)
+
+
+def _inbound_texts(soup):
+    """fragment id -> [text of every in-document link pointing at it]."""
+    out = {}
+    for a in soup.find_all('a', href=True):
+        href = a['href']
+        if '#' in href:
+            out.setdefault(href.split('#', 1)[1], []).append(a.get_text(strip=True))
+    return out
+
+
+def _bracketed(a_tag) -> bool:
+    """`[` printed right before the link and `]` right after it."""
+    prev, nxt = a_tag.previous_sibling, a_tag.next_sibling
+    return (isinstance(prev, NavigableString) and str(prev).rstrip().endswith('[')
+            and isinstance(nxt, NavigableString) and str(nxt).lstrip().startswith(']'))
+
+
+def _drop_printed_brackets(a_tag):
+    """Remove the `[` / `]` printed around a link that has just been confirmed as a note marker."""
+    prev, nxt = a_tag.previous_sibling, a_tag.next_sibling
+    if isinstance(prev, NavigableString) and isinstance(nxt, NavigableString):
+        p, n = str(prev), str(nxt)
+        if p.rstrip().endswith('[') and n.lstrip().startswith(']'):
+            cut = p.rstrip()
+            prev.replace_with(NavigableString(cut[:-1] + p[len(cut):]))
+            lead = len(n) - len(n.lstrip())
+            nxt.replace_with(NavigableString(n[:lead] + n.lstrip()[1:]))
+
+
+def _text_before_in(block, target) -> bool:
+    """Does `block` print anything before `target`?"""
+    for node in block.descendants:
+        if node is target:
+            return False
+        if isinstance(node, NavigableString) and node.strip():
+            return True
+    return False
+
+
+def _is_glossary_entry(anchor_ids, inbound) -> bool:
+    """A note-classed block whose anchors are reached ONLY by name links is a glossary entry, not a
+    footnote. Trotsky's The War and the International (marxists.org) prints a "Glossary of Names" as
+    `<p class="endnote"><strong><a id="bkerensky" href="#fkerensky">Kerensky</a>, Alexander
+    (1881–1970):</strong> …` with the body's "Alexander <a href="#bkerensky">Kerensky</a>" pointing at
+    it. Taken as footnotes, all 18 entries were orphaned (a name is never converted into a marker)
+    and their targets vanished, so 95 name links went dead. Left as text, the name stays a working
+    link to the printed entry. Refuses when ANY inbound link is marker-shaped, or nothing links in."""
+    # An EMPTY link prints nothing, so it is no marker either way: the glossary's own
+    # `<a href="#fobrenovich" id="bobrenovich"></a><strong>Obrenovich:</strong>` points back at a
+    # name link inside the Karageorgevitch entry, and counting it made that entry a "note" — its
+    # name became a marker "[Karageorgevitch]" and "(See Karageorgevitch)" lost its word.
+    texts = [t for i in anchor_ids for t in inbound.get(i, []) if t]
+    if not texts:
+        return False
+    return all(not _NOTE_MARKER_TEXT_RE.match(t) and len(re.sub(r'\W', '', t)) >= 3 for t in texts)
+
+
 class ClassPatternFootnoteDetector(EpubTransform):
     """
     Detects footnotes by CSS class name patterns.
@@ -147,6 +210,7 @@ class ClassPatternFootnoteDetector(EpubTransform):
         footnotes = []
         noterefs = []
         seen_ids = set()
+        inbound = _inbound_texts(soup)
 
         # First, handle list containers (<ol class="footnotes">, <ul class="footnotes">)
         # These contain <li> children where the footnote ID is on a child <a> tag
@@ -214,6 +278,27 @@ class ClassPatternFootnoteDetector(EpubTransform):
                 # present, else fall back to the element's own id.
                 child_anchor_ids = [a.get('id', '') for a in elem.find_all('a', id=True)
                                     if a.get('id', '')]
+                if child_anchor_ids and _is_glossary_entry(child_anchor_ids, inbound):
+                    log(f"    Skipping glossary entry <{elem.name} class=\"{' '.join(elem.get('class', []))}\">"
+                        f" (reached only by name links, e.g. id={child_anchor_ids[0]})")
+                    # Marked, so the bibliography scan never reads "Name, First (1871–1919): …" as a reference.
+                    elem['role'] = 'doc-glossary'
+                    continue
+                # A LINK standing inside the note's text is a reference out of it, not the note's
+                # address. Two marxists.org shapes: note 9 of Trotsky's The War and the International
+                # runs "…in the words of <a id="fmoltke" href="#bmoltke">Moltke</a>, Chief of Staff…"
+                # — registered as an alias of note 9, the glossary's link back to it read as that
+                # note's backlink and was deleted, and the glossary entry lost its name ("<strong>,
+                # Helmuth von, General…"); and Walters' Foreword cites sub-notes from inside a note
+                # (`…Yuryev <a id="bk04a" href="#fw04a">[4a]</a>, and…`), so a CONTINUATION paragraph
+                # holding only such a marker became a note of its own that nothing cites (three
+                # orphans). The address is an anchor with no link of its own, or the one that OPENS
+                # the block; a block whose every anchor is a mid-text link registers nothing.
+                addresses = [a.get('id') for a in elem.find_all('a', id=True)
+                             if a.get('id') and (not a.get('href') or not _text_before_in(elem, a))]
+                if child_anchor_ids and not addresses:
+                    continue
+                child_anchor_ids = addresses
                 if child_anchor_ids:
                     for child_id in child_anchor_ids:
                         if child_id not in seen_ids:
@@ -802,6 +887,94 @@ def _lift_sidebar_notes(soup):
     return lifted
 
 
+def _is_note_head(node) -> bool:
+    """A note's opening marker as it stands in a <br/>-separated run: a `sup.enote` (bare, or wrapped
+    in a short `span.info`) whose link carries an id — the definition end of a reciprocal pair. Its
+    whole text is the marker, so a wrapper holding prose is never a head."""
+    if not isinstance(node, Tag):
+        return False
+    sup = node if (node.name == 'sup' and 'enote' in (node.get('class') or [])) else None
+    if sup is None:
+        if node.name != 'span' or len(node.get_text(strip=True)) > 6:
+            return False
+        sup = node.find('sup', class_=lambda c: c and 'enote' in c)
+        if sup is None:
+            return False
+    a = sup.find('a', href=True)
+    return bool(a and a.get('id'))
+
+
+def _links_back_to_reference(head, soup, order) -> bool:
+    """The head's link and its target point at each other, and the target stands EARLIER in the
+    document — the definition end of a reciprocal pair, never the reference end."""
+    sup = head if head.name == 'sup' else head.find('sup')
+    a = sup.find('a', href=True) if sup else None
+    if not a or not a.get('id') or '#' not in a['href']:
+        return False
+    target = soup.find(id=a['href'].split('#', 1)[1])
+    if target is None or target.name != 'a' or not target.get('href', '').endswith('#' + a['id']):
+        return False
+    return order.get(id(target), 10**9) < order.get(id(a), -1)
+
+
+def _split_br_note_runs(soup):
+    """Marx's Mathematical Manuscripts prints a page's notes as ONE `<p class="information">`, each
+    note opened by `<span class="info"><sup class="enote"><a id=… href=…>3</a></sup></span>` and
+    separated from the next by a `<br/>`. A definition is a BLOCK to every detector, so only the
+    first note of the run was ever extracted and the rest ran on as its text (168 notes in the
+    source, 27 in the book). Each head that follows a `<br/>` starts a paragraph of its own, carrying
+    the block's class; the run's first note stays where it is. Refuses a block with fewer than two
+    heads, and a head that neither follows a `<br/>` nor links BACK to its reference (a marker in
+    running prose is a reference: it points forward). The backward test alone catches the source's
+    slips — note 88 of the same work follows no `<br/>` and used to run on as note 87's text."""
+    order = None
+    split = 0
+    for block in soup.find_all(['p', 'div']):
+        children = list(block.children)
+        heads = []
+        for i, child in enumerate(children):
+            if not _is_note_head(child):
+                continue
+            prev = next((c for c in reversed(children[:i])
+                         if not (isinstance(c, NavigableString) and not c.strip())), None)
+            if prev is None or (isinstance(prev, Tag) and prev.name == 'br'):
+                heads.append(i)
+                continue
+            if order is None:
+                order = {id(el): n for n, el in enumerate(soup.find_all(True))}
+            if _links_back_to_reference(child, soup, order):
+                heads.append(i)
+        if len(heads) < 2:
+            continue
+        anchor = block
+        bounds = heads + [len(children)]
+        for start, end in zip(bounds[1:-1], bounds[2:]):
+            segment = children[start:end]
+            while segment and (
+                (isinstance(segment[-1], Tag) and segment[-1].name == 'br')
+                or (isinstance(segment[-1], NavigableString) and not segment[-1].strip())
+            ):
+                segment[-1].extract()
+                segment.pop()
+            note = soup.new_tag(block.name)
+            if block.get('class'):
+                note['class'] = list(block.get('class'))
+            for node in segment:
+                note.append(node.extract())
+            anchor.insert_after(note)
+            anchor = note
+            split += 1
+        # The <br/> that separated the first note from the second now trails the block.
+        for c in reversed(list(block.children)):
+            if isinstance(c, NavigableString) and not c.strip():
+                continue
+            if isinstance(c, Tag) and c.name == 'br':
+                c.extract()
+                continue
+            break
+    return split
+
+
 class EnoteFootnoteDetector(EpubTransform):
     """
     Detects footnotes using <sup class="enote"> pattern.
@@ -831,6 +1004,9 @@ class EnoteFootnoteDetector(EpubTransform):
         lifted = _lift_sidebar_notes(soup)
         if lifted:
             log(f"    Lifted {lifted} sidebar note(s) out of their paragraphs")
+        split = _split_br_note_runs(soup)
+        if split:
+            log(f"    Split {split} note(s) out of <br/>-separated note runs")
 
         # Pattern 1: <sup class="enote..."><a href="#nX">
         for sup in soup.find_all('sup', class_=lambda c: c and 'enote' in c):
@@ -939,32 +1115,19 @@ class EnoteFootnoteDetector(EpubTransform):
         if not parent:
             return False
 
-        anchor_id = anchor.get('id') or anchor.get('name')
-
-        # Walk through children, allow only whitespace/hr before the anchor
-        for child in parent.children:
-            if child == anchor:
+        # Nothing printed may precede the anchor anywhere inside the block — including inside a
+        # wrapper it shares. The old walk accepted any anchor found inside the block's FIRST child,
+        # so a centred equation `<p><i>d(uz) udz + zdu .<sup><a id="back58">58</a></sup></i></p>`
+        # read as "opens with the anchor", and a definition's backlink (which points at that
+        # reference's id) made the reference's own paragraph a footnote (Marx's Mathematical
+        # Manuscripts: three equations and a section line became notes).
+        if anchor is parent:
+            return True
+        for node in parent.descendants:
+            if node is anchor:
                 return True
-
-            # Allow navigating through wrapper elements
-            if hasattr(child, 'name') and child.name:
-                if child.name in ['hr', 'br']:
-                    continue
-                # Check if anchor is inside this child (use attrs dict for find)
-                if hasattr(child, 'find'):
-                    found = child.find('a', attrs={'id': anchor_id})
-                    if found:
-                        return True
-                    found = child.find('a', attrs={'name': anchor_id})
-                    if found:
-                        return True
-                # Another substantial element before anchor
-                if hasattr(child, 'get_text') and child.get_text(strip=True):
-                    return False
-            elif isinstance(child, str) and child.strip():
-                # Non-whitespace text before anchor
+            if isinstance(node, NavigableString) and node.strip():
                 return False
-
         return False
 
 
@@ -1337,10 +1500,12 @@ class StyledSuperscriptFootnoteDetector(AnchoredFootnoteScheme):
 
 
 _POINTED_DEF_BLOCKS = ('p', 'li', 'dd', 'blockquote', 'td', 'div')
-_POINTED_MARKER_RE = re.compile(r'^(?:\d{1,3}[a-z]?|[*†‡§¶#]{1,6}\d{0,3}|[a-z])$', re.I)
+# "1*" too: Trotsky's and Draper's own notes on marxists.org are numbered 1*, 2*… beside the editors' 1, 2…
+# (The First Five Years of the Communist International, Marx and the Economic-Jew Stereotype).
+_POINTED_MARKER_RE = re.compile(r'^(?:\d{1,3}[a-z]?|\d{1,3}[*†‡]{1,3}|[*†‡§¶#]{1,6}\d{0,3}|[a-z])$', re.I)
 _POINTED_SYMBOL_RE = re.compile(r'^[*†‡§¶#]{1,6}$')
 # The marker a definition block opens with, then the note itself: "1. Text", "[1] Text", "(1) Text", "* Text".
-_POINTED_OPENING_RE = re.compile(r'^(?:[\[(]\s*){0,2}(\d{1,3}[a-z]?|[*†‡§¶#]{1,6}\d{0,3}|[a-z])\s*[\])]?\.?\s+\S', re.I)
+_POINTED_OPENING_RE = re.compile(r'^(?:[\[(]\s*){0,2}(\d{1,3}[*†‡]{1,3}|\d{1,3}[a-z]?|[*†‡§¶#]{1,6}\d{0,3}|[a-z])\s*[\])]?\.?\s+\S', re.I)
 
 
 def _marker_core(text):
@@ -1530,7 +1695,14 @@ class HeuristicFootnoteDetector(EpubTransform):
         # Also matches bracketed numbers like [1], [2] (common in Marxists.org, Calibre EPUBs)
         # Examples: <a href="#fn1">*</a>, <a href="#note1">1</a>, <a href="#fn2">†</a>, <a href="#intro1">[1]</a>
         # "[*1]": a second, starred series beside the numbered one (The Poverty of Philosophy).
-        footnote_symbols = re.compile(r'^(?:\[?\d+\]|\(\d+\)|\[?[*†‡]{1,3}\d{1,3}\]?|[\[(]?[*†‡§¶#]{1,3}[\])]?|[a-zA-Z]{1,3}\.?)$')
+        footnote_symbols = re.compile(r'^(?:\[?\d+\]|\[\d{1,3}[a-z]\]|\(\d+\)|\[?[*†‡]{1,3}\d{1,3}\]?|\[?\d{1,3}[*†‡]{1,3}\]?|[\[(]?[*†‡§¶#]{1,3}[\])]?|[a-zA-Z]{1,3}\.?)$')
+        # "[1*]": an AUTHOR's note series beside the editors' numbered one (Trotsky's The First Five
+        # Years of the Communist International, Draper's Marx and the Economic-Jew Stereotype). A verse
+        # number never carries a star, so a starred number is a marker even on a classed link
+        # (Draper's are `<a class="mia" href="#na">[1*]</a>`).
+        starred_number = re.compile(r'^\[?\d{1,3}[*†‡]{1,3}\]?$')
+        # "[4a]" (bracketed only): a sub-note added under note 4, cited from inside it (Walters'
+        # Foreword to Trotsky's Military Writings vol. 4 — nine notes orphaned without it).
         # Bare digits only when the <a> has an id (indicating a back-linkable reference)
         bare_digit = re.compile(r'^\d{1,3}\.?$')
         for a_tag in soup.find_all('a', href=True):
@@ -1541,7 +1713,7 @@ class HeuristicFootnoteDetector(EpubTransform):
             if a_tag.find('sup'):
                 continue
             # Skip if has class — verse numbers and navigation links have classes
-            if a_tag.get('class'):
+            if a_tag.get('class') and not starred_number.match(a_tag.get_text(strip=True)):
                 continue
 
             href = a_tag.get('href', '')
@@ -1556,6 +1728,13 @@ class HeuristicFootnoteDetector(EpubTransform):
             # real footnote refs need an id for back-linking, verse cross-refs often don't
             if not is_match and bare_digit.match(link_text) and a_tag.get('id'):
                 is_match = True
+            # …or brackets printed around the link: `[<a href="#en176">176</a>]` (the MECW editors'
+            # notes of The Civil War in France's drafts — seven left as plain links). A verse
+            # cross-reference is never bracketed like this; pattern 7 still has to find a block that
+            # opens with the same number before it becomes a note.
+            bracketed = False
+            if not is_match and bare_digit.match(link_text) and _bracketed(a_tag):
+                is_match = bracketed = True
             if is_match and self._is_page_locator(a_tag):
                 is_match = False
             if is_match:
@@ -1564,8 +1743,10 @@ class HeuristicFootnoteDetector(EpubTransform):
                     'element': a_tag,
                     'target_id': target_id,
                     # "2]" is a typo for "[2]" (The Bakuninists at Work); print it whole.
-                    'original_marker': ('[' + link_text) if re.match(r'^\d+\]$', link_text) else link_text,
-                    'strategy': 'heuristic_bare_symbol_link'
+                    'original_marker': (('[' + link_text) if re.match(r'^\d+\]$', link_text)
+                                        else link_text.strip('[]') if starred_number.match(link_text) else link_text),
+                    'strategy': 'heuristic_bare_symbol_link',
+                    'bracketed': bracketed,
                 })
 
         # Pattern 6: Footnote definitions under a "Footnotes"/"Notes" heading
@@ -1593,6 +1774,12 @@ class HeuristicFootnoteDetector(EpubTransform):
                 # Handles both <a id="..."> and <span><a id="..."></span>
                 first_a = sibling.find('a', id=True)
                 if not first_a:
+                    continue
+                # "At/near the start" is the claim: a marker standing mid-paragraph is a REFERENCE
+                # out of this block. Walters' Foreword continues note 1 as an indented quotation
+                # that cites sub-notes [2]–[4] from its middle, and the quotation became "note 2",
+                # orphaned, while the real note 2 was found elsewhere.
+                if _text_before_in(sibling, first_a):
                     continue
 
                 a_id = first_a.get('id')
@@ -1724,6 +1911,8 @@ class HeuristicFootnoteDetector(EpubTransform):
                 if back is not None and back is not ref_link and back is not ref_el:
                     continue
             _drop_unlinked_opening_marker(block, core)
+            if nr.get('bracketed'):
+                _drop_printed_brackets(nr['element'])     # "[<a>176</a>]" reads as the marker alone
             seen_fn_ids.add(target_id)
             footnotes.append({
                 'id': target_id,

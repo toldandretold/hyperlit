@@ -366,8 +366,11 @@ def test_doc_passes_order_invariants():
     assert names.index('audit') < names.index('structural_coverage') < names.index('generate_node_chunks')
     # span strip runs AFTER all detection/linking but BEFORE node-gen (so node content is span-free)
     assert names.index('audit') < names.index('strip_styling_spans') < names.index('generate_node_chunks')
-    # node-gen + sanitize are always last (they run for both STEM and standard)
-    assert names[-2:] == ['generate_node_chunks', 'sanitize_and_write']
+    # node-gen + sanitize are the last passes that SHAPE the book (they run for both STEM and standard);
+    # after them only read-only checks over the files they wrote — the source-fidelity comparison reads
+    # nodes.jsonl back against the source pages and must never change content
+    READ_ONLY_AFTER_WRITE = ['source_fidelity']
+    assert names[-(2 + len(READ_ONLY_AFTER_WRITE)):] == ['generate_node_chunks', 'sanitize_and_write'] + READ_ONLY_AFTER_WRITE
     # load is first
     assert names[0] == 'load_document'
 

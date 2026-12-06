@@ -34,6 +34,10 @@ from urllib.parse import urljoin, urldefrag, urlparse
 
 from bs4 import BeautifulSoup, Comment
 
+# Run as a script by the import job (`stitch.py build …`), so app/Python is not on the path by itself.
+sys.path.insert(0, os.path.abspath(os.path.join(os.path.dirname(__file__), '..', '..')))
+from shared.mojibake import repair_mojibake  # noqa: E402
+
 UA = 'Hyperlit/1.0 (+https://hyperlit.io; sam@hyperlit.io)'
 MIN_DELAY = 1.5
 HOST = 'www.marxists.org'
@@ -52,7 +56,9 @@ MEDIA_TYPES = {'gif': 'image/gif', 'jpg': 'image/jpeg', 'jpeg': 'image/jpeg', 'p
 LANG_DIRS = {'deutsch': 'de', 'espanol': 'es', 'francais': 'fr', 'italiano': 'it', 'portugues': 'pt',
              'nederlands': 'nl', 'svenska': 'sv', 'russkij': 'ru', 'chinese': 'zh', 'turkce': 'tr', 'polski': 'pl'}
 JOINERS = {'u.', 'und', 'and', '&', 'y', 'et', 'e', 'i', 'и'}
-FOOTER_SELECTORS = ['p.footer', 'table.footer', '[class^=footer]', 'p.title']
+# `p.updat` is every page's "Last updated on: 28.12.2006" — 43 times through Walters' Foreword to
+# Trotsky's Military Writings vol. 4 before it was stripped.
+FOOTER_SELECTORS = ['p.footer', 'table.footer', '[class^=footer]', 'p.title', 'p.updat']
 CHROME_SELECTORS = ['p.title', 'p.footer', 'p.skip', 'hr.end', 'p.toc', 'p.index', 'script', 'style', 'link', 'meta']
 BLOCKS = ('p', 'div', 'li', 'dd', 'blockquote', 'h1', 'h2', 'h3', 'h4', 'h5', 'h6', 'td')
 BR_MARK = '␞'
@@ -112,10 +118,39 @@ def text_of(el):
     return re.sub(r'\s+', ' ', el.get_text(' ', strip=True)).strip()
 
 
+def page_label(soup):
+    """A page's entry in the EPUB's contents: its first heading WITHOUT note markers ("The Chapter on
+    Capital [18]" printed the source's note number into the contents), else the page's own <title>,
+    else nothing — the old fallback was the FILE NAME, and the Grundrisse's contents read "ch03.htm",
+    "f115-150.htm"… for 22 pages that print no heading of their own."""
+    heading = soup.find(['h1', 'h2', 'h3'])
+    if heading is not None:
+        heading = BeautifulSoup(str(heading), 'lxml').find(['h1', 'h2', 'h3'])
+        for sup in heading.find_all('sup'):
+            sup.decompose()
+        label = re.sub(r'\s*\[\d{1,4}[a-z*]?\]\s*', ' ', text_of(heading)).strip()
+        if label:
+            return label
+    t = soup.find('title')
+    label = text_of(t) if t is not None else ''
+    return label or None
+
+
 def decode(raw):
-    """MIA declares iso-8859-1 and means cp1252 (curly quotes, dashes)."""
+    """MIA declares iso-8859-1 and usually means cp1252 (curly quotes, dashes) — but some pages are
+    UTF-8 without saying so in their first 2 KB, and reading those as cp1252 printed "Kolâ€™man" and
+    "AnnÃ¤herungswert" (Marx's Mathematical Manuscripts, 10 of 30 pages). Bytes that decode as UTF-8
+    STRICTLY are UTF-8 (cp1252 prose essentially never forms valid multi-byte sequences); otherwise
+    cp1252. A page MIA itself serves double-encoded is repaired the same way, at the text level."""
     head = raw[:2048].decode('ascii', 'ignore').lower()
-    return raw.decode('utf-8', 'replace') if 'utf-8' in head else raw.decode('cp1252', 'replace')
+    if 'utf-8' in head:
+        text = raw.decode('utf-8', 'replace')
+    else:
+        try:
+            text = raw.decode('utf-8')
+        except UnicodeDecodeError:
+            text = raw.decode('cp1252', 'replace')
+    return repair_mojibake(text)
 
 
 # ---------------------------------------------------------------- fetching
@@ -750,6 +785,11 @@ class Stitcher:
             self.progress('fetching_pages', f'Fetching pages from marxists.org ({len(spine)})…', min(28, 6 + len(spine) // 2))
 
         for link in links:
+            # A contents entry an expanded sub-contents page already brought in. The Case of Leon
+            # Trotsky's foreword links the report, then the main contents links it again: it was
+            # stitched twice and the book printed the whole report twice.
+            if link in spine:
+                continue
             if not link.startswith(base_dir):
                 self.log.append(f'out-of-folder contents entry kept: {link}')
             html = self.fetcher.text(link)
@@ -882,8 +922,7 @@ class Stitcher:
         chapters, pages, media = [], [], {}
         for i, page_url in enumerate(spine):
             html = self.fetcher.text(page_url)
-            heading = BeautifulSoup(html, 'lxml').find(['h1', 'h2', 'h3'])
-            title = text_of(heading) if heading is not None else page_url.rsplit('/', 1)[-1]
+            title = page_label(BeautifulSoup(html, 'lxml'))
             chapters.append((page_map[page_url], title, self.clean_page(html, page_url, page_map, media)))
             pages.append({'file': page_map[page_url], 'source_url': page_url, 'title': title})
             self.progress('fetching_pages', f'Stitching page {i + 1} of {len(spine)}…', 28 + int(10 * (i + 1) / len(spine)))
@@ -929,9 +968,12 @@ def pack_epub(meta, chapters, media):
             # Through lxml once more so the XHTML is well-formed.
             frag = BeautifulSoup(body, 'lxml')
             inner = ''.join(str(c) for c in (frag.body or frag).contents)
-            z.writestr(fn, XHTML.format(title=esc(title), body=inner), compress_type=zipfile.ZIP_DEFLATED)
+            z.writestr(fn, XHTML.format(title=esc(title or meta.get('title') or ''), body=inner),
+                       compress_type=zipfile.ZIP_DEFLATED)
             items.append(f'<item id="c{i}" href="{fn}" media-type="application/xhtml+xml"/>')
             refs.append(f'<itemref idref="c{i}"/>')
+            if not title:
+                continue          # a page with no title of its own gets no contents entry
             navs.append(f'<navPoint id="n{i}" playOrder="{i + 1}"><navLabel><text>{esc(title)}</text></navLabel>'
                         f'<content src="{fn}"/></navPoint>')
         for j, m in enumerate(media.values()):

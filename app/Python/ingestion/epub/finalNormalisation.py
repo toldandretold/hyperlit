@@ -30,6 +30,22 @@ class HeadingNormalizer(EpubTransform):
 
     def transform(self, soup, log) -> dict:
         body = soup.body if soup.body else soup
+
+        # A "heading" with no letter or digit is a rule drawn in type — marxists.org sets
+        # `<h4>____________</h4>` and `<h3>. . . .</h3>` between sections — and as a heading it is a
+        # blank (or dotted) entry in the reader's table of contents. It stays printed, as a
+        # paragraph; nothing is deleted. An image heading (a scanned title) is left alone.
+        demoted = 0
+        for h in body.find_all(['h1', 'h2', 'h3', 'h4', 'h5', 'h6']):
+            if h.find(['img', 'svg']) or re.search(r'\w', h.get_text().replace('_', ''), re.UNICODE):
+                continue
+            if not h.get_text(strip=True):
+                continue   # truly empty: left to the existing empty-element handling
+            h.name = 'p'
+            demoted += 1
+        if demoted:
+            log(f"  Demoted {demoted} rule-only heading(s) (no letter or digit) to paragraphs")
+
         headings = body.find_all(['h1', 'h2', 'h3', 'h4', 'h5', 'h6'])
 
         if not headings:

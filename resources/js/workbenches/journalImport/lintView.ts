@@ -85,6 +85,50 @@ export const DETECTOR_LABELS: Record<string, { label: string; hint: string }> = 
     label: 'text missing from the book',
     hint: 'A run of a PDF page\'s text (about a paragraph or more) that is nowhere in the converted book. Shown where the text before it ends.',
   },
+  lost_page: {
+    label: 'source page missing from the book',
+    hint: 'Most of one source page\'s paragraphs are nowhere in the book — a chapter lost in stitching or conversion. The finding names the page\'s address on the source site.',
+  },
+  marker_lost: {
+    label: 'note marker the source has and the book lacks',
+    hint: 'The source prints a note marker after these words; the book has the words but no marker there, so the reader cannot reach the note.',
+  },
+  lost_image: {
+    label: 'images missing',
+    hint: 'The source has more images than the book. On marxists.org some "images" are statistical tables, so a lost one is lost content.',
+  },
+  mojibake: {
+    label: 'garbled characters',
+    hint: 'Text read in the wrong character set: "Kolâ€™man" for "Kol’man", "Ã¼ber" for "über". A reconvert repairs marxists.org texts.',
+  },
+  site_furniture: {
+    label: 'website furniture in the text',
+    hint: 'A line that belongs to the source website, not the work: "Last updated on: 28.12.2006", an archive banner, a prev / next / index line.',
+  },
+  empty_notes_section: {
+    label: 'notes heading with nothing under it',
+    hint: 'A "Notes" or "Footnotes" heading followed straight away by the next section — the notes were removed from the text and not printed here.',
+  },
+  repeated_passage: {
+    label: 'passage printed twice',
+    hint: 'Four or more paragraphs in a row printed again in the same order — usually a source page stitched in twice.',
+  },
+  lost_link_text: {
+    label: 'words deleted with a link',
+    hint: 'A hole where a link\'s words were: "(See )" for "(See Note 40)", or an entry opening ", Helmuth von…" with its name gone. The converter removed the link together with its text.',
+  },
+  duplicate_note_number: {
+    label: 'one number, two notes',
+    hint: 'Two markers show the same number but open different notes — usually the source\'s own number kept beside the book\'s numbering.',
+  },
+  word_marker: {
+    label: 'a word used as a note marker',
+    hint: 'A marker such as "[Karageorgevitch]" — a name link or glossary entry the converter took for a footnote.',
+  },
+  rule_heading: {
+    label: 'heading with no words',
+    hint: 'A heading made only of rule characters, such as "____" or ". . . ." — a typeset divider shown as a blank entry in the contents.',
+  },
   body_footnote_twin: {
     label: 'footnote text in the body',
     hint: 'A body paragraph that opens with a note number and carries that footnote\'s own text — the note was left in the body as well as (or instead of) being linked.',

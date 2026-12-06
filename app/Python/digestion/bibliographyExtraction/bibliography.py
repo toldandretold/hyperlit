@@ -182,9 +182,13 @@ def _find_reference_paragraphs(soup):
     Returns (reference_p_tags, used_reverse_scan)."""
     reference_p_tags = []
     used_reverse_scan = False
-    # A footnote printed in place (role="doc-footnote", the EPUB lane's keep-notes mode) is a NOTE.
+    # A footnote printed in place (role="doc-footnote", the EPUB lane's keep-notes mode) is a NOTE, and a
+    # glossary entry (role="doc-glossary") is a gloss: "Liebknecht, Karl (1871–1919): Left Wing German
+    # Social Democrat…" is entry-SHAPED, and Trotsky's The War and the International had 25 glossary
+    # entries minted as references and 63 body mentions of those names linked to them as citations.
     all_paragraphs = [p for p in soup.find_all('p')
-                      if not _in_footnote_container(p) and (p.get('role') or '').lower() != 'doc-footnote']
+                      if not _in_footnote_container(p)
+                      and (p.get('role') or '').lower() not in ('doc-footnote', 'doc-glossary')]
 
     print(f"\U0001F4DA Scanning {len(all_paragraphs)} paragraphs for reference section...")
 

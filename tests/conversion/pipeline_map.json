@@ -667,6 +667,14 @@
     "normalize_headings.py": {
       "band": "dead",
       "note": "standalone heading util; no live references"
+    },
+    "digestion/finalAudit/source_fidelity.py": {
+      "band": "backend",
+      "role": "source fidelity: compare the written book with its born-digital source pages (EPUB lane, marxists.org); SourceFidelityPass writes source_fidelity.json for the conversion lint"
+    },
+    "shared/mojibake.py": {
+      "band": "shared",
+      "role": "repair UTF-8 text read as cp1252 (marxists.org stitcher decode + EPUB normaliser)"
     }
   }
 }

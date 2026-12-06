@@ -21,7 +21,7 @@ from digestion.strategySelection.strategy_pass import SelectFootnoteStrategy
 from digestion.footnoteExtraction.footnote_passes import TraditionalFootnotes, SectionedFootnotes, FlattenFootnoteMap
 from digestion.citationLinking.citation_pass import LinkCitationsPass
 from digestion.footnoteLinking.footnote_link_pass import LinkFootnotesPass
-from digestion.finalAudit.audit_pass import AuditPass
+from digestion.finalAudit.audit_pass import AuditPass, SourceFidelityPass
 from digestion.markdownSource.markdown_source_passes import (
     StripObsidianBlockIds, ResolveVaultCitationLinks, RemoveMarkdownFootnoteDefinitions,
 )
@@ -129,6 +129,7 @@ DOC_PASSES = [
     StripStylingSpans(),
     GenerateNodeChunks(),
     SanitizeAndWrite(),
+    SourceFidelityPass(),      # after the files exist: reads nodes.jsonl / footnotes.jsonl back
 ]
 
 

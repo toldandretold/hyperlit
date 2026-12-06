@@ -47,6 +47,24 @@ namespace App\Services\Conversion;
  *   lost_text            a run of a PDF page's text that is nowhere in the book
  *                        (these four are the converter's own checks against the PDF's text —
  *                        footnote_meta.json `integrity` — because no count can see them)
+ *   lost_link_text       "(See )", "(see also  on next page)", or a block opening ", Helmuth von…":
+ *                        a link's words were deleted with the link (marxists.org, 2026-12-06)
+ *   word_marker          a note marker whose text is a WORD ("[Karageorgevitch]") — a name link
+ *                        or glossary entry taken for a footnote
+ *   duplicate_note_number two different notes showing the same number ("23" twice)
+ *   rule_heading         a heading with no letter or digit ("____", ". . . .") — a typeset rule
+ *                        promoted into the table of contents
+ *   marker_lost          a note marker the SOURCE prints that the book does not carry
+ *   lost_page            a source page whose text is (almost) all missing from the book
+ *   lost_image           fewer images in the book than in its source
+ *                        (these three, plus wrong_note_link and lost_text for a born-digital
+ *                        source, come from source_fidelity.json — the converter's comparison of
+ *                        the book with the source pages it was made from; marxists.org first)
+ *   mojibake             UTF-8 read as cp1252: "Kolâ€™man", "AnnÃ¤herung"
+ *   site_furniture       a source site's own page furniture in the text ("Last updated on…",
+ *                        "Marxists Internet Archive", prev/next/index lines)
+ *   empty_notes_section  a Notes/Footnotes heading with nothing under it
+ *   repeated_passage     a long paragraph printed twice — a page stitched in twice
  */
 class ConversionLint
 {
@@ -54,7 +72,7 @@ class ConversionLint
      * Bump when a detector's behaviour changes: stored results (conversion_lint_results) carry
      * the version they were computed with and are recomputed when it moves.
      */
-    public const VERSION = 12;
+    public const VERSION = 14;
 
     /**
      * A finding's `cause`, when it is not the converter's doing: the source prints it this way.
@@ -89,6 +107,18 @@ class ConversionLint
         'lost_text'           => 4,
         'marker_far_from_note' => 3,
         'marker_out_of_order' => 1,
+        // Words deleted from the reader's text, and a reader sent to two notes by one number.
+        'lost_link_text'      => 4,
+        'duplicate_note_number' => 3,
+        'word_marker'         => 2,
+        'rule_heading'        => 1,
+        'marker_lost'         => 3,
+        'lost_page'           => 8,
+        'lost_image'          => 2,
+        'mojibake'            => 2,
+        'site_furniture'      => 1,
+        'empty_notes_section' => 2,
+        'repeated_passage'    => 3,
     ];
 
     /** A chrome candidate must recur in at least this many BOOKS of the scope… */
@@ -152,7 +182,10 @@ class ConversionLint
         $anchorIds = [];      // every id / name any node's content carries: what an in-page link can land on
         $headingAnchorIds = []; // …and those of them a HEADING carries: where a contents entry lands
         $inDefs = false;
-        foreach ($nodes as $n) {
+        $keptBacklinks = [];  // printed notes (in a notes section) still opening with the source's backlink number
+        $emptyNotes = [];     // "Notes" headings with nothing under them
+        $nodes = array_values($nodes);
+        foreach ($nodes as $k => $n) {
             $html = (string) ($n['content'] ?? '');
             $idm = [];
             if (preg_match_all('/<[^>]*\s(?:id|name)="([^"]+)"/', $html, $idm)) {
@@ -168,6 +201,32 @@ class ConversionLint
                 // as definitions hid every later marker — 37 linked notes read as orphaned.
                 $inDefs = (bool) preg_match('/>\s*(?:foot|end)?notes\s*</i', $html);
                 if ($inDefs) {
+                    // A notes heading over nothing: no printed note before the section ends. Look past up
+                    // to two headings — the source can set one between "Footnotes" and its notes (The
+                    // German Ideology: an <h4> chapter title sits right under the heading).
+                    $hasNote = false;
+                    $level = (int) substr($tag, 1);
+                    for ($j = $k + 1, $headings = 0; $j < count($nodes) && $headings <= 2; $j++) {
+                        $c = (string) ($nodes[$j]['content'] ?? '');
+                        if (preg_match('/^\s*<h([1-6])\b/i', $c, $hm)) {
+                            if ((int) $hm[1] <= $level) {
+                                break;          // the next section begins: nothing was under "Notes"
+                            }
+                            $headings++;
+                            continue;
+                        }
+                        if ($this->text($c) === '') {
+                            continue;       // an anchor-only node prints nothing ("<a id="2616"></a>")
+                        }
+                        // Anything printed: notes come in more shapes than a pattern holds — "[3] …",
+                        // a stored definition, or the plain "1 The “Theses on Feuerbach” were written…"
+                        // of an editors' notes page nothing links to (The German Ideology).
+                        $hasNote = true;
+                        break;
+                    }
+                    if (!$hasNote) {
+                        $emptyNotes[] = ['startLine' => (string) $n['startLine'], 'text' => $this->text($html)];
+                    }
                     continue;
                 }
             }
@@ -185,6 +244,9 @@ class ConversionLint
                     $defLines[$m[1]] = (string) $n['startLine'];
                 }
                 $defNodes[(string) $n['startLine']] = preg_replace('/^\[\^\d+\]:\s*/', '', $this->text($html));
+                if ($this->keepsBacklinkNumber($html)) {
+                    $keptBacklinks[] = ['startLine' => (string) $n['startLine'], 'text' => $this->text($html)];
+                }
                 continue;
             }
             $body[] = ['startLine' => (string) $n['startLine'], 'html' => $html, 'tag' => $tag,
@@ -223,6 +285,7 @@ class ConversionLint
 
         $inRefs = false;
         $markerIds = [];
+        $numberIds = [];      // displayed note number => [footnote id => first node showing it]
         foreach ($body as $i => $node) {
             $tag = $node['tag'];
             $text = $node['text'];
@@ -233,6 +296,12 @@ class ConversionLint
                 $headText = trim(html_entity_decode(strip_tags($bare), ENT_QUOTES | ENT_HTML5, 'UTF-8'));
                 if (preg_match('/\p{Ll}{3,}\d{1,2}$/u', $headText)) {
                     $add('glued_heading_digit', $node, $headText);
+                }
+                // `<h4>____________</h4>`, `<h3>. . . .</h3>`: a rule drawn in type, as a blank
+                // or dotted entry in the contents (Marx's Mathematical Manuscripts, five of them).
+                if ($headText !== '' && !preg_match('/[\p{L}\p{N}]/u', $headText)
+                        && !preg_match('/<(?:img|svg)\b/i', $node['html'])) {
+                    $add('rule_heading', $node, $headText);
                 }
                 // …unless the PDF sets these very words in a heading type style: then the colon is
                 // the author's, the heading is real, and there is nothing to repair (db2d8fb7
@@ -266,6 +335,28 @@ class ConversionLint
                 $add('raw_marker', $node);
             }
 
+            if (($lost = $this->lostLinkText($text)) !== null) {
+                $add('lost_link_text', $node, $lost);
+            }
+
+            // A marker is a number, a letter or a symbol. A word in the marker slot is a name
+            // link or a glossary entry the converter took for a note ("[Karageorgevitch]" in
+            // Trotsky's The War and the International) — in the body as a superscript, or as the
+            // label of a note printed in place.
+            if (preg_match('/<sup class="footnote-ref"[^>]*>\s*\[?([^<\]]*\p{L}{3}[^<\]]*)\]?\s*<\/sup>/u', $node['html'], $wm)
+                    // a note printed in place (marked, or — in books stored before the mark — its
+                    // label word repeated as the note's first word), never an editor's "[Marginal note…]"
+                    || (preg_match('/^\[(\p{L}[\p{L}\s.-]{2,})\]\s+(\S+)/u', $text, $wm)
+                        && (str_contains($node['html'], 'role="doc-footnote"')
+                            || mb_strtolower(rtrim($wm[2], ':,.')) === mb_strtolower(trim($wm[1]))))) {
+                $add('word_marker', $node, 'marker “' . mb_substr($wm[1], 0, 40) . '” · ' . mb_substr($text, 0, 140));
+            }
+            if (preg_match_all('/<sup class="footnote-ref" fn-count-id="(\d{1,4})" id="([^"]+)"/', $node['html'], $nm, PREG_SET_ORDER)) {
+                foreach ($nm as $one) {
+                    $numberIds[$one[1]][$one[2]] ??= $node;
+                }
+            }
+
             // A printed note that still carries the source's own marker after ours:
             // "[****] **** In the manuscript: …" (marx-1863-theories-of-surplus-value, 2026-11-25 —
             // a run of four stars was not recognised as the note's marker). A symbol repeated is
@@ -274,6 +365,8 @@ class ConversionLint
             if ($tag === 'p' && preg_match('/^\[([^\]\s]{1,6})\]\s+(\S{1,6})\s/u', $text, $m)
                     && ($m[2] === $m[1] || (preg_match('/^[*†‡§¶#+]{2,}$/u', $m[2]) && preg_match('/^[*†‡§¶#+]+$/u', $m[1])))
                     && (preg_match('/^[*†‡§¶#+]+$/u', $m[2]) || preg_match('/^<p[^>]*>\s*\[[^\]]+\]\s*<a\b/u', $node['html']))) {
+                $add('note_keeps_marker', $node);
+            } elseif ($tag === 'p' && $this->keepsBacklinkNumber($node['html'])) {
                 $add('note_keeps_marker', $node);
             }
 
@@ -427,6 +520,27 @@ class ConversionLint
                 $add('missing_definition', $node);
             }
         }
+        foreach ($keptBacklinks as $node) {
+            $add('note_keeps_marker', $node);
+        }
+        foreach ($emptyNotes as $node) {
+            $add('empty_notes_section', $node, "“{$node['text']}” with nothing under it");
+        }
+        // One number, two notes: the reader taps "23" in two places and gets two different notes
+        // (a note whose source marker "[23]" was kept beside the book's own numbering — Draper's
+        // Marx and the Economic-Jew Stereotype). The same note cited twice shares one id and is fine.
+        foreach ($numberIds as $number => $byId) {
+            if (count($byId) > 1) {
+                $second = array_values($byId)[1];
+                $add('duplicate_note_number', $second, "note number {$number} opens " . count($byId) . ' different notes · ' . mb_substr($second['text'], 0, 140));
+            }
+        }
+        // Lost words inside a note are lost too: "(See )" where the note said "(See Note 40)".
+        foreach ($defs as $id => $defText) {
+            if (isset($markerIds[$id]) && ($lost = $this->lostLinkText($defText)) !== null) {
+                $add('lost_link_text', $markerIds[$id], 'in the note: ' . $lost);
+            }
+        }
         // The same slip seen from the popup: the definition itself opens with a run of symbols.
         // Two or more only — a lone "*" can open a note legitimately ("* p < 0.05").
         foreach ($defs as $id => $defText) {
@@ -438,8 +552,166 @@ class ConversionLint
         foreach ($this->integrityFindings($evidence['integrity'] ?? [], $body) as $finding) {
             $findings[] = $finding;
         }
+        foreach ($this->fidelityFindings($evidence['fidelity'] ?? [], $evidence['source_pages'] ?? [], $body) as $finding) {
+            $findings[] = $finding;
+        }
+        foreach ($this->sourceSiteFindings($body) as $finding) {
+            $findings[] = $finding;
+        }
 
         return ['findings' => $findings, 'chrome_candidates' => $this->chromeCandidates($body, $defs)];
+    }
+
+    /**
+     * The converter's comparison of the book with its source pages (source_fidelity.json), as
+     * findings. Each excerpt names the source page — its marxists.org address where the stitcher
+     * recorded one — so a reader can open the original beside the book.
+     *
+     * @param array<string, mixed> $fidelity
+     * @param array<string, string> $pages page file => source URL
+     * @param list<array{startLine: string, text: string}> $body
+     * @return list<array{detector: string, startLine: string, excerpt: string}>
+     */
+    private function fidelityFindings(array $fidelity, array $pages, array $body): array
+    {
+        if ($fidelity === [] || $body === []) {
+            return [];
+        }
+        $where = fn (?string $file): string => $pages[$file ?? ''] ?? (string) $file;
+        $folded = array_map(fn ($n) => self::fold($n['text']), $body);
+        $locate = function (string $words) use ($body, $folded): string {
+            $needle = substr(self::fold($words), -30);
+            if (strlen($needle) >= 12) {
+                foreach ($folded as $i => $text) {
+                    if (str_contains($text, $needle)) {
+                        return $body[$i]['startLine'];
+                    }
+                }
+            }
+
+            return $body[0]['startLine'];
+        };
+        $out = [];
+        foreach ((array) ($fidelity['wrong_note'] ?? []) as $r) {
+            $out[] = ['detector' => 'wrong_note_link', 'startLine' => $locate((string) ($r['context'] ?? '')),
+                'excerpt' => mb_substr(sprintf('…%s [the source\'s note %s says: %s] — the book\'s marker opens: %s',
+                    mb_substr((string) ($r['context'] ?? ''), -60), $r['marker'] ?? '?', mb_substr((string) ($r['note'] ?? ''), 0, 60),
+                    (string) ($r['opens'] ?? '')), 0, 220)];
+        }
+        foreach ((array) ($fidelity['marker_lost'] ?? []) as $r) {
+            $out[] = ['detector' => 'marker_lost', 'startLine' => $locate((string) ($r['context'] ?? '')),
+                'excerpt' => mb_substr(sprintf('…%s [the source prints note %s here: %s]',
+                    mb_substr((string) ($r['context'] ?? ''), -80), $r['marker'] ?? '?', (string) ($r['note'] ?? '')), 0, 220)];
+        }
+        foreach ((array) ($fidelity['lost_text'] ?? []) as $r) {
+            $out[] = ['detector' => 'lost_text', 'startLine' => $locate((string) ($r['before'] ?? '')),
+                'excerpt' => mb_substr(sprintf('%s, not in the book (“%s”): %s', $where($r['page'] ?? null),
+                    (string) ($r['missing'] ?? ''), (string) ($r['excerpt'] ?? '')), 0, 220)];
+        }
+        foreach ((array) ($fidelity['lost_page'] ?? []) as $r) {
+            $out[] = ['detector' => 'lost_page', 'startLine' => $locate((string) ($r['excerpt'] ?? '')),
+                'excerpt' => mb_substr(sprintf('%s: %d of its %d paragraphs are not in the book — %s', $where($r['page'] ?? null),
+                    (int) ($r['lost'] ?? 0), (int) ($r['blocks'] ?? 0), (string) ($r['excerpt'] ?? '')), 0, 220)];
+        }
+        if (is_array($img = $fidelity['lost_image'] ?? null)) {
+            $out[] = ['detector' => 'lost_image', 'startLine' => $body[0]['startLine'],
+                'excerpt' => sprintf('the source has %d image(s), the book %d', (int) ($img['source'] ?? 0), (int) ($img['book'] ?? 0))];
+        }
+
+        return $out;
+    }
+
+    /**
+     * Shapes a scraped or stitched source leaves when the converter lets something through: text
+     * mis-decoded on the way in, the site's own page furniture, an empty notes section, a page
+     * stitched in twice. Output-only, so they run on every book.
+     *
+     * @param list<array{startLine: string, html: string, tag: string, text: string}> $body
+     * @return list<array{detector: string, startLine: string, excerpt: string}>
+     */
+    private function sourceSiteFindings(array $body): array
+    {
+        $out = [];
+        $seen = [];          // folded paragraph => body index where it first appears
+        $prevSeen = null;    // …that index for the previous paragraph, when it was a repeat
+        $prevRun = 0;
+        foreach ($body as $i => $node) {
+            $text = $node['text'];
+            if (preg_match(self::MOJIBAKE, $text, $m, PREG_OFFSET_CAPTURE)) {
+                $out[] = ['detector' => 'mojibake', 'startLine' => $node['startLine'],
+                    'excerpt' => '…' . mb_substr(substr($text, max(0, $m[0][1] - 50)), 0, 140)];
+            }
+            if (mb_strlen($text) <= 90 && preg_match(self::SITE_FURNITURE, $text)) {
+                $out[] = ['detector' => 'site_furniture', 'startLine' => $node['startLine'], 'excerpt' => mb_substr($text, 0, 160)];
+            }
+            // A page stitched in twice repeats a RUN of paragraphs in order. One repeated paragraph
+            // is the source's own doing: a glossary printed under every chapter (Trotsky's The War and
+            // the International), an editor quoting a draft again in an appendix (the Mathematical
+            // Manuscripts).
+            $run = 0;
+            if (mb_strlen($text) >= 120 && !str_contains($node['html'], 'role="doc-footnote"')) {
+                $key = self::fold($text);
+                if (isset($seen[$key])) {
+                    $run = ($prevSeen !== null && $seen[$key] === $prevSeen + 1) ? $prevRun + 1 : 1;
+                    if ($run === self::REPEATED_RUN) {
+                        $out[] = ['detector' => 'repeated_passage', 'startLine' => $node['startLine'],
+                            'excerpt' => self::REPEATED_RUN . ' paragraphs in a row printed again (first at '
+                                . $body[$seen[$key]]['startLine'] . '): ' . mb_substr($text, 0, 120)];
+                    }
+                    $prevSeen = $seen[$key];
+                } else {
+                    $seen[$key] = $i;
+                    $prevSeen = null;
+                }
+            } else {
+                $prevSeen = null;
+            }
+            $prevRun = $run;
+        }
+
+        return $out;
+    }
+
+    /** Paragraphs in a row that must repeat, in order, before it reads as a page stitched twice. */
+    private const REPEATED_RUN = 4;
+
+    /** UTF-8 read as cp1252: a lead Â–ô then a continuation character ("â€™", "Ã¤", "â†’"). */
+    private const MOJIBAKE = '/(?:â€[™œ”“˜¦”\x{FFFD}]|â†[’“”]|Ã[\x{80}-\x{BF}¡-¿]|Â[«»°±·¼½¾¿ ])/u';
+
+    /**
+     * A source site's page furniture, as a whole paragraph: marxists.org's "Last updated on: 1.2.2005",
+     * its archive / index / prev-next lines. Matched on the WHOLE text so prose that mentions an
+     * archive is never caught.
+     */
+    private const SITE_FURNITURE = '/^\s*(?:last\s+updated\s+on\b.{0,40}|(?:the\s+)?marxists?\s+internet\s+archive\b\W{0,3}(?:\w+\W*){0,3}|'
+        . '(?:(?:next|previous|prev|back|index|contents|top|home|archive)\s*(?:[|»«›‹:•·\/-]\s*)?){2,}\s*|'
+        . '(?:(?:\w+\s+){0,3}(?:archive|internet\s+archive)\s*[|»›]\s*.{0,60}))$/iu';
+
+    /**
+     * A note printed in place under OUR number that still opens with the SOURCE's number as the
+     * backlink it was: "[18] 3. N.B. — …" (The German Ideology, where an empty id anchor stood
+     * between the label and the "3." and the old same-number test could not see it).
+     */
+    private function keepsBacklinkNumber(string $html): bool
+    {
+        return preg_match('/^<p[^>]*>\s*\[[^\]]{1,6}\]\s*(?:<a\b(?![^>]*\bhref=)[^>]*>\s*<\/a>\s*)*<a\b[^>]*\bhref="[^"]*"[^>]*>\s*([^<]{1,8})<\/a>/u', $html, $km) === 1
+            && preg_match('/^[\[(]?(?:\d{1,3}[a-z*]?|[*†‡§¶#+]{1,6}\d{0,3}|[a-z]{1,2})[\])]?\.?$/iu', trim($km[1])) === 1;
+    }
+
+    /**
+     * Where a link's WORDS were deleted with the link, the text keeps the hole: "(See )" (a
+     * cross-reference "(See Note 40)"), "(see also  on next page)", a bold entry opening
+     * ", Helmuth von, General" (its name link removed). Returns an excerpt around the hole.
+     */
+    private function lostLinkText(string $text): ?string
+    {
+        if (preg_match('/(?:^|\s)\((?:\s*(?:see(?:\s+also)?|cf\.?|vide)\s*)?\)/iu', $text, $m, PREG_OFFSET_CAPTURE)
+                || preg_match('/\b(?:see|cf\.)(?:\s+also)?\s{2,}(?:on|in|at|above|below)\b/iu', $text, $m, PREG_OFFSET_CAPTURE)
+                || preg_match('/^(?:\[[^\]]{1,6}\]\s*)?[,;]\s+\p{Lu}/u', $text, $m, PREG_OFFSET_CAPTURE)) {
+            $at = $m[0][1];
+            return '…' . mb_substr(substr($text, max(0, $at - 60)), 0, 160);
+        }
+        return null;
     }
 
     /**
@@ -748,7 +1020,17 @@ class ConversionLint
             return is_file($path) ? json_decode((string) file_get_contents($path), true) : null;
         };
         $out = ['unlinked' => [], 'heading_lines' => [], 'quote_blocks' => [], 'integrity' => [],
-                'source' => SourceWitness::for($book)];
+                'source' => SourceWitness::for($book), 'fidelity' => [], 'source_pages' => []];
+        // The converter's comparison of the book with the source pages it was made from (EPUB lane,
+        // marxists.org first — digestion/finalAudit/source_fidelity.py), and where each page came from.
+        if (is_array($fidelity = $read('source_fidelity.json'))) {
+            $out['fidelity'] = $fidelity;
+        }
+        foreach ((($read('marxists_provenance.json') ?? [])['pages'] ?? []) as $page) {
+            if (isset($page['file'], $page['source_url'])) {
+                $out['source_pages'][(string) $page['file']] = (string) $page['source_url'];
+            }
+        }
         $meta = $read('footnote_meta.json') ?? [];
         if (is_array($meta['integrity'] ?? null)) {
             $out['integrity'] = $meta['integrity'];

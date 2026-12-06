@@ -54,6 +54,7 @@ citationLinking/
 finalAudit/
   audit.py — Footnote-linking audit: detect gaps, duplicates, and unmatched refs/defs
   audit_pass.py — Digestion — AUDIT DocPass (validate footnote linking; write audit.json + conversion_stat…
+  source_fidelity.py — Is the converted book what its SOURCE says? For a born-digital source we hold page by pa…
 finalize/
   finalize.py — Digestion — FINAL stage
 footnoteExtraction/
@@ -77,6 +78,7 @@ strategySelection/
 assessment.py — The conversion decision-trace collector
 fnids.py — The ONE generator for footnote element ids — collision-proof by construction
 link_base.py — Shared base for the LINKING-stage rule registries
+mojibake.py — Undo UTF-8 text that was read as cp1252 ("mojibake"): "Kolâ€™man" -> "Kol’man", "AnnÃ¤he…
 pipeline_base.py — Shared base for the ORCHESTRATION-stage pass registry
 refkeys.py — Citation reference-key generation + bibliography-entry detection
 sanitize.py — HTML sanitization + inner-HTML extraction

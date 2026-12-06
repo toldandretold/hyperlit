@@ -83,6 +83,11 @@ import bleach
 
 from digestion.footnoteLinking.footnote_link_rules import link_epub_footnotes
 from ingestion.epub.styleProfiler import StyleProfiler, TocIndex, spine_id_prefix
+from shared.mojibake import repair_mojibake
+
+# marxists.org's page footer, as a paragraph of its own: "Last updated on: 28.12.2006".
+# "Last updated on: 28.12.2006", "Last updated on 11 September 2020" — a date and nothing else.
+_LAST_UPDATED_RE = re.compile(r'^\s*last\s+updated(?:\s+on)?\s*:?\s*[\w.,\/ -]{0,24}\d{4}\s*\.?\s*$', re.I)
 
 
 # =============================================================================
@@ -420,6 +425,7 @@ class EpubNormalizer:
         self.is_directory = os.path.isdir(input_path)
         self.combined_soup = None
         self.debug_log = None
+        self._source_pages = []   # (spine file, raw xhtml) as loaded — the source the fidelity check reads
         self.results = {}  # Accumulated results from all transforms
         # The "universal key" for cooked EPUBs — populated by the loaders (CSS + toc.ncx collection),
         # consumed by style-driven detectors via set_style_context(). None/empty ⇒ those detectors no-op.
@@ -518,6 +524,20 @@ class EpubNormalizer:
 
                 # Step 6: Write footnotes.json
                 self._write_footnotes_json()
+
+                # The source, page by page, for the fidelity check process_document runs once the book
+                # is written (digestion/finalAudit/source_fidelity.py). Only for a source we hold page by
+                # page AND trust as the text (the marxists.org stitcher's, marked by keep_notes): a
+                # publisher's EPUB carries covers, navigation and front matter the book drops on purpose.
+                if getattr(self, 'keep_notes', False) and self._source_pages:
+                    try:
+                        from digestion.finalAudit.source_fidelity import write_witness
+                        witness = write_witness(self.output_dir,
+                                                [(n, repair_mojibake(h)) for n, h in self._source_pages])
+                        self._log(f"Source witness: {sum(len(p['blocks']) for p in witness['pages'])} blocks, "
+                                  f"{len(witness['notes'])} note references, {witness['images']} images")
+                    except Exception as e:     # a witness is a check, never a reason to fail the import
+                        self._log(f"Warning: source witness not written: {e}")
                 self._progress(45, "epub_complete", "EPUB normalization complete")
 
                 # Summary
@@ -563,6 +583,28 @@ class EpubNormalizer:
         self._markers_before = _count_footnote_markers(self.combined_soup)
         self._markers_after_structural = None
         self._last_structural = None
+
+        # marxists.org texts stitched before the stitcher decoded UTF-8 pages properly carry mojibake
+        # in their stored EPUB ("Kolâ€™man"); a reconvert repairs it here. Scoped to that source:
+        # the repair is exact, but it is the only source known to need it.
+        if getattr(self, 'keep_notes', False):
+            repaired = 0
+            for node in list(self.combined_soup.find_all(string=True)):
+                fixed = repair_mojibake(str(node))
+                if fixed != str(node):
+                    node.replace_with(NavigableString(fixed))
+                    repaired += 1
+            if repaired:
+                self._log(f"Repaired mis-decoded characters (mojibake) in {repaired} text run(s)")
+            # Each page's "Last updated on: 28.12.2006" footer, which books stitched before the
+            # stitcher dropped it still carry (`p.updat`, or the bare line with nothing else in it).
+            footers = [p for p in self.combined_soup.find_all('p')
+                       if 'updat' in (p.get('class') or [])
+                       or _LAST_UPDATED_RE.match(p.get_text(' ', strip=True))]
+            for p in footers:
+                p.decompose()
+            if footers:
+                self._log(f"Removed {len(footers)} 'Last updated on' page footer(s)")
 
         for transform in TRANSFORM_PIPELINE:
             if self._markers_after_structural is None and transform.name.endswith('FootnoteDetector'):
@@ -1006,6 +1048,7 @@ class EpubNormalizer:
 
         # Build global ID map: original_id -> prefixed_id
         global_id_map = {}
+        loaded_files = set()
 
         for idref in spine:
             if idref not in manifest:
@@ -1021,10 +1064,18 @@ class EpubNormalizer:
 
             if not os.path.exists(file_path):
                 continue
+            # One file listed twice in the spine is one chapter, not two (EPUBs the marxists.org
+            # stitcher wrote before it de-duplicated its spine repeat a page — the whole of The Case
+            # of Leon Trotsky's report was printed twice).
+            if file_path in loaded_files:
+                self._log(f"Skipping repeated spine entry: {file_href}")
+                continue
+            loaded_files.add(file_path)
 
             try:
                 with open(file_path, 'r', encoding='utf-8') as f:
                     content = f.read()
+                self._source_pages.append((file_href, content))
 
                 item_soup = BeautifulSoup(content, 'html.parser')
                 item_body = item_soup.body if item_soup.body else item_soup
@@ -1146,9 +1197,16 @@ class EpubNormalizer:
         spine_items = [item for item in book.get_items() if item.get_type() == ITEM_DOCUMENT]
         self._log(f"Spine items: {len(spine_items)}")
 
+        loaded_names = set()
         for item in spine_items:
+            # Two manifest items naming one file are one chapter (see _load_from_directory).
+            if item.get_name() in loaded_names:
+                self._log(f"Skipping repeated spine entry: {item.get_name()}")
+                continue
+            loaded_names.add(item.get_name())
             try:
                 content = item.get_content().decode('utf-8')
+                self._source_pages.append((item.get_name(), content))
                 item_soup = BeautifulSoup(content, 'html.parser')
                 item_body = item_soup.body if item_soup.body else item_soup
 

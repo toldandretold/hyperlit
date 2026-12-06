@@ -193,6 +193,9 @@ IMPORT ─ by file extension  (ProcessDocumentImportJob match)
                  <article>/<section> wrappers are unwrapped and loose inline runs get a <p> —
                  without it a publisher EPUB is 2 nodes of ~60k chars) ·
                sanitize.py → *.jsonl / references.json
+               └─ SourceFidelityPass (digestion/finalAudit/source_fidelity.py) — only where the EPUB
+                  normaliser left source_witness.json (the marxists.org lane): reads the written
+                  nodes back against the source pages → source_fidelity.json for the conversion lint
 ```
 
 ## Per-pathway goal (what each frontend produces, and the type it detects)
@@ -223,7 +226,8 @@ IMPORT ─ by file extension  (ProcessDocumentImportJob match)
 `conversion/refkeys.py` (citation keys) · `conversion/sanitize.py` (HTML/URL sanitise) ·
 `conversion/fnids.py` (the ONE footnote-element-id generator — unique by construction) ·
 `conversion/assessment.py` (the decision trace → `assessment.json`) ·
-`conversion/pipeline_base.py` (`DocPass`) · `conversion/link_base.py` (`LinkRule`).
+`conversion/pipeline_base.py` (`DocPass`) · `conversion/link_base.py` (`LinkRule`) ·
+`shared/mojibake.py` (UTF-8 read as cp1252 → repaired; the marxists.org stitcher and EPUB normaliser).
 
 ---
 

@@ -516,3 +516,107 @@ it('does not read an author byline\'s affiliation numbers as lost note markers',
         [lintNode('900', '<p>An account of profit.<sup>29</sup> This goes on.</p>')]);
     expect(detectors((new ConversionLint)->lintBook($body, [])))->toBe(['bare_superscript_number']);
 });
+
+it('flags words deleted with their link, in the body and inside a note (marxists.org, 2026-12-06)', function () {
+    $r = (new ConversionLint)->lintBook([
+        lintNode('100', '<p>The Stuttgart Conference took place in 1907<sup class="footnote-ref" fn-count-id="48" id="Fn48">48</sup>, and the Basle Conference in 1912.</p>'),
+        lintNode('200', '<p><strong>, Helmuth von, General (The Younger) (1848–1916):</strong> Nephew of the Elder Moltke.</p>'),
+        lintNode('300', '<p>The Greek word “marble” (see ) is a mistranslation based on the Hebrew.</p>'),
+    ], ['Fn48' => '<p>The Stuttgart Conference took place in 1907, (See ): the Copenhagen Conference in 1910.</p>']);
+    expect(array_count_values(detectors($r))['lost_link_text'] ?? 0)->toBe(3);
+});
+
+it('leaves a parenthesis that holds words, and a sentence that continues after a comma, alone', function () {
+    $r = (new ConversionLint)->lintBook([
+        lintNode('100', '<p>The Greek word “marble” (see textual note <i>a</i>) is a mistranslation, as Moltke said.</p>'),
+        lintNode('200', '<p>He wrote f(x) and then g() in his notebook, which is how the draft reads.</p>'),
+    ]);
+    expect(detectors($r))->not->toContain('lost_link_text');
+});
+
+it('flags a word used as a note marker, in the body or as a printed note label', function () {
+    $r = (new ConversionLint)->lintBook([
+        lintNode('100', '<p>The breed of the Karageorgevitch<sup class="footnote-ref" fn-count-id="Karageorgevitch" id="FnK">[Karageorgevitch]</sup>es or the crimes of the Czar.</p>'),
+        lintNode('200', '<p role="doc-footnote">[Karageorgevitch] Karageorgevitch: The ruling family of Serbia.</p>'),
+        lintNode('300', '<p>[Marginal note by Marx:] With the philosophers pre-existence of the class.</p>'),
+        lintNode('400', '<p>Prisoners only dangerless!<sup class="footnote-ref" fn-count-id="aj" id="FnAj">aj</sup> What Paris will no longer stand.</p>'),
+    ], ['FnK' => 'The ruling family of Serbia.', 'FnAj' => 'dangerless: harmless.']);
+    expect(array_count_values(detectors($r))['word_marker'] ?? 0)->toBe(2);
+});
+
+it('flags one number opening two different notes, not one note cited twice', function () {
+    $r = (new ConversionLint)->lintBook([
+        lintNode('100', '<p>the commercial stereotype.<sup class="footnote-ref" fn-count-id="23" id="FnA">23</sup> Lessing had been dead for sixty-two years.</p>'),
+        lintNode('200', '<p>a later passage<sup class="footnote-ref" fn-count-id="23" id="FnB">23</sup> about Goethe and the Jews.</p>'),
+        lintNode('300', '<p>cited once<sup class="footnote-ref" fn-count-id="24" id="FnC">24</sup> and again<sup class="footnote-ref" fn-count-id="24" id="FnC">24</sup>.</p>'),
+    ], ['FnA' => 'Waldman: Goethe.', 'FnB' => 'McLellan.', 'FnC' => 'Silberner.']);
+    expect(array_count_values(detectors($r))['duplicate_note_number'] ?? 0)->toBe(1);
+});
+
+it('flags a typeset rule promoted to a heading, never a heading with words', function () {
+    $r = (new ConversionLint)->lintBook([
+        lintNode('100', '<h4>____________</h4>'),
+        lintNode('200', '<h3>.	.	.	.	.	.	.</h3>'),
+        lintNode('300', '<h2>III. Lagrange’s Theory of Functions</h2>'),
+        lintNode('400', '<h2>1</h2>'),
+    ]);
+    expect(array_count_values(detectors($r))['rule_heading'] ?? 0)->toBe(2);
+});
+
+it('flags a printed note that keeps the source number as its backlink under our own number (the german ideology)', function () {
+    $r = (new ConversionLint)->lintBook([
+        lintNode('305', "<p role=\"doc-footnote\">[18] <a id=\"p006_p006-p79\"></a>\n<a href=\"#p006_p006-3a\" id=\"p006_p006-3\">3.</a> N.B. — It must not be forgotten that the serf's very need of existing…</p>"),
+        lintNode('306', '<p role="doc-footnote">[19] <a id="p006_p006-p80"></a> 1848 was the year of revolutions across Europe.</p>'),
+    ]);
+    expect(detectors($r))->toBe(['note_keeps_marker']);
+});
+
+it('turns the converter\'s source comparison into findings, naming the source page (marxists.org, 2026-12-07)', function () {
+    $nodes = [
+        lintNode('100', '<p>A claim about the Stuttgart Conference of the Second International.<sup class="footnote-ref" fn-count-id="1" id="F1">1</sup></p>'),
+        lintNode('200', '<p>And a claim about the Copenhagen Conference held three years later.</p>'),
+    ];
+    $fidelity = [
+        'lost_text' => [['page' => 'p003.xhtml', 'before' => 'held three years later.', 'excerpt' => 'The second paragraph the converter dropped.', 'missing' => 'the second paragraph the converter dropped', 'share' => 1.0]],
+        'lost_page' => [['page' => 'p004.xhtml', 'blocks' => 12, 'lost' => 12, 'excerpt' => 'Chapter four opens here.']],
+        'wrong_note' => [['page' => 'p003.xhtml', 'marker' => '[1]', 'context' => 'the Stuttgart Conference of the Second International.', 'note' => 'Stuttgart took place in 1907.', 'opens' => 'Copenhagen took place in 1910.']],
+        'marker_lost' => [['page' => 'p003.xhtml', 'marker' => '[2]', 'context' => 'the Copenhagen Conference held three years later.', 'note' => 'Copenhagen took place in 1910.']],
+        'lost_image' => ['source' => 3, 'book' => 1],
+    ];
+    $r = (new ConversionLint)->lintBook($nodes, ['F1' => 'Copenhagen took place in 1910.'], [
+        'fidelity' => $fidelity,
+        'source_pages' => ['p003.xhtml' => 'https://www.marxists.org/archive/x/ch03.htm'],
+    ]);
+    expect(detectors($r))->toEqualCanonicalizing(['wrong_note_link', 'marker_lost', 'lost_text', 'lost_page', 'lost_image']);
+    $byDetector = array_column($r['findings'], null, 'detector');
+    expect($byDetector['lost_text']['excerpt'])->toContain('https://www.marxists.org/archive/x/ch03.htm');
+    expect($byDetector['marker_lost']['startLine'])->toBe('200');      // lands where the marker belongs
+    expect($byDetector['wrong_note_link']['startLine'])->toBe('100');
+});
+
+it('flags mis-decoded characters, site furniture, an empty notes section and a page stitched twice', function () {
+    $para = fn (string $s) => "<p>{$s} " . str_repeat('This sentence pads the paragraph to a realistic length. ', 3) . '</p>';
+    $r = (new ConversionLint)->lintBook([
+        lintNode('1', '<p>The mathematician E. Kolâ€™man wrote of the AnnÃ¤herungswert.</p>'),
+        lintNode('2', '<p>Last updated on: 28.12.2006</p>'),
+        lintNode('3', '<h3>Notes</h3>'),
+        lintNode('4', '<h2>Chapter Two</h2>'),
+        lintNode('10', $para('One.')), lintNode('11', $para('Two.')), lintNode('12', $para('Three.')), lintNode('13', $para('Four.')),
+        lintNode('20', $para('One.')), lintNode('21', $para('Two.')), lintNode('22', $para('Three.')), lintNode('23', $para('Four.')),
+    ]);
+    expect(array_count_values(detectors($r)))->toMatchArray(['mojibake' => 1, 'site_furniture' => 1, 'empty_notes_section' => 1, 'repeated_passage' => 1]);
+});
+
+it('leaves real accents, prose about an archive, a notes section with notes, and one repeated paragraph alone', function () {
+    $long = '<p>BEBEL, August (1840–1913): Marxist of worker origin, co-founder with Wilhelm Liebknecht of the German Social Democracy in 1869, and for decades its leading parliamentary voice in the Reichstag.</p>';
+    $r = (new ConversionLint)->lintBook([
+        lintNode('1', '<p>Álvaro Siza and the naïve café owner met in Zürich.</p>'),
+        lintNode('2', '<p>The Marxists Internet Archive holds the text, which was last updated on the 3rd.</p>'),
+        lintNode('3', '<h3>Notes</h3>'),
+        lintNode('4', '<p role="doc-footnote">[1] The first note.</p>'),
+        lintNode('5', $long),
+        lintNode('6', '<p>Between the two glossaries the chapter runs on.</p>'),
+        lintNode('7', $long),
+    ]);
+    expect(detectors($r))->toBe([]);
+});

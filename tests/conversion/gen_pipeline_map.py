@@ -97,6 +97,8 @@ _DOC_PASS_NODE = {
     'StructuralCoverageAssessment': 'SCOV',
     'StripStylingSpans': 'SPAN',
     'GenerateNodeChunks': 'EMIT', 'SanitizeAndWrite': 'EMIT',
+    # reads the written book back against its source pages (EPUB lane, only with a source witness)
+    'SourceFidelityPass': 'AUDIT',
 }
 _RECOVERY = [
     ('REC1', 'recovery:markers', M.normalize_all_footnote_refs, '① markers · normalize_all_footnote_refs',

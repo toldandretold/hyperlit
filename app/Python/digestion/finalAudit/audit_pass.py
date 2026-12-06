@@ -110,3 +110,27 @@ class AuditPass(DocPass):
         # deliberate guard-suppression is not flagged. `ASSESSMENT.records` spans ingestion+digestion.
         for _fork in assess_link_fidelity(conversion_stats, audit_data, ASSESSMENT.records):
             ASSESSMENT.record(**_fork)
+
+
+class SourceFidelityPass(DocPass):
+    name = 'source_fidelity'
+    description = '[born-digital source] Compare the written book with its source pages; write source_fidelity.json.'
+    plain = ('Only where the EPUB normaliser left a source witness (the marxists.org lane): is every '
+             'paragraph of the source in the book, does every note marker open the note the source '
+             'pairs it with, did any page or image go missing? Counts cannot see these; the conversion '
+             'lint reads the verdict.')
+
+    def apply(self, ctx):
+        if ctx.is_stem:
+            return
+        from digestion.finalAudit.source_fidelity import assess
+        try:
+            result = assess(ctx.output_dir)
+        except Exception as e:              # a check, never a reason to fail the conversion
+            print(f"Source fidelity check skipped: {e}")
+            return
+        if result is not None:
+            print(f"Source fidelity: {result['checked']['blocks']} blocks, {result['checked']['notes']} notes checked; "
+                  f"lost_text={len(result['lost_text'])} lost_page={len(result['lost_page'])} "
+                  f"wrong_note={len(result['wrong_note'])} marker_lost={len(result['marker_lost'])} "
+                  f"lost_image={bool(result['lost_image'])}")

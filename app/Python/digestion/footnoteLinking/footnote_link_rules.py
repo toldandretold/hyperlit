@@ -54,7 +54,8 @@ class FootnoteLinkContext:
 # "**** In the manuscript: …". Letters stay capped at three — a longer run of letters is a word.
 _SYMBOL_MARKER = r'[\*†‡§¶#+]{1,8}'
 _LEADING_MARKER_RE = re.compile(r'^(?:[\[(]?\d+[a-zA-Z]?[\])]?\.?|[\[(][a-zA-Z]{1,3}[\])]\.?|[\*†‡§¶#a-zA-Z]{1,3}\.?|[\[(]?' + _SYMBOL_MARKER + r'[\])]?\.?'
-                                r'|[\[(]?[\*†‡]{1,3}\d{1,3}[\])]?\.?)$')   # "[*1]": a second, starred series
+                                r'|[\[(]?[\*†‡]{1,3}\d{1,3}[\])]?\.?'      # "[*1]": a second, starred series
+                                r'|[\[(]?\d{1,3}[\*†‡]{1,3}[\])]?\.?)$')   # "1*.": an author's series beside the editors' (Trotsky, Draper)
 # Inline wrappers a publisher puts AROUND that link (marxists.org: <span class="info"><a …>1.</a></span>).
 _MARKER_WRAPPERS = ('span', 'b', 'strong', 'small', 'font')
 # The number printed BOLD with no link at all — `<a id="n5"></a><strong>5.</strong> The German…`
@@ -68,8 +69,12 @@ def _marker_core(elem):
     A wrapper only counts when the marker link is ALL it holds — `<span>The</span> rest` is prose,
     and three letters of prose match the symbol-marker shape, so a bare span is never a marker."""
     while elem is not None and elem.name in _MARKER_WRAPPERS:
+        # An empty id anchor beside the marker prints nothing (The German Ideology:
+        # `<span class="term"><a id="p79"></a><a href="#3a">3.</a></span>`), so it does not stop the
+        # wrapper holding "only the marker" — the note was reprinted "[18] 3. N.B. — …" before.
         children = [c for c in elem.children
-                    if (hasattr(c, 'name') and c.name) or (isinstance(c, NavigableString) and str(c).strip())]
+                    if ((hasattr(c, 'name') and c.name and not _is_empty_anchor(c))
+                        or (isinstance(c, NavigableString) and str(c).strip()))]
         if len(children) != 1 or not getattr(children[0], 'name', None):
             return None
         elem = children[0]
@@ -117,7 +122,17 @@ def strip_leading_footnote_number(content):
                 break
             elif isinstance(child, NavigableString) and str(child).strip():
                 break
-        if first_elem is not None and (_marker_core(first_elem) is not None or _is_bold_number(first_elem)):
+        core = _marker_core(first_elem) if first_elem is not None else None
+        if core is not None and core is not first_elem and first_elem.find(_is_empty_anchor):
+            # Keep the wrapper's empty id anchor(s) — something may link to them — and drop only
+            # the marker and the wrapper around it.
+            core.decompose()
+            next_sib = first_elem.next_sibling
+            first_elem.unwrap()
+            if next_sib and isinstance(next_sib, NavigableString):
+                next_sib.replace_with(re.sub(r'^[\.\s]+', '', str(next_sib)))
+            return True
+        if first_elem is not None and (core is not None or _is_bold_number(first_elem)):
             next_sib = first_elem.next_sibling
             first_elem.decompose()
             if next_sib and isinstance(next_sib, NavigableString):
@@ -263,6 +278,36 @@ class ReverseRefMapping(LinkRule):
             seen_ref_targets.add(target_id)
             additional_refs.append({'element': a_tag, 'target_id': target_id,
                                     'original_marker': a_tag.get_text(strip=True), 'strategy': 'reverse_mapping'})
+        # A marker the source forgot to LINK, found from the note's side. Draper's Marx and the
+        # Economic-Jew Stereotype (marxists.org) prints `<a class="mia" id="fd">[4*]</a>` with no href,
+        # and `<a id="f23" ref="#n23">[23]</a>` (a typo for href) — yet each note opens with a backlink
+        # to that very anchor (`<a href="#fd" id="nd">4*.</a>`). The backlink names the anchor and the
+        # anchor prints the note's own marker: two independent agreements, so it is the reference.
+        # Refused when the anchor already links somewhere, prints a different marker, or sits inside
+        # the note itself.
+        def core(t):
+            return re.sub(r'[\s\[\]().]', '', t or '')
+        for fn in ctx.all_footnotes:
+            fid, elem = fn.get('id', ''), fn.get('element')
+            if not fid or elem is None or fid in seen_ref_targets:
+                continue
+            back = next((a for a in elem.find_all('a', href=True) if _marker_core(a) is not None), None)
+            if back is None or not back.get('href', '').startswith('#'):
+                continue
+            if elem.get_text(strip=True)[:len(back.get_text(strip=True))] != back.get_text(strip=True):
+                continue                                  # the backlink must OPEN the note
+            target = ctx.soup.find(id=back['href'][1:])
+            if (target is None or target.name != 'a' or target.get('href')
+                    or target in elem.descendants
+                    or not core(target.get_text()) or core(target.get_text()) != core(back.get_text())):
+                continue
+            seen_ref_targets.add(fid)
+            additional_refs.append({'element': target, 'target_id': fid,
+                                    # "[23]" -> "23", so a numbered note is renumbered book-wide
+                                    # like every other one instead of printing the source's 23
+                                    # beside the book's own note 23.
+                                    'original_marker': target.get_text(strip=True).strip('[]()'),
+                                    'strategy': 'reverse_mapping_unlinked_marker'})
         ctx.all_noterefs = ctx.all_noterefs + additional_refs
         log(f"  Found {len(additional_refs)} additional refs via reverse-mapping, total: {len(ctx.all_noterefs)}")
 
@@ -467,6 +512,10 @@ def _print_definition_in_place(soup, elem, mapping):
     return True
 
 
+# Three or more letters in a row: a word, not a marker ("12.", "[*]", "iv", "↩").
+_STRAY_LINK_WORDS_RE = re.compile(r'[^\W\d_]{3,}')
+
+
 class StrayLinkCleaner(LinkRule):
     name = 'stray_link_clean'
     description = "Remove leftover <a href='#defId'> links to extracted definitions (+ their empty wrappers)."
@@ -479,6 +528,13 @@ class StrayLinkCleaner(LinkRule):
             if not (href.startswith('#') and href[1:] in removed_ids):
                 continue
             container = a_tag.parent
+            # A backlink prints only the note's number ("4.", "^", "↩") and goes. A cross-reference
+            # prints WORDS — "(See <a href="#b40">Note 40</a>)" in Trotsky's The War and the
+            # International — and deleting it left "(See )". Words stay, unlinked.
+            if _STRAY_LINK_WORDS_RE.search(a_tag.get_text()):
+                a_tag.unwrap()
+                stray += 1
+                continue
             a_tag.decompose()
             stray += 1
             if (container is not None and container.name in ('p', 'li', 'div')
