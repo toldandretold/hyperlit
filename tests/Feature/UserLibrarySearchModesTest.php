@@ -323,3 +323,26 @@ test('un-narrowed search reaches books on the user\'s shelves that someone else 
         ->not->toContain($othersPrivate)
         ->not->toContain($unshelved);
 });
+
+test("owner shelf search reaches the shelf's public members and the owner's private ones, never another user's private book", function () {
+    $owner = makeUlsUser('ulsowner');
+    $other = makeUlsUser('ulsother');
+
+    makeUlsBook($owner, 'ulsbook_own_private_' . Str::random(6), 'Own private', 'private', 'quokka in my own private notes');
+    makeUlsBook($other, 'ulsbook_other_public_' . Str::random(6), 'Other public', 'public', 'quokka in a public text');
+    $foreignPrivate = 'ulsbook_other_private_' . Str::random(6);
+    makeUlsBook($other, $foreignPrivate, 'Other private', 'private', 'quokka in someone else\'s private text');
+
+    $shelfId = makeUlsShelf($owner, 'private');
+    foreach (ulsAdminConn()->table('library')->whereRaw("book LIKE 'ulsbook_%'")->pluck('book') as $book) {
+        addUlsShelfItem($shelfId, $book);
+    }
+
+    // The foreign book was shelved while public and has since gone private.
+    // The search runs past RLS, so the member list itself must drop it.
+    $res = $this->actingAs($owner)->getJson("/api/shelves/{$shelfId}/search?q=quokka")->assertOk();
+    $books = collect($res->json('results'))->pluck('book');
+
+    expect($books)->toHaveCount(2)
+        ->and($books->all())->not->toContain($foreignPrivate);
+});

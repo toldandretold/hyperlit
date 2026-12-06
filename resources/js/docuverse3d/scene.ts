@@ -16,7 +16,9 @@ import * as THREE from 'three';
 import { OrbitControls } from 'three/addons/controls/OrbitControls.js';
 import { RoomEnvironment } from 'three/addons/environments/RoomEnvironment.js';
 import type { DocuversePayload, DocNode } from './types';
-import { layoutDocuverse, yearAxis, degrees } from './layout';
+import { createDocuverseSimulation, initialPositions, nodeRadii, DEFAULT_SPREAD } from './layout';
+import type { Simulation } from './forceSim';
+import { nodeVisual, edgeFaded, yearExtent, type FocusState, type NodeVisual } from './focusStyle';
 import { attachInteraction } from './interaction';
 
 function cssColor(varName: string, fallback: string): THREE.Color {
@@ -103,40 +105,46 @@ function buildShip(spectrum: THREE.Color[], envMap: THREE.Texture): { ship: THRE
   return { ship, flames };
 }
 
-function nodeRadius(node: DocNode, degree: number): number {
-  const cited = Math.max(0, node.cited_by_count ?? 0);
-  // Size = global citedness, nudged by in-network degree.
-  return (1 + 0.55 * Math.log10(1 + cited)) * (1 + 0.12 * Math.log2(1 + degree));
-}
+/**
+ * Settled layouts survive a theme rebuild (same payload object) so switching
+ * theme doesn't re-run several seconds of simulation.
+ */
+let layoutCache: { payload: DocuversePayload; shared: boolean; spread: number; positions: Float32Array } | null = null;
 
-function yearSprite(year: number, x: number, y: number, color: THREE.Color): THREE.Sprite {
-  const canvas = document.createElement('canvas');
-  canvas.width = 128;
-  canvas.height = 48;
-  const ctx = canvas.getContext('2d')!;
-  ctx.font = '28px sans-serif';
-  ctx.textAlign = 'center';
-  ctx.textBaseline = 'middle';
-  ctx.fillStyle = `rgba(${Math.round(color.r * 255)}, ${Math.round(color.g * 255)}, ${Math.round(color.b * 255)}, 0.45)`;
-  ctx.fillText(String(year), 64, 24);
-  const sprite = new THREE.Sprite(
-    new THREE.SpriteMaterial({ map: new THREE.CanvasTexture(canvas), transparent: true }),
-  );
-  sprite.position.set(x, y, 0);
-  sprite.scale.set(14, 5.25, 1);
-  return sprite;
-}
+const FADE_TOWARD_BG = 0.86; // how far a faded colour sinks into the background
+const LIT_SCALE = 1.35;
+const FOCUS_SCALE = 1.6;
+const HALO_SCALE = 2.1;
 
 export function startScene(stage: HTMLElement, payload: DocuversePayload): () => void {
-  const byId = new Map(payload.nodes.map((n) => [n.id, n]));
+  const nodes = payload.nodes;
+  const n = nodes.length;
+  const indexOf = new Map(nodes.map((nd, i) => [nd.id, i]));
   // Guard: edges whose endpoint didn't resolve to a readable node are dropped.
-  const edges = payload.edges.filter((e) => byId.has(e.source) && byId.has(e.target));
-  const positions = layoutDocuverse(payload);
-  const deg = degrees(payload);
+  const edges = payload.edges.filter((e) => indexOf.has(e.source) && indexOf.has(e.target));
+  const radii = nodeRadii(payload);
+
+  const sharedBox = document.getElementById('dv-shared') as HTMLInputElement | null;
+  const spreadEl = document.getElementById('dv-spread') as HTMLInputElement | null;
+  const currentSpread = (): number => Number(spreadEl?.value ?? DEFAULT_SPREAD) || DEFAULT_SPREAD;
+  const citationLinesBox = document.getElementById('dv-citation-lines') as HTMLInputElement | null;
+  const fadeBox = document.getElementById('dv-fade') as HTMLInputElement | null;
+  const yearMinEl = document.getElementById('dv-year-min') as HTMLInputElement | null;
+  const yearMaxEl = document.getElementById('dv-year-max') as HTMLInputElement | null;
+  const yearLabel = document.getElementById('dv-year-label');
+  const layoutStatus = document.getElementById('dv-layout-status');
+  const journalCount = document.getElementById('dv-journal-count');
+
+  const cached = layoutCache && layoutCache.payload === payload && layoutCache.shared === !!sharedBox?.checked
+    && layoutCache.spread === currentSpread()
+    ? layoutCache.positions
+    : null;
+  const positions = new Float32Array(cached ?? initialPositions(payload));
 
   // Theme-resolved palette (re-read on every scene build — a theme switch
   // rebuilds the scene from the cached payload, see main.ts).
   const textColor = cssColor('--color-text', '#cbcccc');
+  const bgColor = cssColor('--color-background', '#221f20');
   const KIND_COLORS: Record<DocNode['kind'], THREE.Color> = {
     held: cssColor('--dv-node-held', '#4EACAE'),
     book: cssColor('--dv-node-book', '#EE4A95'),
@@ -149,14 +157,23 @@ export function startScene(stage: HTMLElement, payload: DocuversePayload): () =>
     cssColor('--hyperlit-aqua', '#4EACAE'),
     cssColor('--hyperlit-pink', '#EE4A95'),
   ];
+  const haloColor = cssColor('--hyperlit-aqua', '#4EACAE');
+  const selectColor = new THREE.Color(0xffcc33);
 
   const scene = new THREE.Scene();
-  scene.background = cssColor('--color-background', '#221f20');
+  scene.background = bgColor;
 
-  const camera = new THREE.PerspectiveCamera(55, stage.clientWidth / stage.clientHeight, 0.1, 3000);
-  const ys = [...positions.values()].map((p) => p.y);
-  const midY = ys.length ? (Math.min(...ys) + Math.max(...ys)) / 2 : 0;
-  camera.position.set(0, midY + 25, 170);
+  const extent = (): { center: THREE.Vector3; radius: number } => {
+    const box = new THREE.Box3();
+    const v = new THREE.Vector3();
+    for (let i = 0; i < n; i++) box.expandByPoint(v.set(positions[i * 3]!, positions[i * 3 + 1]!, positions[i * 3 + 2]!));
+    const sphere = box.getBoundingSphere(new THREE.Sphere());
+    return { center: sphere.center, radius: Math.max(20, sphere.radius) };
+  };
+
+  const camera = new THREE.PerspectiveCamera(55, stage.clientWidth / stage.clientHeight, 0.1, 6000);
+  const startExtent = extent();
+  camera.position.set(startExtent.center.x, startExtent.center.y + startExtent.radius * 0.3, startExtent.center.z + startExtent.radius * 2.2);
 
   const renderer = new THREE.WebGLRenderer({ antialias: true });
   renderer.setPixelRatio(Math.min(window.devicePixelRatio, 2));
@@ -166,146 +183,340 @@ export function startScene(stage: HTMLElement, payload: DocuversePayload): () =>
   const controls = new OrbitControls(camera, renderer.domElement);
   controls.enableDamping = true;
   controls.rotateSpeed = 0.55; // gentler than default — less lurch per drag
-  controls.target.set(0, midY, 0);
+  controls.target.copy(startExtent.center);
+  // Once the viewer grabs the camera, settling must not yank it back.
+  let userMovedCamera = false;
+  const onControlStart = (): void => { userMovedCamera = true; };
+  controls.addEventListener('start', onControlStart);
 
   scene.add(new THREE.AmbientLight(0xffffff, 0.7));
   const dir = new THREE.DirectionalLight(0xffffff, 1.2);
   dir.position.set(60, 120, 100);
   scene.add(dir);
 
-  // The lit-up set (/3d/j/{slug} — a journal's articles glowing in the whole
-  // docuverse). Members keep their kind colour but EMIT it: a real glow,
-  // distinct from the single-book focus below (theme-text colour, enlarged).
+  // ── Focus / fade state ──
+  // /3d/j/{slug}: the journal's articles are LIT (full colour, enlarged, a
+  // glow shell) and, with "Fade others" on, the rest of the docuverse ghosts
+  // toward the background. The year slider fades independently.
   const focusSet = new Set(payload.focusSet ?? []);
+  const years = yearExtent(nodes);
+  const focus: FocusState = { focusSet, fadeOthers: fadeBox?.checked ?? true, yearMin: null, yearMax: null };
+  let visuals: NodeVisual[] = nodes.map((nd) => nodeVisual(nd, focus));
+  let selected: number | null = null;
 
-  const nodeMeshes: THREE.Mesh[] = [];
-  payload.nodes.forEach((node) => {
-    const pos = positions.get(node.id);
-    if (!pos) return;
-    // The focused work (/3d/{bookId}) is the theme-text standout, enlarged.
-    const isFocus = node.id === payload.focus;
-    const isLit = focusSet.has(node.id);
-    const kindColor = KIND_COLORS[node.kind] ?? textColor;
-    const material = new THREE.MeshStandardMaterial({
-      color: isFocus ? textColor : kindColor,
-      roughness: 0.55,
-      metalness: 0.1,
-    });
-    if (isLit) {
-      material.emissive = kindColor.clone();
-      material.emissiveIntensity = 0.6;
-    }
-    const mesh = new THREE.Mesh(
-      new THREE.SphereGeometry(
-        nodeRadius(node, deg.get(node.id) ?? 0) * (isFocus ? 1.6 : isLit ? 1.35 : 1),
-        24,
-        16,
-      ),
-      material,
-    );
-    mesh.position.set(pos.x, pos.y, pos.z);
-    mesh.userData.node = node;
-    // Click-selection (interaction.ts) restores THIS on deselect — hard-black
-    // would extinguish a lit journal node.
-    mesh.userData.baseEmissive = material.emissive.getHex();
-    nodeMeshes.push(mesh);
-    scene.add(mesh);
-  });
-
-  // Open framed on the lit patch: target its centroid, back off in proportion
-  // to its spread. Runs before homePos/homeTarget capture, so the Reset
-  // button returns to the journal framing for free.
-  if (focusSet.size > 0) {
-    const litPos = payload.nodes
-      .filter((n) => focusSet.has(n.id))
-      .map((n) => positions.get(n.id))
-      .filter((p): p is NonNullable<typeof p> => !!p);
-    if (litPos.length > 0) {
-      const centroid = new THREE.Vector3();
-      litPos.forEach((p) => centroid.add(new THREE.Vector3(p.x, p.y, p.z)));
-      centroid.divideScalar(litPos.length);
-      const spread = Math.max(
-        ...litPos.map((p) => centroid.distanceTo(new THREE.Vector3(p.x, p.y, p.z))),
-      );
-      controls.target.copy(centroid);
-      camera.position.set(centroid.x, centroid.y + spread * 0.35, centroid.z + Math.max(60, spread * 2.4));
-      controls.update();
-    }
+  if (journalCount) {
+    journalCount.textContent = focusSet.size > 0
+      ? `${focusSet.size.toLocaleString()} of this journal’s articles on the map`
+      : 'None of this journal’s articles are connected on the selected layers.';
   }
 
-  // ── Edges ──
-  // Hypercites: the brand SPECTRUM runs along each edge — subdivided segments
-  // with vertex colours marching through the ramp (a 2-vertex line can only
-  // fade between two colours; 16 segments give the full rainbow).
+  // ── Nodes: ONE instanced mesh (per-instance colour + matrix) ──
+  const nodeMesh = new THREE.InstancedMesh(
+    new THREE.SphereGeometry(1, 16, 12),
+    new THREE.MeshStandardMaterial({ roughness: 0.55, metalness: 0.1 }),
+    Math.max(1, n),
+  );
+  nodeMesh.count = n;
+  nodeMesh.instanceMatrix.setUsage(THREE.DynamicDrawUsage);
+  scene.add(nodeMesh);
+
+  const memberIdx = nodes.map((nd, i) => (focusSet.has(nd.id) ? i : -1)).filter((i) => i >= 0);
+  const haloMesh = new THREE.InstancedMesh(
+    new THREE.SphereGeometry(1, 16, 12),
+    new THREE.MeshBasicMaterial({
+      color: haloColor,
+      transparent: true,
+      opacity: 0.3,
+      side: THREE.BackSide, // a shell seen from inside reads as a soft rim
+      depthWrite: false,
+    }),
+    Math.max(1, memberIdx.length),
+  );
+  haloMesh.count = memberIdx.length;
+  haloMesh.instanceMatrix.setUsage(THREE.DynamicDrawUsage);
+  scene.add(haloMesh);
+
+  const scaleOf = (i: number): number => {
+    const nd = nodes[i]!;
+    if (nd.id === payload.focus) return radii[i]! * FOCUS_SCALE;
+    return radii[i]! * (visuals[i]!.state === 'lit' ? LIT_SCALE : 1);
+  };
+
+  // ── Edges: hypercites carry the brand SPECTRUM (subdivided segments with
+  // vertex colours marching through the ramp); citations are flat lines.
+  // Both are vertex-coloured so a faded edge can sink into the background.
   const SPECTRUM_SEGS = 16;
-  const hcVerts: number[] = [];
-  const hcColors: number[] = [];
-  // Citations: flat-colour 2-vertex segments, batched per kind.
-  const flat = new Map<string, number[]>();
-
-  edges.forEach((e) => {
-    const a = positions.get(e.source)!;
-    const b = positions.get(e.target)!;
-    if (e.kind === 'hypercite') {
-      for (let i = 0; i < SPECTRUM_SEGS; i++) {
-        const t0 = i / SPECTRUM_SEGS;
-        const t1 = (i + 1) / SPECTRUM_SEGS;
-        hcVerts.push(
-          a.x + (b.x - a.x) * t0, a.y + (b.y - a.y) * t0, a.z + (b.z - a.z) * t0,
-          a.x + (b.x - a.x) * t1, a.y + (b.y - a.y) * t1, a.z + (b.z - a.z) * t1,
-        );
-        const c0 = spectrumAt(t0, SPECTRUM);
-        const c1 = spectrumAt(t1, SPECTRUM);
-        hcColors.push(c0.r, c0.g, c0.b, c1.r, c1.g, c1.b);
-      }
-    } else {
-      const arr = flat.get(e.kind) ?? flat.set(e.kind, []).get(e.kind)!;
-      arr.push(a.x, a.y, a.z, b.x, b.y, b.z);
-    }
-  });
-
-  if (hcVerts.length) {
-    const geo = new THREE.BufferGeometry();
-    geo.setAttribute('position', new THREE.Float32BufferAttribute(hcVerts, 3));
-    geo.setAttribute('color', new THREE.Float32BufferAttribute(hcColors, 3));
+  const hcEdges = edges.filter((e) => e.kind === 'hypercite');
+  const ctEdges = edges.filter((e) => e.kind !== 'hypercite');
+  const hcPos = new Float32Array(hcEdges.length * SPECTRUM_SEGS * 6);
+  const hcCol = new Float32Array(hcEdges.length * SPECTRUM_SEGS * 6);
+  const ctPos = new Float32Array(ctEdges.length * 6);
+  const ctCol = new Float32Array(ctEdges.length * 6);
+  const hcGeo = new THREE.BufferGeometry();
+  hcGeo.setAttribute('position', new THREE.BufferAttribute(hcPos, 3).setUsage(THREE.DynamicDrawUsage));
+  hcGeo.setAttribute('color', new THREE.BufferAttribute(hcCol, 3));
+  const ctGeo = new THREE.BufferGeometry();
+  ctGeo.setAttribute('position', new THREE.BufferAttribute(ctPos, 3).setUsage(THREE.DynamicDrawUsage));
+  ctGeo.setAttribute('color', new THREE.BufferAttribute(ctCol, 3));
+  if (hcEdges.length) {
     scene.add(new THREE.LineSegments(
-      geo,
+      hcGeo,
       new THREE.LineBasicMaterial({ vertexColors: true, transparent: true, opacity: 0.9 }),
     ));
   }
   // Both citation kinds draw identically — the verified/auto split is an API
-  // detail, not a visual one (the old faint-grey auto edge was invisible on
-  // sepia, and users read "citation" as one thing).
-  const citationStyle = { color: cssColor('--dv-edge-citation', '#4EACAE'), opacity: 0.55 };
-  const FLAT_STYLE: Record<string, { color: THREE.Color; opacity: number }> = {
-    citation_verified: citationStyle,
-    citation_auto: citationStyle,
+  // detail, not a visual one (users read "citation" as one thing).
+  const citationColor = cssColor('--dv-edge-citation', '#4EACAE');
+  // Citation LINES are off by default: citations still shape the map (they
+  // are springs in the layout), but 25k flat lines bury the hypercites — the
+  // passage-level links that are the point. "Draw citation lines" shows them.
+  const citationLines = new THREE.LineSegments(
+    ctGeo,
+    new THREE.LineBasicMaterial({ vertexColors: true, transparent: true, opacity: 0.55 }),
+  );
+  citationLines.visible = !!citationLinesBox?.checked;
+  if (ctEdges.length) scene.add(citationLines);
+  const onCitationLinesChange = (): void => {
+    citationLines.visible = !!citationLinesBox?.checked;
   };
-  flat.forEach((verts, kind) => {
-    const style = FLAT_STYLE[kind] ?? { color: textColor, opacity: 0.4 };
-    const geo = new THREE.BufferGeometry();
-    geo.setAttribute('position', new THREE.Float32BufferAttribute(verts, 3));
-    scene.add(new THREE.LineSegments(
-      geo,
-      new THREE.LineBasicMaterial({ color: style.color, transparent: true, opacity: style.opacity }),
-    ));
-  });
+  citationLinesBox?.addEventListener('change', onCitationLinesChange);
+  const hcIdx = hcEdges.map((e) => [indexOf.get(e.source)!, indexOf.get(e.target)!] as const);
+  const ctIdx = ctEdges.map((e) => [indexOf.get(e.source)!, indexOf.get(e.target)!] as const);
 
-  // Year axis on the floor plane (theme text colour, faint).
-  const gridMaterial = new THREE.LineBasicMaterial({ color: textColor, transparent: true, opacity: 0.18 });
-  const yTop = ys.length ? Math.max(...ys) + 12 : 12;
-  yearAxis(payload).forEach(({ year, x }) => {
-    scene.add(new THREE.Line(
-      new THREE.BufferGeometry().setFromPoints([
-        new THREE.Vector3(x, -6, 0),
-        new THREE.Vector3(x, yTop, 0),
-      ]),
-      gridMaterial,
-    ));
-    scene.add(yearSprite(year, x, -12, textColor));
-  });
+  const m4 = new THREE.Matrix4();
+  const q = new THREE.Quaternion();
+  const vPos = new THREE.Vector3();
+  const vScale = new THREE.Vector3();
 
-  const detachInteraction = attachInteraction({ stage, camera, renderer, nodeMeshes });
+  /** Push the current `positions` into every GPU buffer. */
+  const updatePositions = (): void => {
+    for (let i = 0; i < n; i++) {
+      const s = scaleOf(i);
+      m4.compose(vPos.set(positions[i * 3]!, positions[i * 3 + 1]!, positions[i * 3 + 2]!), q, vScale.set(s, s, s));
+      nodeMesh.setMatrixAt(i, m4);
+    }
+    nodeMesh.instanceMatrix.needsUpdate = true;
+    nodeMesh.computeBoundingSphere(); // raycasting culls against it
+    memberIdx.forEach((i, h) => {
+      const s = visuals[i]!.halo ? radii[i]! * LIT_SCALE * HALO_SCALE : 0;
+      m4.compose(vPos.set(positions[i * 3]!, positions[i * 3 + 1]!, positions[i * 3 + 2]!), q, vScale.set(s, s, s));
+      haloMesh.setMatrixAt(h, m4);
+    });
+    haloMesh.instanceMatrix.needsUpdate = true;
+    haloMesh.computeBoundingSphere();
+
+    hcIdx.forEach(([a, b], k) => {
+      const ax = positions[a * 3]!, ay = positions[a * 3 + 1]!, az = positions[a * 3 + 2]!;
+      const dx = positions[b * 3]! - ax, dy = positions[b * 3 + 1]! - ay, dz = positions[b * 3 + 2]! - az;
+      for (let sgm = 0; sgm < SPECTRUM_SEGS; sgm++) {
+        const t0 = sgm / SPECTRUM_SEGS;
+        const t1 = (sgm + 1) / SPECTRUM_SEGS;
+        const o = (k * SPECTRUM_SEGS + sgm) * 6;
+        hcPos[o] = ax + dx * t0; hcPos[o + 1] = ay + dy * t0; hcPos[o + 2] = az + dz * t0;
+        hcPos[o + 3] = ax + dx * t1; hcPos[o + 4] = ay + dy * t1; hcPos[o + 5] = az + dz * t1;
+      }
+    });
+    hcGeo.attributes.position!.needsUpdate = true;
+    hcGeo.computeBoundingSphere();
+    ctIdx.forEach(([a, b], k) => {
+      const o = k * 6;
+      ctPos[o] = positions[a * 3]!; ctPos[o + 1] = positions[a * 3 + 1]!; ctPos[o + 2] = positions[a * 3 + 2]!;
+      ctPos[o + 3] = positions[b * 3]!; ctPos[o + 4] = positions[b * 3 + 1]!; ctPos[o + 5] = positions[b * 3 + 2]!;
+    });
+    ctGeo.attributes.position!.needsUpdate = true;
+    ctGeo.computeBoundingSphere();
+  };
+
+  /** Recolour everything from the current focus/year/selection state. */
+  const tmp = new THREE.Color();
+  const applyStyles = (): void => {
+    visuals = nodes.map((nd) => nodeVisual(nd, focus));
+    nodes.forEach((nd, i) => {
+      const base = nd.id === payload.focus ? textColor : (KIND_COLORS[nd.kind] ?? textColor);
+      tmp.copy(base);
+      if (visuals[i]!.state === 'faded') tmp.lerp(bgColor, FADE_TOWARD_BG);
+      if (i === selected) tmp.copy(selectColor);
+      nodeMesh.setColorAt(i, tmp);
+    });
+    if (nodeMesh.instanceColor) nodeMesh.instanceColor.needsUpdate = true;
+
+    hcIdx.forEach(([a, b], k) => {
+      const faded = edgeFaded(visuals[a]!, visuals[b]!, focus);
+      for (let sgm = 0; sgm < SPECTRUM_SEGS; sgm++) {
+        const o = (k * SPECTRUM_SEGS + sgm) * 6;
+        [sgm / SPECTRUM_SEGS, (sgm + 1) / SPECTRUM_SEGS].forEach((t, end) => {
+          tmp.copy(spectrumAt(t, SPECTRUM));
+          if (faded) tmp.lerp(bgColor, FADE_TOWARD_BG);
+          hcCol[o + end * 3] = tmp.r; hcCol[o + end * 3 + 1] = tmp.g; hcCol[o + end * 3 + 2] = tmp.b;
+        });
+      }
+    });
+    hcGeo.attributes.color!.needsUpdate = true;
+    ctIdx.forEach(([a, b], k) => {
+      tmp.copy(citationColor);
+      if (edgeFaded(visuals[a]!, visuals[b]!, focus)) tmp.lerp(bgColor, FADE_TOWARD_BG);
+      for (let end = 0; end < 2; end++) {
+        const o = k * 6 + end * 3;
+        ctCol[o] = tmp.r; ctCol[o + 1] = tmp.g; ctCol[o + 2] = tmp.b;
+      }
+    });
+    ctGeo.attributes.color!.needsUpdate = true;
+    updatePositions(); // lit scale + halo visibility ride the matrices
+  };
+  applyStyles();
+
+  // ── Framing: open on the lit patch (journal) or the whole map ──
+  const frame = (): void => {
+    const lit = memberIdx.length ? memberIdx : null;
+    const center = new THREE.Vector3();
+    let radius: number;
+    if (lit) {
+      const v = new THREE.Vector3();
+      lit.forEach((i) => center.add(v.set(positions[i * 3]!, positions[i * 3 + 1]!, positions[i * 3 + 2]!)));
+      center.divideScalar(lit.length);
+      radius = 0;
+      lit.forEach((i) => {
+        radius = Math.max(radius, center.distanceTo(v.set(positions[i * 3]!, positions[i * 3 + 1]!, positions[i * 3 + 2]!)));
+      });
+      radius = Math.max(30, radius);
+    } else {
+      const ext = extent();
+      center.copy(ext.center);
+      radius = ext.radius;
+    }
+    controls.target.copy(center);
+    camera.position.set(center.x, center.y + radius * 0.3, center.z + radius * 2.2);
+    controls.update();
+  };
+
+  // ── Layout: stream the simulation from a worker (main-thread fallback) ──
+  let worker: Worker | null = null;
+  let mainSim: Simulation | null = null;
+  let pendingFrame: Float32Array | null = null;
+  let pendingDone = false;
+  let firstSettle = !cached;
+  let onSettled: (() => void) | null = null; // set once view controls exist
+
+  const setLayoutStatus = (text: string | null): void => {
+    if (!layoutStatus) return;
+    layoutStatus.textContent = text ?? '';
+    layoutStatus.hidden = !text;
+  };
+
+  const runLayout = (start: Float32Array | undefined, alpha: number | undefined): void => {
+    worker?.terminate();
+    worker = null;
+    mainSim = null;
+    pendingFrame = null;
+    pendingDone = false;
+    const shared = !!sharedBox?.checked;
+    const spread = currentSpread();
+    setLayoutStatus('Settling…');
+    try {
+      worker = new Worker(new URL('./layoutWorker.ts', import.meta.url), { type: 'module' });
+      worker.onmessage = (event: MessageEvent<{ positions: Float32Array; done: boolean }>): void => {
+        pendingFrame = event.data.positions;
+        if (event.data.done) pendingDone = true;
+      };
+      worker.onerror = (): void => {
+        // A worker that can't load (CSP, old browser) → settle on the main thread.
+        worker?.terminate();
+        worker = null;
+        mainSim = createDocuverseSimulation(payload, { shared, spread }, start ?? positions.slice(), alpha !== undefined ? { alpha } : undefined);
+      };
+      worker.postMessage({ payload, shared, spread, start, alpha });
+    } catch {
+      mainSim = createDocuverseSimulation(payload, { shared, spread }, start, alpha !== undefined ? { alpha } : undefined);
+    }
+  };
+
+  const stepLayout = (): void => {
+    if (mainSim) {
+      const t0 = performance.now();
+      while (!mainSim.done && performance.now() - t0 < 12) mainSim.tick();
+      positions.set(mainSim.positions);
+      updatePositions();
+      if (mainSim.done) {
+        mainSim = null;
+        pendingDone = true;
+      }
+    } else if (pendingFrame) {
+      positions.set(pendingFrame);
+      pendingFrame = null;
+      updatePositions();
+    }
+    if (pendingDone && !pendingFrame) {
+      pendingDone = false;
+      worker?.terminate();
+      worker = null;
+      layoutCache = { payload, shared: !!sharedBox?.checked, spread: currentSpread(), positions: positions.slice() };
+      setLayoutStatus(null);
+      onSettled?.();
+    }
+  };
+
+  if (!cached) runLayout(undefined, undefined);
+  else setLayoutStatus(null);
+
+  // "Shared-reference pull": re-settle FROM WHERE THE NODES ARE, so the
+  // viewer watches them slide into the new arrangement (not an explosion).
+  const onSharedChange = (): void => runLayout(positions.slice(), 0.6);
+  sharedBox?.addEventListener('change', onSharedChange);
+  // Spread re-settles in place too; 'change' (on release), not 'input', so a
+  // drag doesn't restart the simulation on every pixel.
+  spreadEl?.addEventListener('change', onSharedChange);
+
+  const onFadeChange = (): void => {
+    focus.fadeOthers = !!fadeBox?.checked;
+    applyStyles();
+  };
+  fadeBox?.addEventListener('change', onFadeChange);
+
+  // Year range: two sliders over the map's own extent; fading only, no relayout.
+  const syncYear = (): void => {
+    if (!yearMinEl || !yearMaxEl || !years) return;
+    let lo = Number(yearMinEl.value);
+    let hi = Number(yearMaxEl.value);
+    if (lo > hi) [lo, hi] = [hi, lo];
+    focus.yearMin = lo <= years.min ? null : lo;
+    focus.yearMax = hi >= years.max ? null : hi;
+    if (yearLabel) yearLabel.textContent = `${lo} – ${hi}`;
+    applyStyles();
+  };
+  if (yearMinEl && yearMaxEl) {
+    const wrap = yearMinEl.closest<HTMLElement>('.dv-years');
+    if (years && years.max > years.min) {
+      if (wrap) wrap.hidden = false;
+      [yearMinEl, yearMaxEl].forEach((el) => {
+        el.min = String(years.min);
+        el.max = String(years.max);
+      });
+      // Keep a previous choice across theme rebuilds when it still fits.
+      if (!yearMinEl.dataset.touched) yearMinEl.value = String(years.min);
+      if (!yearMaxEl.dataset.touched) yearMaxEl.value = String(years.max);
+      syncYear();
+    } else if (wrap) {
+      wrap.hidden = true;
+    }
+  }
+  const onYearInput = (event: Event): void => {
+    (event.target as HTMLInputElement).dataset.touched = '1';
+    syncYear();
+  };
+  yearMinEl?.addEventListener('input', onYearInput);
+  yearMaxEl?.addEventListener('input', onYearInput);
+
+  const detachInteraction = attachInteraction({
+    stage,
+    camera,
+    renderer,
+    nodeMesh,
+    nodes,
+    onSelect: (index) => {
+      selected = index;
+      applyStyles();
+    },
+  });
 
   // ── Spaceship mode 🚀 ──
   // Orbit makes you a satellite around a fixed point — flying makes you a
@@ -321,7 +532,7 @@ export function startScene(stage: HTMLElement, payload: DocuversePayload): () =>
     active: false,
     keys: new Set<string>(),
     euler: new THREE.Euler(0, 0, 0, 'YXZ'),
-    speed: 45, // scene units / second (X_SPAN is 160)
+    speed: 45, // scene units / second (a settled prod map is ~300 across)
     yawVel: 0, // smoothed steering rate — banks the ship
     pitchVel: 0,
   };
@@ -362,13 +573,14 @@ export function startScene(stage: HTMLElement, payload: DocuversePayload): () =>
       // in empty space left scroll-zoom dollying toward nothing (felt broken).
       let nearest: THREE.Vector3 | null = null;
       let best = Infinity;
-      nodeMeshes.forEach((m) => {
-        const d = m.position.distanceToSquared(camera.position);
+      for (let i = 0; i < n; i++) {
+        const p = new THREE.Vector3(positions[i * 3]!, positions[i * 3 + 1]!, positions[i * 3 + 2]!);
+        const d = p.distanceToSquared(camera.position);
         if (d < best) {
           best = d;
-          nearest = m.position;
+          nearest = p;
         }
-      });
+      }
       controls.target.copy(
         nearest ?? camera.position.clone().add(camera.getWorldDirection(new THREE.Vector3()).multiplyScalar(60)),
       );
@@ -573,8 +785,23 @@ export function startScene(stage: HTMLElement, payload: DocuversePayload): () =>
   // Zoom = dolly the camera along its line to the orbit target; reset restores
   // the opening framing. OrbitControls itself covers drag-orbit / scroll-zoom /
   // right-drag-pan (and touch: one-finger orbit, pinch zoom, two-finger pan).
-  const homePos = camera.position.clone();
-  const homeTarget = controls.target.clone();
+  // Home = the settled framing; captured when the layout comes to rest (or
+  // now, when a cached layout was reused).
+  let homePos = camera.position.clone();
+  let homeTarget = controls.target.clone();
+  const captureHome = (): void => {
+    homePos = camera.position.clone();
+    homeTarget = controls.target.clone();
+  };
+  onSettled = (): void => {
+    if (firstSettle && !userMovedCamera) frame();
+    firstSettle = false;
+    captureHome();
+  };
+  if (cached) {
+    frame();
+    captureHome();
+  }
   const dolly = (factor: number) => (): void => {
     camera.position.sub(controls.target).multiplyScalar(factor).add(controls.target);
     controls.update();
@@ -602,6 +829,7 @@ export function startScene(stage: HTMLElement, payload: DocuversePayload): () =>
   renderer.setAnimationLoop(() => {
     if (document.hidden) return;
     const dt = Math.min(clock.getDelta(), 0.1); // clamp tab-switch jumps
+    stepLayout();
     if (fly.active) {
       flyStep(dt, clock.elapsedTime);
     } else {
@@ -613,6 +841,17 @@ export function startScene(stage: HTMLElement, payload: DocuversePayload): () =>
   // Teardown for layer-change / theme-change rebuilds.
   return () => {
     renderer.setAnimationLoop(null);
+    worker?.terminate();
+    worker = null;
+    mainSim = null;
+    setLayoutStatus(null);
+    controls.removeEventListener('start', onControlStart);
+    sharedBox?.removeEventListener('change', onSharedChange);
+    spreadEl?.removeEventListener('change', onSharedChange);
+    citationLinesBox?.removeEventListener('change', onCitationLinesChange);
+    fadeBox?.removeEventListener('change', onFadeChange);
+    yearMinEl?.removeEventListener('input', onYearInput);
+    yearMaxEl?.removeEventListener('input', onYearInput);
     window.removeEventListener('resize', onResize);
     bindings.forEach(([id, fn]) => document.getElementById(id)?.removeEventListener('click', fn));
     flyBtn?.removeEventListener('click', enterFly);

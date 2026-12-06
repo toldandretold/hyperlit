@@ -305,3 +305,25 @@ test('one long book cannot fill the full-text page: the other book still appears
     expect(count($groups->firstWhere('book', $s['match'])['matches']))->toBe(9)
         ->and(count($groups->firstWhere('book', $s['other'])['matches']))->toBe(1);
 });
+
+test('full-text never returns a private member, and a word with no match is an empty, successful answer', function () {
+    Cache::flush();
+    $s = jsearchSeedShelfWithBooks();
+    jsearchDb()->table('nodes')->whereRaw("book LIKE 'book_jsearch_%'")->delete();
+
+    jsearchTextNode($s['match'], 1, 'a public xylophone');
+    jsearchTextNode($s['private'], 1, 'a private xylophone');
+
+    // The search runs past RLS (SearchService::runBookScopedNodeSearch), so
+    // the corpus list is the only guard. The private member must not leak.
+    $res = $this->getJson("/api/public/shelves/{$s['shelfId']}/search?q=xylophone")->assertOk();
+    expect(collect($res->json('results'))->pluck('book')->all())->toBe([$s['match']]);
+
+    // Zero hits after BOTH passes (exact, then stemmed): the box shows
+    // "No matches in this journal." only if this envelope comes back.
+    $none = $this->getJson("/api/public/shelves/{$s['shelfId']}/search?q=zzqxnomatchword")->assertOk();
+    expect($none->json('success'))->toBeTrue()
+        ->and($none->json('results'))->toBe([])
+        ->and($none->json('count'))->toBe(0)
+        ->and($none->json('search_type'))->toBe('stemmed');
+});

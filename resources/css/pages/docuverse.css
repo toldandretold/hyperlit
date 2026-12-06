@@ -205,6 +205,69 @@ body {
   font-style: italic;
 }
 
+/* Journal members: the same aqua glow shell the scene draws around them */
+.dv-legend .dv-dot-halo {
+  background: var(--dv-node-held);
+  box-shadow: 0 0 0 2px color-mix(in srgb, var(--hyperlit-aqua) 45%, transparent),
+    0 0 7px 3px color-mix(in srgb, var(--hyperlit-aqua) 55%, transparent);
+}
+
+.dv-journal-count {
+  margin-left: 1.15em;
+}
+
+.dv-legend-opt,
+.dv-layers .dv-layout-opt {
+  display: block;
+  cursor: pointer;
+  white-space: nowrap;
+}
+
+.dv-legend-opt input {
+  margin-right: 0.45em;
+}
+
+.dv-layers .dv-layout-opt {
+  margin-top: 0.35em;
+  padding-top: 0.35em;
+  border-top: 1px solid color-mix(in srgb, var(--color-text) 15%, transparent);
+}
+
+.dv-layers .dv-spread input[type='range'] {
+  width: 6.5em;
+  margin: 0 0 0 0.4em;
+  vertical-align: middle;
+  accent-color: var(--hyperlit-aqua);
+}
+
+.dv-layers .dv-layout-opt-follow {
+  margin-top: 0;
+  padding-top: 0;
+  border-top: none;
+}
+
+/* Year filter: two stacked range thumbs over the map's own year span */
+.dv-years {
+  margin-top: 0.5em;
+}
+
+.dv-years-head {
+  opacity: 0.8;
+}
+
+.dv-years input[type='range'] {
+  display: block;
+  width: 100%;
+  min-width: 12em;
+  margin: 0.15em 0;
+  accent-color: var(--hyperlit-aqua);
+}
+
+.dv-layout-status {
+  margin-top: 0.3em;
+  opacity: 0.7;
+}
+
 /* Theme picker (bottom-left) — same three themes as the reader */
 .dv-theme {
   position: fixed;

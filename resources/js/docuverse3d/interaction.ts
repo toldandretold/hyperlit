@@ -12,7 +12,11 @@ interface InteractionDeps {
   stage: HTMLElement;
   camera: THREE.PerspectiveCamera;
   renderer: THREE.WebGLRenderer;
-  nodeMeshes: THREE.Mesh[];
+  /** ONE instanced mesh for every work (20k separate meshes stalled prod). */
+  nodeMesh: THREE.InstancedMesh;
+  nodes: DocNode[];
+  /** The scene owns instance colours (fade/focus/selection) — it repaints. */
+  onSelect: (index: number | null) => void;
 }
 
 const KIND_LABELS: Record<DocNode['kind'], string> = {
@@ -106,38 +110,24 @@ function hidePanel(): void {
 }
 
 export function attachInteraction(deps: InteractionDeps): () => void {
-  const { stage, camera, renderer, nodeMeshes } = deps;
+  const { stage, camera, renderer, nodeMesh, nodes, onSelect } = deps;
   const tooltip = document.getElementById('dv-tooltip');
   const raycaster = new THREE.Raycaster();
   const pointer = new THREE.Vector2();
-  let selected: THREE.Mesh | null = null;
 
-  const pick = (event: PointerEvent | MouseEvent): THREE.Mesh | null => {
+  const pick = (event: PointerEvent | MouseEvent): number | null => {
     const rect = renderer.domElement.getBoundingClientRect();
     pointer.x = ((event.clientX - rect.left) / rect.width) * 2 - 1;
     pointer.y = -((event.clientY - rect.top) / rect.height) * 2 + 1;
     raycaster.setFromCamera(pointer, camera);
-    const hit = raycaster.intersectObjects(nodeMeshes, false)[0];
-    return (hit?.object as THREE.Mesh) ?? null;
-  };
-
-  const setSelected = (mesh: THREE.Mesh | null): void => {
-    // Restore the mesh's OWN base emissive, not hard black — lit journal
-    // nodes (/3d/j/{slug} focusSet) glow via emissive, and deselecting one
-    // must not extinguish it. scene.ts stamps userData.baseEmissive on build.
-    if (selected) {
-      (selected.material as THREE.MeshStandardMaterial).emissive.setHex(
-        (selected.userData.baseEmissive as number | undefined) ?? 0x000000,
-      );
-    }
-    selected = mesh;
-    if (mesh) (mesh.material as THREE.MeshStandardMaterial).emissive.setHex(0x554400);
+    const hit = raycaster.intersectObject(nodeMesh, false)[0];
+    return hit?.instanceId ?? null;
   };
 
   const onMove = (event: PointerEvent): void => {
     if (stage.dataset.mode === 'fly') return; // pointer is locked mid-flight
-    const mesh = pick(event);
-    const node = (mesh?.userData.node as DocNode) ?? null;
+    const hit = pick(event);
+    const node = hit === null ? null : (nodes[hit] ?? null);
     if (!tooltip) return;
     if (!node) {
       tooltip.style.visibility = 'hidden';
@@ -162,14 +152,15 @@ export function attachInteraction(deps: InteractionDeps): () => void {
 
   const onClick = (event: MouseEvent): void => {
     if (stage.dataset.mode === 'fly') return; // clicks steer the ship, not the panel
-    const mesh = pick(event);
-    if (!mesh) {
-      setSelected(null);
+    const hit = pick(event);
+    const node = hit === null ? undefined : nodes[hit];
+    if (hit === null || !node) {
+      onSelect(null);
       hidePanel();
       return;
     }
-    setSelected(mesh);
-    showPanel(mesh.userData.node as DocNode);
+    onSelect(hit);
+    showPanel(node);
   };
 
   stage.addEventListener('pointermove', onMove);

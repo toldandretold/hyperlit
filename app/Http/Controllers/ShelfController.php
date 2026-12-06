@@ -1450,8 +1450,13 @@ class ShelfController extends Controller
             if (!$shelf) {
                 return response()->json(['error' => 'Shelf not found'], 404);
             }
-            $books = DB::table('shelf_items')
-                ->where('shelf_id', $id)
+            // shelf_items may hold someone else's book that has since gone
+            // private or been deleted. The search runs past RLS (see
+            // executeShelfNodeSearch), so the member list goes through the
+            // RLS-subject library table here: only what this user may read.
+            $books = DB::table('library')
+                ->whereIn('book', DB::table('shelf_items')->where('shelf_id', $id)->select('book'))
+                ->where('visibility', '!=', 'deleted')
                 ->pluck('book')
                 ->toArray();
         }
@@ -1805,58 +1810,16 @@ class ShelfController extends Controller
     }
 
     /**
-     * Execute node search scoped to a specific set of books.
-     * Config whitelist (🔒 SQL-injection guard) is enforced by
-     * SearchService::nodeTsExpression, which also builds the exact
-     * expression the GIN expression indexes are defined on.
-     *
-     * $limit is the PAGE: the query fetches a pool poolSize() times it and the
-     * page is that pool's diversified top (SearchService::diversifyByBook), so
-     * one long member cannot hold every slot — shared by the public shelf
-     * search, the owner's shelf search and the /u/ page search.
+     * Full-text search over an explicit book set, two-stage at the call
+     * sites (exact 'simple', then stemmed 'english'). Delegates to
+     * SearchService::runBookScopedNodeSearch, which runs on the BYPASSRLS
+     * search connection so the GIN indexes are usable. That makes $books the
+     * ONLY access guard: every caller must pass a list already filtered to
+     * what the viewer may read (publicSearchCorpus, the owner branches of
+     * search(), userPageSearchBooks / shelfBooksForViewer).
      */
     protected function executeShelfNodeSearch(string $tsQuery, string $config, array $books, int $limit)
     {
-        $tsExpr = SearchService::nodeTsExpression($config);
-        $pool = SearchService::poolSize($limit);
-
-        $placeholders = implode(',', array_fill(0, count($books), '?'));
-
-        $sql = "
-            SELECT
-                sub.book,
-                sub.node_id,
-                sub.\"startLine\",
-                sub.title,
-                sub.author,
-                ts_headline('{$config}', sub.text_content,
-                    to_tsquery('{$config}', ?),
-                    'StartSel=<mark>, StopSel=</mark>, MaxWords=35, MinWords=15'
-                ) as headline
-            FROM (
-                SELECT
-                    nodes.book,
-                    nodes.node_id,
-                    nodes.\"startLine\",
-                    library.title,
-                    library.author,
-                    COALESCE(nodes.\"plainText\", nodes.content, '') as text_content,
-                    {$tsExpr} AS vec
-                FROM nodes
-                JOIN library ON nodes.book = library.book
-                WHERE {$tsExpr} @@ to_tsquery('{$config}', ?)
-                    AND nodes.book IN ({$placeholders})
-                LIMIT ?
-            ) sub
-            ORDER BY ts_rank_cd(sub.vec, to_tsquery('{$config}', ?)) DESC
-        ";
-
-        $params = array_merge(
-            [$tsQuery, $tsQuery],
-            $books,
-            [$pool, $tsQuery]
-        );
-
-        return collect(SearchService::diversifyByBook(DB::select($sql, $params), $limit));
+        return app(SearchService::class)->runBookScopedNodeSearch($tsQuery, $config, $books, $limit);
     }
 }

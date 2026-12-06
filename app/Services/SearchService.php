@@ -680,6 +680,108 @@ class SearchService
     }
 
     /**
+     * Full-text node search scoped to an explicit book set — the journal /
+     * archive / shelf page box, the owner's shelf search and the /u/ page
+     * search (all via ShelfController).
+     *
+     * Runs on the search connection (BYPASSRLS), like every query here. It
+     * used to run on the RLS-subject default connection, where the GIN
+     * expression indexes are unusable (ts_match_vq is not LEAKPROOF), so
+     * Postgres computed to_tsvector for EVERY node of every book in scope.
+     * A common word hid that, because the LIMIT stopped the scan early. A rare
+     * or absent word scanned the whole corpus, twice once the controller fell
+     * back from 'simple' to 'english'. On prod that meant a zero-hit search of
+     * the triple-C journal took 43s, so the box sat on "Searching..." and
+     * never seemed to say "no matches" (2026-12-06).
+     *
+     * $books is therefore the ONLY access guard: every caller must hand in a
+     * list it has already filtered to what the viewer may read (same contract
+     * as buildSemanticNodeSearchQuery). The `hits` CTE is MATERIALIZED for the
+     * reason given in buildNodeSearchQuery: the plan drives from the GIN index.
+     *
+     * $limit is the PAGE. The query returns a ranked pool of poolSize($limit)
+     * for diversifyByBook, ranked across up to $candidateCap matches rather
+     * than across whichever pool-sized handful the scan reached first.
+     *
+     * @param string[] $books the visibility scope — the ONLY access guard
+     * @return array{0: string, 1: array} [sql, params]
+     */
+    public function buildBookScopedNodeSearchQuery(string $tsQuery, string $config, array $books, int $limit): array
+    {
+        $tsExpr = self::nodeTsExpression($config);
+        $pool = self::poolSize($limit);
+        $candidateCap = max($pool * 5, 300);
+
+        $sql = "
+            WITH hits AS MATERIALIZED (
+                SELECT
+                    nodes.book,
+                    nodes.node_id,
+                    nodes.\"startLine\",
+                    COALESCE(nodes.\"plainText\", nodes.content, '') AS text_content,
+                    {$tsExpr} AS vec
+                FROM nodes
+                WHERE {$tsExpr} @@ to_tsquery('{$config}', ?)
+                    AND nodes.book = ANY(?::text[])
+                LIMIT {$candidateCap}
+            )
+            SELECT
+                ranked.book,
+                ranked.node_id,
+                ranked.\"startLine\",
+                ranked.title,
+                ranked.author,
+                ts_headline('{$config}', ranked.text_content,
+                    to_tsquery('{$config}', ?),
+                    'StartSel=<mark>, StopSel=</mark>, MaxWords=35, MinWords=15'
+                ) AS headline
+            FROM (
+                SELECT
+                    hits.book,
+                    hits.node_id,
+                    hits.\"startLine\",
+                    hits.text_content,
+                    library.title,
+                    library.author,
+                    ts_rank_cd(hits.vec, to_tsquery('{$config}', ?)) AS rank
+                FROM hits
+                JOIN library ON hits.book = library.book
+                ORDER BY rank DESC
+                LIMIT ?
+            ) ranked
+            ORDER BY ranked.rank DESC
+        ";
+
+        return [$sql, [$tsQuery, self::textArrayLiteral($books), $tsQuery, $tsQuery, $pool]];
+    }
+
+    /**
+     * Run buildBookScopedNodeSearchQuery and return the diversified page.
+     *
+     * @param string[] $books the visibility scope — the ONLY access guard
+     * @return \Illuminate\Support\Collection<int, object>
+     */
+    public function runBookScopedNodeSearch(string $tsQuery, string $config, array $books, int $limit)
+    {
+        if (empty($books)) {
+            return collect();
+        }
+
+        [$sql, $params] = $this->buildBookScopedNodeSearchQuery($tsQuery, $config, $books, $limit);
+
+        return collect(self::diversifyByBook($this->searchConnection()->select($sql, $params), $limit));
+    }
+
+    /** A Postgres text[] literal for binding as `?::text[]`. */
+    private static function textArrayLiteral(array $values): string
+    {
+        return '{' . implode(',', array_map(
+            fn (string $b) => '"' . str_replace(['\\', '"'], ['\\\\', '\\"'], $b) . '"',
+            array_values($values),
+        )) . '}';
+    }
+
+    /**
      * The homepage-search visibility contract, single-sourced for both the
      * full-text and semantic node builders: public listed books, plus the
      * caller's own non-deleted books (by creator name or anon token).

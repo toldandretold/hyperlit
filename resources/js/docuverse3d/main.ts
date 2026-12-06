@@ -1,13 +1,16 @@
 /**
  * Entry for the standalone docuverse page (docuverse.blade.php — non-SPA).
  * Fetches the graph for the CURRENTLY SELECTED connection layers, then
- * dynamically imports the Three.js scene. Changing a layer checkbox refetches
+ * dynamically imports the Three.js scene. Changing a layer checkbox
+ * (`input[data-layer]` — the "Shared-reference pull" box is layout-only and
+ * handled inside scene.ts without a refetch) refetches
  * from the server (the graph is rebuilt per selection server-side — a longish
  * load on toggle is accepted) and tears down + rebuilds the scene.
  */
 
 import { log } from '../utilities/logger';
 import type { DocuversePayload } from './types';
+import { heldOnly } from './heldOnly';
 
 declare global {
   interface Window {
@@ -18,6 +21,35 @@ declare global {
 let disposeScene: (() => void) | null = null;
 let fetchSeq = 0;
 let lastPayload: DocuversePayload | null = null;
+// "Only texts in Hyperlit" is a client-side view of the SAME fetch: derived
+// once and memoised, so toggling it (or the theme) never refetches, and the
+// scene's settled-layout cache (keyed on payload identity) still hits.
+let heldOnlyPayload: DocuversePayload | null = null;
+const heldOnlyBox = document.getElementById('dv-held-only') as HTMLInputElement | null;
+
+function viewPayload(): DocuversePayload | null {
+  if (!lastPayload) return null;
+  if (!heldOnlyBox?.checked) return lastPayload;
+  heldOnlyPayload ??= heldOnly(lastPayload);
+  return heldOnlyPayload;
+}
+
+function rebuildFromCache(): void {
+  const stage = document.getElementById('dv-stage');
+  if (!stage || !lastPayload) return;
+  disposeScene?.();
+  disposeScene = null;
+  const view = viewPayload();
+  if (!view || view.nodes.length === 0) {
+    setStatus('None of these works link to another text held in Hyperlit yet.');
+    return;
+  }
+  setStatus(null);
+  void import('./scene').then(({ startScene }) => {
+    const current = viewPayload();
+    if (current && !disposeScene) disposeScene = startScene(stage, current);
+  });
+}
 
 // ── Theme (shared with the reader: same storage key + body classes) ──
 const THEME_KEY = 'hyperlit_theme_preference';
@@ -32,16 +64,7 @@ function applyTheme(theme: string): void {
   markActiveTheme();
   // The WebGL scene can't read CSS live — rebuild it from the cached payload
   // (no refetch) so background/axis/palette re-resolve under the new theme.
-  if (lastPayload && disposeScene) {
-    const stage = document.getElementById('dv-stage');
-    disposeScene();
-    disposeScene = null;
-    if (stage) {
-      void import('./scene').then(({ startScene }) => {
-        if (lastPayload) disposeScene = startScene(stage, lastPayload);
-      });
-    }
-  }
+  if (lastPayload && disposeScene) rebuildFromCache();
 }
 
 function markActiveTheme(): void {
@@ -84,13 +107,13 @@ function wireThemePicker(): void {
 const presetLayers = new URLSearchParams(window.location.search).get('layers');
 if (presetLayers) {
   const wanted = new Set(presetLayers.split(','));
-  document.querySelectorAll<HTMLInputElement>('.dv-layers input[type="checkbox"]').forEach((el) => {
+  document.querySelectorAll<HTMLInputElement>('.dv-layers input[data-layer]').forEach((el) => {
     el.checked = el.value.split(',').some((v) => wanted.has(v));
   });
 }
 
 function selectedLayers(): string[] {
-  return [...document.querySelectorAll<HTMLInputElement>('.dv-layers input[type="checkbox"]:checked')]
+  return [...document.querySelectorAll<HTMLInputElement>('.dv-layers input[data-layer]:checked')]
     .flatMap((el) => el.value.split(','));
 }
 
@@ -122,7 +145,15 @@ async function loadAndRender(): Promise<void> {
     const params = new URLSearchParams({ layers: layers.join(',') });
     if (focus) params.set('focus', focus);
     if (journal) params.set('journal', journal); // lit-up set, graph unscoped
-    const resp = await fetch(`/api/docuverse/data?${params}`);
+    // DEV ONLY: ?payload=<same-origin url> renders a saved snapshot (e.g. a
+    // prod payload) instead of the local API — local data lacks the citation
+    // matching that gives the real map its shape. Local (.test) hosts only.
+    const devPayload = window.location.hostname.endsWith('.test')
+      ? new URLSearchParams(window.location.search).get('payload')
+      : null;
+    const resp = await fetch(
+      devPayload && devPayload.startsWith('/') ? devPayload : `/api/docuverse/data?${params}`,
+    );
     if (!resp.ok) throw new Error(`data fetch failed (${resp.status})`);
     const payload = (await resp.json()) as DocuversePayload;
     if (seq !== fetchSeq) return; // a newer toggle superseded this fetch
@@ -138,14 +169,20 @@ async function loadAndRender(): Promise<void> {
     if (seq !== fetchSeq) return;
     setStatus(null);
     lastPayload = payload; // theme switches rebuild from this, no refetch
-    disposeScene = startScene(stage, payload);
+    heldOnlyPayload = null;
+    const view = viewPayload()!;
+    if (view.nodes.length === 0) {
+      setStatus('None of these works link to another text held in Hyperlit yet.');
+      return;
+    }
+    disposeScene = startScene(stage, view);
   } catch (error) {
     log.error(`Docuverse failed to load: ${(error as Error).message}`, 'docuverse3d');
     if (seq === fetchSeq) setStatus('The docuverse could not be loaded. Try refreshing.');
   }
 }
 
-document.querySelectorAll<HTMLInputElement>('.dv-layers input[type="checkbox"]').forEach((el) => {
+document.querySelectorAll<HTMLInputElement>('.dv-layers input[data-layer]').forEach((el) => {
   el.addEventListener('change', () => void loadAndRender());
 });
 
@@ -165,6 +202,8 @@ function wireCollapsibles(): void {
     if (compact) set(false);
   });
 }
+
+heldOnlyBox?.addEventListener('change', () => rebuildFromCache());
 
 wireCollapsibles();
 wireThemePicker();

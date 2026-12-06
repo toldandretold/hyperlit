@@ -45,14 +45,30 @@
             <button type="button" class="dv-collapse-toggle" data-target="dv-layers-body" aria-expanded="true">Connected by</button>
         </legend>
         <div id="dv-layers-body">
-            <label><input type="checkbox" value="hypercite" checked>
+            <label><input type="checkbox" data-layer value="hypercite" checked>
                 <span class="swatch" style="background:linear-gradient(to right, var(--hyperlit-pink), var(--hyperlit-orange), var(--hyperlit-aqua))"></span>Hypercites</label>
             {{-- ONE citations layer: the API's verified/auto split is not a
                  user-facing distinction (verification is a rare manual act —
                  splitting them made citations look absent). The compound value
                  requests both kinds; main.ts splits on ','. --}}
-            <label><input type="checkbox" value="citation_verified,citation_auto" checked>
+            <label><input type="checkbox" data-layer value="citation_verified,citation_auto" checked>
                 <span class="swatch" style="background:var(--dv-edge-citation)"></span>Citations</label>
+            {{-- Layout, not data: adds faint springs between works that cite the
+                 same things / are cited together, so schools form their own
+                 clusters. Re-settles in place (no refetch) — scene.ts owns it. --}}
+            {{-- A VIEW of the same data (main.ts heldOnly, no refetch): drops
+                 citations we hold no source material for — the orange spheres. --}}
+            <label class="dv-layout-opt" title="Hide citations with no source material in Hyperlit — show only texts we hold and how they link">
+                <input type="checkbox" id="dv-held-only" checked>Only texts in Hyperlit</label>
+            {{-- Citations shape the map either way; this only draws their lines
+                 (off by default so the hypercites read clearly). scene.ts. --}}
+            <label class="dv-layout-opt dv-layout-opt-follow" title="Citations always shape the map — this just draws their lines">
+                <input type="checkbox" id="dv-citation-lines">Draw citation lines</label>
+            <label class="dv-layout-opt dv-layout-opt-follow" title="Works that cite the same things (or are cited together) drift into clusters of their own">
+                <input type="checkbox" id="dv-shared">Shared-reference pull</label>
+            {{-- How hard unrelated groups push apart (layout.ts SPREAD_LEVELS); re-settles on release. --}}
+            <label class="dv-layout-opt dv-layout-opt-follow dv-spread" title="How far apart unrelated groups of texts sit">
+                Spread <input type="range" id="dv-spread" min="1" max="5" step="1" value="3" aria-label="Spread between unrelated groups"></label>
         </div>
     </fieldset>
 
@@ -63,14 +79,22 @@
                 <div><span class="dot" style="background:var(--color-text)"></span>This book</div>
             @endif
             @if($focusJournal)
-                {{-- Lit journal nodes keep their kind colour and glow (emissive) —
-                     the ring swatch reads as "glowing", not a fourth kind. --}}
-                <div><span class="dot" style="background:transparent;box-shadow:0 0 5px 2px var(--dv-node-held)"></span>This journal&rsquo;s articles</div>
+                {{-- Lit journal nodes keep their kind colour, are enlarged and wear
+                     an aqua glow shell; "Fade others" ghosts the rest of the map. --}}
+                <div><span class="dot dv-dot-halo"></span>This journal&rsquo;s articles</div>
+                <div class="dv-legend-sub dv-journal-count" id="dv-journal-count"></div>
+                <label class="dv-legend-opt"><input type="checkbox" id="dv-fade" checked>Fade everything else</label>
             @endif
             <div><span class="dot" style="background:var(--dv-node-held)"></span>Canonical source <span class="dv-legend-sub">&mdash; verified on an external database</span></div>
             <div><span class="dot" style="background:var(--dv-node-book)"></span>Source <span class="dv-legend-sub">&mdash; in hyperlit, not linked to an external record</span></div>
             <div><span class="dot" style="background:var(--dv-node-canonical)"></span>Citation <span class="dv-legend-sub">&mdash; no source material yet</span></div>
-            <div class="dv-axis-note">&#8592; x: year &middot; y: connectedness &#8594;</div>
+            <div class="dv-years" hidden>
+                <div class="dv-years-head">Years <span id="dv-year-label"></span></div>
+                <input type="range" id="dv-year-min" aria-label="Earliest year shown" step="1">
+                <input type="range" id="dv-year-max" aria-label="Latest year shown" step="1">
+            </div>
+            <div class="dv-axis-note">closer = more cited together &middot; hypercites pull hardest</div>
+            <div class="dv-layout-status" id="dv-layout-status" role="status" hidden></div>
         </div>
     </div>
 
