@@ -331,6 +331,32 @@ test('after the drain, the outcome names every book the reconvert did not reach,
         ->and($reasons[$refused])->toContain('no cached OCR');
 });
 
+test('a reconvert_all that has not finished queueing is not judged', function () {
+    $this->loginUser(['is_admin' => true]);
+    $journal = jconSeedJournal();
+    $startedAt = now()->subMinutes(5);
+    // Converted long before the run: judged now, it would read "lost" — the run has queued nothing
+    // and recorded no refusal yet, so nothing else could explain it.
+    jconSeedArticle($journal->id, ['title' => 'JCon Waiting'], [
+        ['foundation_source' => 'canonical_pdf_vacuum', 'timestamp' => $startedAt->copy()->subDay()->getTimestampMs()],
+    ]);
+
+    foreach (['queued', 'running', 'failed'] as $status) {
+        jconDb()->table('journal_import_runs')->where('journal_source_id', $journal->id)->delete();
+        $id = (string) Str::uuid();
+        jconDb()->table('journal_import_runs')->insert([
+            'id' => $id, 'journal_source_id' => $journal->id, 'action' => 'reconvert_all',
+            'lanes' => 'both', 'status' => $status, 'counts' => json_encode([]),
+            'created_at' => $startedAt, 'updated_at' => $startedAt,
+        ]);
+
+        $body = $this->getJson("/api/maintainer/journal-import/{$journal->slug}/reconvert-outcome")->assertOk()->json();
+        expect($body['run'])->toBeNull()
+            ->and($body['books'])->toBe([])
+            ->and($body['waiting_on'])->toEqual(['id' => $id, 'status' => $status]);
+    }
+});
+
 test('a second reconvert_all is refused while the first is still draining', function () {
     Queue::fake();
     $this->loginUser(['is_admin' => true]);

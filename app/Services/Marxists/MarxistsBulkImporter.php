@@ -37,6 +37,8 @@ use Illuminate\Support\Str;
  */
 class MarxistsBulkImporter
 {
+    public const FOUNDATION_SOURCE = 'marxists_org';
+
     public const STATUS_LISTED = 'listed';
     public const STATUS_QUEUED = 'queued';
     public const STATUS_IMPORTED = 'imported';
@@ -234,7 +236,7 @@ class MarxistsBulkImporter
             'listed' => false,
             'creator' => AutoVersionResolver::CREATOR,
             'creator_token' => null,
-            'foundation_source' => 'marxists_org',
+            'foundation_source' => self::FOUNDATION_SOURCE,
             'timestamp' => (int) round(microtime(true) * 1000),
             'raw_json' => json_encode([
                 'imported_via' => 'marxists-bulk',

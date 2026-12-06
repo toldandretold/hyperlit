@@ -173,6 +173,20 @@ final class ImportConsoleScope
         return (int) ($row->n ?? 0);
     }
 
+    /**
+     * What to call a lane in the workbench: the FORMAT it was converted from. Everything that is
+     * not a journal HTML lane used to read "pdf", so a marxists.org shelf (stitched EPUBs, no PDF
+     * anywhere) listed 1,064 "[pdf]" books (2026-12-07).
+     */
+    public static function laneLabel(?string $foundationSource): string
+    {
+        return match ($foundationSource) {
+            \App\Services\JournalHarvest\HtmlLaneCreator::FOUNDATION_SOURCE => 'html',
+            \App\Services\Marxists\MarxistsBulkImporter::FOUNDATION_SOURCE => 'epub',
+            default => 'pdf',
+        };
+    }
+
     /** Rows in the outcome report: enough for the console's grouped failures panel. */
     public const OUTCOME_MAX_ROWS = 300;
 
@@ -208,6 +222,13 @@ final class ImportConsoleScope
         $empty = ['run' => null, 'total' => 0, 'converted' => 0, 'not_converted' => 0, 'by_reason' => [], 'set_aside' => [], 'books' => []];
         if (! $run) {
             return $empty;
+        }
+        // Only a run that FINISHED QUEUEING can be judged. Before that nothing has been queued and
+        // no refusal recorded, so every book falls through to "lost": a marxists.org shelf read
+        // "1064 not reconverted, and nothing explains it" while its reconvert_all still sat in the
+        // citation-pipeline queue behind a harvest slice (2026-12-07).
+        if ($run->status !== 'completed') {
+            return $empty + ['waiting_on' => ['id' => $run->id, 'status' => $run->status]];
         }
 
         $startedAt = \Illuminate\Support\Carbon::parse($run->created_at);
@@ -259,6 +280,7 @@ final class ImportConsoleScope
                 $converted++;
                 continue;
             }
+            // The run's lane choice splits html from everything else; the LABEL names the format.
             $lane = $r->foundation_source === $htmlSource ? 'html' : 'pdf';
             [$status, $reason] = match (true) {
                 isset($queued[$r->book])  => ['queued', 'still queued on the import worker'],
@@ -279,7 +301,7 @@ final class ImportConsoleScope
             $byReason[$status] = ($byReason[$status] ?? 0) + 1;
             if (count($out) < self::OUTCOME_MAX_ROWS) {
                 $out[] = [
-                    'book' => $r->book, 'lane' => $lane, 'status' => $status, 'reason' => $reason,
+                    'book' => $r->book, 'lane' => self::laneLabel($r->foundation_source), 'status' => $status, 'reason' => $reason,
                     'title' => mb_substr((string) ($r->canonical_title ?: $r->title ?: $r->book), 0, 90),
                     'canonical_id' => $r->canonical_id,
                 ];

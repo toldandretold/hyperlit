@@ -124,6 +124,20 @@ class JournalImportActionJob implements ShouldQueue
                 default          => throw new \RuntimeException("unknown action \"{$run->action}\""),
             };
 
+            // Out of time mid-queueing: carry on under the SAME run row, so the workbench keeps
+            // polling one run, the drain guard keeps holding, and the outcome report still judges
+            // every book against the run's original start.
+            if (! empty($counts['continue'])) {
+                $this->mark([
+                    'status'      => 'running',
+                    'counts'      => json_encode($counts),
+                    'step_detail' => "queueing reconversions: {$counts['queued']} queued so far, continuing in a new job",
+                ]);
+                self::dispatch($this->runId);
+
+                return;
+            }
+
             // Chained BEFORE the row is marked terminal so the successor's id can be written into
             // this run's `counts` — that is how the console follows a chain: its poller sees
             // `completed`, finds `next_run_id`, and keeps polling instead of declaring victory
@@ -548,6 +562,10 @@ class JournalImportActionJob implements ShouldQueue
     private function runReconvertAll(object $run): array
     {
         $db = DB::connection('pgsql_admin');
+        $deadline = time() + (int) config('services.journal_import.reconvert_budget_seconds', self::WORK_BUDGET);
+        // Picking up where the previous job of this run stopped (see the deadline below).
+        $prior = json_decode((string) ($run->counts ?? ''), true) ?: [];
+        $cursor = $prior['cursor'] ?? null;
 
         $lanes = $db->table('library as l')
             ->leftJoin('canonical_source as cs', 'cs.id', '=', 'l.canonical_source_id')
@@ -561,20 +579,50 @@ class JournalImportActionJob implements ShouldQueue
             ->where('l.visibility', '!=', 'deleted')
             ->when($run->lanes === 'pdf', fn ($q) => $q->where('l.foundation_source', '!=', HtmlLaneCreator::FOUNDATION_SOURCE))
             ->when($run->lanes === 'html', fn ($q) => $q->where('l.foundation_source', HtmlLaneCreator::FOUNDATION_SOURCE))
-            ->orderByRaw('cs.cited_by_count DESC NULLS LAST')
-            ->get(['l.book', 'l.foundation_source', 'cs.title', 'cs.id as canonical_id']);
+            // Keyset order: most-cited first, then book id, so a continuation resumes exactly after
+            // the last book the previous job handled. Without the tiebreak, ties (every marxists.org
+            // book has no citation count) came back in any order.
+            ->when($cursor, fn ($q) => $q->where(function ($w) use ($cursor) {
+                $w->whereRaw('coalesce(cs.cited_by_count, -1) < ?', [$cursor['cited']])
+                  ->orWhere(fn ($e) => $e->whereRaw('coalesce(cs.cited_by_count, -1) = ?', [$cursor['cited']])
+                                        ->where('l.book', '>', $cursor['book']));
+            }))
+            ->orderByRaw('coalesce(cs.cited_by_count, -1) DESC')
+            ->orderBy('l.book')
+            ->get(['l.book', 'l.foundation_source', 'cs.title', 'cs.id as canonical_id',
+                   DB::raw('coalesce(cs.cited_by_count, -1) as cited')]);
 
         $reconverter = app(BookReconverter::class);
         $creatorInfo = ['creator' => AutoVersionResolver::CREATOR, 'creator_token' => null, 'valid' => true];
 
-        $counts = ['queued' => 0, 'skipped' => 0, 'total' => $lanes->count()];
-        $failures = [];
+        $done = (int) ($prior['queued'] ?? 0) + (int) ($prior['skipped'] ?? 0);
+        $counts = [
+            'queued'  => (int) ($prior['queued'] ?? 0),
+            'skipped' => (int) ($prior['skipped'] ?? 0),
+            'total'   => $cursor ? (int) ($prior['total'] ?? 0) : $lanes->count(),
+        ];
+        $failures = $cursor ? (array) ($prior['failures'] ?? []) : [];
         // EVERY refusal, book => reason. `failures` stops at MAX_REPORTED_FAILURES for the live
         // panel; the drain's outcome report (ImportConsoleScope::reconvertOutcome) needs the
         // whole set to say why a lane was never reconverted.
-        $skippedBooks = [];
+        $skippedBooks = $cursor ? (array) ($prior['skipped_books'] ?? []) : [];
 
-        foreach ($lanes as $i => $lane) {
+        foreach ($lanes->values() as $i => $lane) {
+            // Each book costs seconds (annotation + citation snapshots, then the clear), so a big
+            // shelf outlives the job: a 1,765-book marxists.org shelf was killed by the one-hour
+            // timeout at book 701, marked failed, and its other 1,064 books read as "lost"
+            // (2026-12-06). Stop inside the budget and let handle() continue in a new job.
+            // `$i > 0`: every job handles at least one book, so no budget can make this spin.
+            if ($i > 0 && time() >= $deadline) {
+                $last = $lanes->values()[$i - 1] ?? null;
+                $counts['failures'] = $failures;
+                $counts['skipped_books'] = $skippedBooks;
+                $counts['cursor'] = $last ? ['cited' => (int) $last->cited, 'book' => $last->book] : $cursor;
+                $counts['continue'] = true;
+
+                return $counts;
+            }
+
             // One book's failure must not end the run: on prod 2026-11-29 a single throw
             // (98b1fe18) stopped the loop, and every lane after it — ~100 of tripleC's 943 —
             // was silently never reconverted. Record it and carry on.
@@ -594,7 +642,7 @@ class JournalImportActionJob implements ShouldQueue
                 $skippedBooks[$lane->book] = mb_substr((string) $result['reason'], 0, 160);
                 if (count($failures) < self::MAX_REPORTED_FAILURES) {
                     $failures[] = [
-                        'lane'         => $lane->foundation_source === HtmlLaneCreator::FOUNDATION_SOURCE ? 'html' : 'pdf',
+                        'lane'         => \App\Services\Conversion\ImportConsoleScope::laneLabel($lane->foundation_source),
                         'title'        => mb_substr($lane->title ?? '(untitled)', 0, 66),
                         'canonical_id' => $lane->canonical_id,
                         'book'         => $lane->book,
@@ -608,9 +656,9 @@ class JournalImportActionJob implements ShouldQueue
             // per-book writes would be pure database traffic saying almost the same thing.
             if ($i % 25 === 0 || $i === $lanes->count() - 1) {
                 $this->markProgress(
-                    "queueing reconversions: {$counts['queued']} of {$counts['total']}",
+                    "queueing reconversions: " . ($done + $i + 1) . " of {$counts['total']}",
                     [
-                        'phase' => 'reconvert', 'n' => $i + 1, 'total' => $counts['total'],
+                        'phase' => 'reconvert', 'n' => $done + $i + 1, 'total' => $counts['total'],
                         'title' => mb_substr($lane->title ?? '', 0, 60),
                         // Distinct keys, NOT 'imported'/'failed': this loop only QUEUES (the
                         // conversions drain for hours afterwards), and a skip is a refusal to
@@ -626,6 +674,7 @@ class JournalImportActionJob implements ShouldQueue
 
         $counts['failures'] = $failures;
         $counts['skipped_books'] = $skippedBooks;
+        unset($counts['cursor'], $counts['continue']);
         $counts['summary'] = "{$counts['queued']} book(s) queued for reconversion"
             . ($counts['skipped'] ? ", {$counts['skipped']} skipped" : '')
             . ' — they convert one at a time on the import worker; watch /maintainer/jobs.';

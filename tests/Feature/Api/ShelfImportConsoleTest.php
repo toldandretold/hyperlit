@@ -537,6 +537,64 @@ test('reconvert_all on a shelf reaches books that have no canonical source', fun
         ->and(json_decode($run->counts, true)['queued'])->toBe(2);
 });
 
+test('reconvert_all that outlives its time budget continues under the same run and queues every book once', function () {
+    // A 1,765-book marxists.org shelf: the queueing loop had no budget, the one-hour job timeout
+    // killed it at book 701, the run read failed and the other 1,064 books "lost" (prod 2026-12-06).
+    config(['services.journal_import.reconvert_budget_seconds' => 0]);   // stop after every book
+    $this->loginUser(['is_admin' => true]);
+    $shelf = siSeedShelf('public');
+    $books = [];
+    foreach (range(1, 4) as $n) {
+        $book = 'book_si_budget_' . $n . '_' . Str::lower(Str::random(6));
+        siDb()->table('library')->insert([
+            'book' => $book, 'title' => "SI Budget {$n}", 'visibility' => 'public', 'listed' => false, 'has_nodes' => true,
+            'type' => 'book', 'raw_json' => '[]', 'timestamp' => 0, 'canonical_source_id' => null,
+            'foundation_source' => 'marxists_org',
+            'creator' => \App\Services\CanonicalVersions\AutoVersionResolver::CREATOR, 'created_at' => now(),
+        ]);
+        siDb()->table('shelf_items')->insert(['shelf_id' => $shelf->id, 'book' => $book, 'added_at' => now()]);
+        $books[] = $book;
+    }
+
+    $asked = [];
+    $this->mock(\App\Services\Conversion\BookReconverter::class, function ($mock) use (&$asked, $books) {
+        $mock->shouldReceive('queue')->andReturnUsing(function (string $book) use (&$asked, $books) {
+            $asked[] = $book;
+
+            return $book === $books[2]
+                ? ['queued' => false, 'reason' => 'no source file on disk to reconvert from', 'source' => null]
+                : ['queued' => true, 'reason' => null, 'source' => 'epub'];
+        });
+    });
+
+    Queue::fake();
+    $runId = $this->postJson('/api/maintainer/shelf-import/' . $shelf->id . '/run', ['action' => 'reconvert_all', 'lanes' => 'both'])
+        ->assertOk()->json('run_id');
+
+    // Run each continuation the way the worker would, until the run settles.
+    $jobs = 0;
+    do {
+        app()->call([new \App\Jobs\JournalImportActionJob($runId), 'handle']);
+        $run = siDb()->table('journal_import_runs')->where('id', $runId)->first();
+        $jobs++;
+    } while ($run->status === 'running' && $jobs < 10);
+
+    expect($run->status)->toBe('completed')
+        ->and($jobs)->toBeGreaterThan(1)
+        ->and($asked)->toHaveCount(4)
+        ->and($asked)->toEqualCanonicalizing($books);
+    $counts = json_decode($run->counts, true);
+    expect($counts['queued'])->toBe(3)
+        ->and($counts['skipped'])->toBe(1)
+        ->and($counts['total'])->toBe(4)
+        ->and($counts['skipped_books'])->toHaveKey($books[2])
+        ->and($counts)->not->toHaveKeys(['cursor', 'continue']);
+    Queue::assertPushed(\App\Jobs\JournalImportActionJob::class, $jobs);   // the press + each continuation
+
+    // The workbench labels these by format: stitched EPUBs, not "pdf".
+    expect(collect($counts['failures'])->pluck('lane')->all())->toBe(['epub']);
+});
+
 // ── Scope-wide run feedback: the same signals the journal console carries ──
 //
 // reconvert_all has been on this console since it was on the journal one, but every piece of
