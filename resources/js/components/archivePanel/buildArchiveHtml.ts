@@ -3,7 +3,7 @@
 // per-book source panel, for typographic parity) + counts + the two export
 // download buttons that exportDownload.ts drives.
 
-import { formatBibtexToCitation } from '../../utilities/bibtexProcessor';
+import { formatBibtexToCitation, formatMetadataToCitation, parseBibtexFields } from '../../utilities/bibtexProcessor';
 
 export interface ArchivePanelData {
   displayName: string;
@@ -248,8 +248,25 @@ function creatorToolsSection(data: ArchivePanelData): string {
       </div>`;
 }
 
+/**
+ * The whole-collection citation. An archive cited AS its source site
+ * ("Marxists Internet Archive, marxists.org.") carries no year — a living site
+ * has none — and the shared bibtex formatter would print "Unknown Year" for
+ * it, so a year-less entry is formatted from its fields directly.
+ */
+async function archiveCitation(bibtex: string): Promise<string> {
+  const fields = parseBibtexFields(String(bibtex ?? ''));
+  if (!fields.year && fields.url) {
+    return formatMetadataToCitation({
+      author: fields.author, title: fields.title, url: fields.url, type: 'misc',
+    });
+  }
+
+  return formatBibtexToCitation(bibtex);
+}
+
 export async function buildArchiveHtml(data: ArchivePanelData): Promise<string> {
-  const citation = await formatBibtexToCitation(data.bibtex);
+  const citation = await archiveCitation(data.bibtex);
 
   return `
     <div class="resize-edge resize-left" title="Resize width"></div>

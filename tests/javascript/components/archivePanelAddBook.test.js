@@ -9,7 +9,10 @@
  */
 import { describe, it, expect, beforeEach, vi } from 'vitest';
 
-vi.mock('../../../resources/js/utilities/bibtexProcessor', () => ({ formatBibtexToCitation: vi.fn(async () => 'A citation') }));
+vi.mock('../../../resources/js/utilities/bibtexProcessor', async (importOriginal) => ({
+  ...(await importOriginal()),
+  formatBibtexToCitation: vi.fn(async () => 'A citation'),
+}));
 
 import { buildArchiveHtml } from '../../../resources/js/components/archivePanel/buildArchiveHtml';
 import {

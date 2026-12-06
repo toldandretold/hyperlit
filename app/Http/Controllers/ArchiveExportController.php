@@ -450,16 +450,7 @@ class ArchiveExportController extends Controller
                 'url' => '/u/' . rawurlencode($corpus->citeAuthor),
             ],
             'journal' => ['label' => 'Published by', 'name' => $corpus->citeAuthor, 'url' => null],
-            // A maintainer archive links to where its texts were taken from
-            // (archive_sources.source_url — marxists.org, ris.org.in), the same
-            // way each of its texts links back to its own source page.
-            default => [
-                'label' => 'Maintained by',
-                'name' => $corpus->citeAuthor,
-                'url' => $corpus->scopeType === 'archive'
-                    ? (\App\Models\ArchiveSource::where('slug', $corpus->scopeId)->value('source_url') ?: null)
-                    : null,
-            ],
+            default => ['label' => 'Maintained by', 'name' => $corpus->citeAuthor, 'url' => null],
         };
     }
 
@@ -472,6 +463,24 @@ class ArchiveExportController extends Controller
         $key = 'hyperlit-' . $corpus->scopeType . '-' . preg_replace('/[^a-zA-Z0-9_-]+/', '-', $corpus->scopeId);
         $title = $corpus->brandedTitle();
         $year = now()->year;
+
+        // An archive taken from somewhere (archive_sources.source_url) is cited
+        // AS that source: the archive's own name as author, its site as the
+        // title, linking there — "Marxists Internet Archive, marxists.org." — no
+        // "maintainers", no Hyperlit branding, no year (a living site has none).
+        // Each of its texts links back to its own source page the same way.
+        $sourceUrl = $corpus->scopeType === 'archive'
+            ? \App\Models\ArchiveSource::where('slug', $corpus->scopeId)->value('source_url')
+            : null;
+        if ($sourceUrl) {
+            $site = preg_replace('/^www\./i', '', (string) (parse_url($sourceUrl, PHP_URL_HOST) ?: $sourceUrl));
+
+            return "@misc{{$key},\n"
+                . "  author = {{{$corpus->displayName}}},\n"
+                . "  title = {{$site}},\n"
+                . "  url = {{$sourceUrl}}\n"
+                . '}';
+        }
 
         return "@misc{{$key},\n"
             . "  author = {{$corpus->citeAuthor}},\n"

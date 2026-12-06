@@ -337,7 +337,7 @@ test('the console sets the homepage section, and saving an owner-minted archive 
 
 /* ----------------  source site: the Librarian line links where the texts came from  ---------------- */
 
-test('the archive editor saves a source site and the panel librarian links to it', function () {
+test('the archive editor saves a source site and the panel citation links to it', function () {
     $shelfId = archSeedShelf(1);
     $archive = archSeedArchive($shelfId, ['display_name' => 'ArchTest Sourced']);
     $this->loginUser(['is_admin' => true]);
@@ -350,8 +350,13 @@ test('the archive editor saves a source site and the panel librarian links to it
         'slug' => $archive->slug, 'display_name' => 'ArchTest Sourced', 'source_url' => 'https://www.example.org/docs/',
     ])->assertOk()->assertJsonPath('archive.source_url', 'https://www.example.org/docs/');
 
-    $this->getJson("/api/archive-export/archive/{$archive->slug}/panel")->assertOk()
-        ->assertJsonPath('librarian.label', 'Maintained by')
-        ->assertJsonPath('librarian.url', 'https://www.example.org/docs/');
+    $panel = $this->getJson("/api/archive-export/archive/{$archive->slug}/panel")->assertOk()
+        ->assertJsonPath('librarian.url', null); // one link: the citation title
+    // Cited AS the source: the archive's name, the site as title, its url, no year.
+    expect($panel->json('bibtex'))->toContain('author = {{ArchTest Sourced}}')
+        ->toContain('title = {example.org}')
+        ->toContain('url = {https://www.example.org/docs/}')
+        ->not->toContain('year =')
+        ->not->toContain('maintainers');
 });
 

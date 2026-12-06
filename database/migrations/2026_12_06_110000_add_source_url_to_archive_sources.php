@@ -5,9 +5,8 @@ use Illuminate\Support\Facades\DB;
 
 /**
  * Where an archive's texts were taken FROM (marxists.org, ris.org.in …). The
- * archive panel's Librarian line links to it ("Maintained by Marxists Internet
- * Archive maintainers" → marxists.org), consistent with every text linking back
- * to its own source page. Set in the shelf-import console's archive-page
+ * archive panel's citation cites it as its url, so the title links to the
+ * origin — consistent with every text linking back to its own source page. Set in the shelf-import console's archive-page
  * editor; NULL for curated shelves and author pages, which have no one origin.
  *
  * Backfills the marxists.org archive, whose origin is a fact of how it is built

@@ -24,7 +24,7 @@ class MarxistsArchive
 
     public const DISPLAY_NAME = 'Marxists Internet Archive';
 
-    /** Where the archive's texts come from — the panel's Librarian line links here. */
+    /** Where the archive's texts come from — the panel's citation title links here. */
     public const SOURCE_URL = 'https://www.marxists.org/';
 
     /**

@@ -13,7 +13,10 @@ import { describe, it, expect, beforeEach, vi } from 'vitest';
 
 const auth = vi.hoisted(() => ({ isLoggedIn: vi.fn(async () => true) }));
 vi.mock('../../../resources/js/utilities/auth/index', () => auth);
-vi.mock('../../../resources/js/utilities/bibtexProcessor', () => ({ formatBibtexToCitation: vi.fn(async () => 'Sam (2026). Cyber Politics.') }));
+vi.mock('../../../resources/js/utilities/bibtexProcessor', async (importOriginal) => ({
+  ...(await importOriginal()),
+  formatBibtexToCitation: vi.fn(async () => 'Sam (2026). Cyber Politics.'),
+}));
 
 import { wireShelfLikeButton } from '../../../resources/js/components/shelves/shelfLike';
 import { buildArchiveHtml } from '../../../resources/js/components/archivePanel/buildArchiveHtml';
