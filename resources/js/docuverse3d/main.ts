@@ -11,6 +11,7 @@
 import { log } from '../utilities/logger';
 import type { DocuversePayload } from './types';
 import { heldOnly } from './heldOnly';
+import { brainLoaderSvg } from '../components/aiArchivist/stepManager';
 
 declare global {
   interface Window {
@@ -117,10 +118,15 @@ function selectedLayers(): string[] {
     .flatMap((el) => el.value.split(','));
 }
 
-function setStatus(text: string | null): void {
+/**
+ * Centre-screen status. `busy` adds the AI Archivist's goo blob (the same
+ * loader as the brain query — brainMode.css) so a long fetch visibly works.
+ */
+function setStatus(text: string | null, busy = false): void {
   const status = document.getElementById('dv-status');
   if (!status) return;
   status.textContent = text ?? '';
+  if (text && busy) status.insertAdjacentHTML('beforeend', brainLoaderSvg(false));
   status.style.display = text ? 'flex' : 'none';
 }
 
@@ -137,7 +143,7 @@ async function loadAndRender(): Promise<void> {
     setStatus('Pick at least one connection layer.');
     return;
   }
-  setStatus('Charting the docuverse…');
+  setStatus('Charting the docuverse…', true);
 
   try {
     const focus = window.__docuverse?.focus;

@@ -251,11 +251,11 @@ test('embedding provider outage returns 503', function () {
     );
 });
 
-test('a node below the in-book similarity floor is dropped', function () {
+test('a node below the in-book match cutoff is dropped', function () {
     $book = seedInBookFixture();
 
     // Node vectors are uniform 0.1s; concentrate the query elsewhere → cosine
-    // distance ~1, far below semantic_in_book_min_similarity.
+    // distance ~1, i.e. 0%, far below semantic_in_book_min_match.
     $far = array_fill(0, 768, 0.0);
     $far[0] = 1.0;
     $this->mock(EmbeddingService::class)
@@ -267,46 +267,79 @@ test('a node below the in-book similarity floor is dropped', function () {
         ->assertJson(['success' => true, 'results' => [], 'count' => 0]);
 });
 
-test('match% rescales from the IN-BOOK floor, not the homepage floor', function () {
-    // The whole reason the in-book knobs exist. Within one document the cosine
-    // noise floor is ~0.67 (measured on chacko c128), so a paragraph that is
-    // merely topically adjacent must NOT badge like a strong corpus-wide hit.
+/**
+ * A query vector at a MID-RANGE cosine similarity to the uniform node vector:
+ * every dimension aligned but one pushed off-axis. With the node at 0.1 across
+ * 768 dims, dim0 = 2.5 lands around 0.77 (~49% on the 0.55 floor) — clear of
+ * both zero and a verbatim match, so a clamped value can't pass by accident.
+ */
+function midRangeInBookQuery(): array
+{
+    $vec = array_fill(0, 768, 0.1);
+    $vec[0] = 2.5;
+
+    return $vec;
+}
+
+test('in-book match% is the SAME scale as the homepage', function () {
+    // Decided 2026-12-06: a query's cosine to a paragraph doesn't depend on
+    // which box asked, so the same paragraph must read the same % in the find
+    // bar as on the homepage. In-book used to have its own zero point (0.65),
+    // which made the same paragraph read ~20 points lower inside its book.
     config([
-        'services.llm.semantic_in_book_match_floor' => 0.65,
-        'services.llm.semantic_in_book_min_similarity' => 0.5,
-        // Deliberately different, to prove the in-book path doesn't read these.
         'services.llm.semantic_match_floor' => 0.55,
-        'services.llm.semantic_max_distance' => 0.6,
+        'services.llm.semantic_in_book_min_match' => 0,
     ]);
 
     $book = seedInBookFixture();
-
-    // A query vector at a MID-RANGE cosine similarity to the uniform node
-    // vector: keep every dimension aligned but push one off-axis. With the node
-    // at 0.1 across 768 dims, dim0 = 2.5 lands around 0.77 — comfortably above
-    // the 0.65 floor (so neither scale clamps to zero and the comparison below
-    // is meaningful) and well short of a verbatim match.
-    $vec = array_fill(0, 768, 0.1);
-    $vec[0] = 2.5;
-    $this->mock(EmbeddingService::class)->shouldReceive('embedSearchQuery')->andReturn($vec);
+    $this->mock(EmbeddingService::class)->shouldReceive('embedSearchQuery')->andReturn(midRangeInBookQuery());
 
     $hit = $this->getJson('/api/search/in-book?book=' . urlencode($book) . '&q=a merely adjacent paragraph')
         ->assertStatus(200)
         ->json('results.0');
 
     expect($hit)->not->toBeNull();
-
     $sim = $hit['similarity'];
-
-    // Fail loudly if the fixture drifts out of the mid-range band, rather than
-    // silently comparing two clamped zeros.
     expect($sim)->toBeGreaterThan(0.7)->toBeLessThan(0.9);
 
-    $expectedInBook = (int) round(max(0, ($sim - 0.65) / (1 - 0.65)) * 100);
-    $wouldBeHomepage = (int) round(max(0, ($sim - 0.55) / (1 - 0.55)) * 100);
+    expect($hit['match'])->toBe((int) round(($sim - 0.55) / (1 - 0.55) * 100))
+        ->and($hit['match'])->toBe(\App\Services\SearchService::semanticMatchPercent($sim));
+});
 
-    expect($hit['match'])->toBe($expectedInBook)
-        // Guards against someone "simplifying" this back onto the shared knobs:
-        // the two scales must visibly disagree on a mid-range hit.
-        ->and($expectedInBook)->toBeLessThan($wouldBeHomepage);
+test('the in-book cutoff is stated in that same %: under it dropped, at or over it kept', function () {
+    // The find bar walks hits in DOCUMENT order, so a weak hit sits between the
+    // good ones rather than sinking to the bottom — hence a cutoff here that
+    // the best-first homepage deliberately doesn't have.
+    config(['services.llm.semantic_match_floor' => 0.55]);
+
+    $book = seedInBookFixture();
+    $this->mock(EmbeddingService::class)->shouldReceive('embedSearchQuery')->andReturn(midRangeInBookQuery());
+
+    // Distinct queries: the payload is cached per query.
+    config(['services.llm.semantic_in_book_min_match' => 0]);
+    $match = $this->getJson('/api/search/in-book?book=' . urlencode($book) . '&q=probe for the score')
+        ->json('results.0.match');
+    expect($match)->toBeGreaterThan(20)->toBeLessThan(80);
+
+    config(['services.llm.semantic_in_book_min_match' => $match + 1]);
+    $this->getJson('/api/search/in-book?book=' . urlencode($book) . '&q=probe just over the hit')
+        ->assertStatus(200)
+        ->assertJson(['success' => true, 'results' => [], 'count' => 0]);
+
+    config(['services.llm.semantic_in_book_min_match' => $match]);
+    $this->getJson('/api/search/in-book?book=' . urlencode($book) . '&q=probe exactly at the hit')
+        ->assertStatus(200)
+        ->assertJsonCount(1, 'results');
+});
+
+test('the default in-book cutoff is 10%, and nothing else defines a match %', function () {
+    expect(config('services.llm.semantic_in_book_min_match'))->toBe(10);
+
+    // One formula: the old in-book floor knobs are gone, and no runner
+    // re-derives the rescale inline.
+    $src = \Illuminate\Support\Facades\File::get(app_path('Services/SearchService.php'));
+    expect(substr_count($src, "config('services.llm.semantic_match_floor')"))->toBe(1)
+        ->and(\Illuminate\Support\Facades\File::get(config_path('services.php')))
+        ->not->toContain('semantic_in_book_match_floor')
+        ->not->toContain('semantic_in_book_min_similarity');
 });

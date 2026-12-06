@@ -144,7 +144,9 @@
     <aside class="dv-panel dv-glass" id="dv-panel" hidden aria-label="Selected work"></aside>
 
     <div class="dv-tooltip" id="dv-tooltip" role="status"></div>
-    <div class="dv-status" id="dv-status">Charting the docuverse&hellip;</div>
+    {{-- Server-rendered so the blob shows before JS boots; main.ts setStatus()
+         rebuilds it (same SVG as components/aiArchivist/stepManager brainLoaderSvg). --}}
+    <div class="dv-status" id="dv-status">Charting the docuverse&hellip;<svg class="brain-blobs" viewBox="0 0 100 100" aria-hidden="true"><defs><filter id="brainGoo"><feGaussianBlur in="SourceGraphic" stdDeviation="8" result="b"/><feColorMatrix in="b" type="matrix" values="1 0 0 0 0  0 1 0 0 0  0 0 1 0 0  0 0 0 18 -7"/></filter></defs><g filter="url(#brainGoo)" class="brain-goo-g"><circle class="bg-pink" cx="50" cy="44" r="19"/><circle class="bg-orange" cx="56" cy="53" r="19"/><circle class="bg-aqua" cx="44" cy="53" r="19"/></g></svg></div>
 
     <script>
         window.__docuverse = { focus: @json($focusBook), journal: @json($focusJournal['slug'] ?? null) };

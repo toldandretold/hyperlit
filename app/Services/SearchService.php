@@ -950,11 +950,10 @@ class SearchService
         // scan clean. Match% = floor-only rescale: zero point at the measured
         // cosine noise floor, top unclamped (identical = a true 100).
         $maxDistance = (float) config('services.llm.semantic_max_distance');
-        $matchFloor = min((float) config('services.llm.semantic_match_floor'), 0.99);
 
         $shaped = collect($rows)
             ->filter(fn ($r) => (float) $r->distance <= $maxDistance)
-            ->map(function ($r) use ($matchFloor) {
+            ->map(function ($r) {
                 $sim = 1 - (float) $r->distance;
                 return [
                     'book' => $r->book,
@@ -964,7 +963,7 @@ class SearchService
                     'author' => $r->author,
                     'excerpt' => $r->excerpt,
                     'similarity' => round($sim, 3),
-                    'match' => (int) round(max(0, ($sim - $matchFloor) / (1 - $matchFloor)) * 100),
+                    'match' => self::semanticMatchPercent($sim),
                 ];
             })->values();
 
@@ -1059,16 +1058,19 @@ class SearchService
      * toolbar. Lives here (not the controller) for the same reason as the
      * homepage runner — one place for the cutoff/match semantics.
      *
-     * 🔑 IN-BOOK CALIBRATION IS ITS OWN THING. Do NOT reuse
-     * services.llm.semantic_max_distance / semantic_match_floor here: cosine's
-     * noise floor is far higher WITHIN one document than across the corpus.
-     * Measured on chacko c128 (see PassageSearcher::MIN_SEMANTIC_SIMILARITY),
-     * the passage that PROVED the citation scored 0.73 while unrelated
-     * paragraphs OF THE SAME DOCUMENT sat at ~0.67. The homepage floor (0.55)
-     * would badge those unrelated paragraphs at ~27%, and the homepage cutoff
-     * (0.6 distance = 0.4 similarity) would admit literally every node in the
-     * book. As there, the ORDERING does the real work; the floor only guards
-     * against degenerate matches.
+     * 🔑 ONE PERCENTAGE SCALE. `match` comes from semanticMatchPercent, the
+     * same function the homepage/journal runner uses, so a paragraph shows the
+     * same % whether it was found from the homepage or from inside its book —
+     * a query's cosine to a node doesn't depend on which box asked. (Until
+     * 2026-12-06 in-book had its own zero point, 0.65 vs 0.55, so the same
+     * paragraph read ~20 points lower here; the user found that confusing.)
+     *
+     * What differs is the CUTOFF, and it is stated in that same %: in-book
+     * drops hits under services.llm.semantic_in_book_min_match (10). The
+     * homepage keeps low-% hits on purpose (best-first, the badge tells the
+     * reader), but the find bar walks matches in DOCUMENT order, so a weak
+     * hit isn't sunk at the bottom — it sits between the good ones and ▲▼
+     * stops on it.
      *
      * @return \Illuminate\Support\Collection<int, array>
      */
@@ -1087,14 +1089,11 @@ class SearchService
             return $conn->select($sql, $params);
         });
 
-        $minSimilarity = (float) config('services.llm.semantic_in_book_min_similarity');
-        $matchFloor = min((float) config('services.llm.semantic_in_book_match_floor'), 0.99);
+        $minMatch = (int) config('services.llm.semantic_in_book_min_match');
 
         return collect($rows)
-            ->map(fn ($r) => [$r, 1 - (float) $r->distance])
-            ->filter(fn (array $hit) => $hit[1] >= $minSimilarity)
-            ->map(function (array $hit) use ($matchFloor) {
-                [$r, $sim] = $hit;
+            ->map(function ($r) {
+                $sim = 1 - (float) $r->distance;
 
                 return [
                     'node_id' => $r->node_id,
@@ -1102,9 +1101,25 @@ class SearchService
                     'chunk_id' => $r->chunk_id,
                     'excerpt' => mb_substr((string) ($r->plainText ?? ''), 0, 300),
                     'similarity' => round($sim, 3),
-                    'match' => (int) round(max(0, ($sim - $matchFloor) / (1 - $matchFloor)) * 100),
+                    'match' => self::semanticMatchPercent($sim),
                 ];
-            })->values();
+            })
+            ->filter(fn (array $hit) => $hit['match'] >= $minMatch)
+            ->values();
+    }
+
+    /**
+     * The user-facing match % for a cosine similarity — the ONE definition,
+     * shared by every semantic surface (homepage, journal/shelf, in-book) so
+     * the same paragraph never reads as two different numbers. Floor-only
+     * rescale: zero at services.llm.semantic_match_floor (the measured noise
+     * floor), top unclamped, so identical vectors are a true 100.
+     */
+    public static function semanticMatchPercent(float $similarity): int
+    {
+        $floor = min((float) config('services.llm.semantic_match_floor'), 0.99);
+
+        return (int) round(max(0, ($similarity - $floor) / (1 - $floor)) * 100);
     }
 
     /**

@@ -39,6 +39,9 @@ class BestVersionService
      */
     public function bestVisibleVersion(CanonicalSource $canonical, ?object $user, ?string $anonymousToken): ?string
     {
+        // A record merged into another (`duplicate_of`) stands for that work now; its versions
+        // moved there with the merge (CanonicalMerger).
+        $canonical = CanonicalMerger::resolveSurvivor($canonical);
         foreach (VersionPointerRegistry::precedenceColumns() as $column) {
             $candidate = $canonical->{$column};
             if ($candidate && $this->isBookVisible($candidate, $user, $anonymousToken)) {
@@ -71,6 +74,9 @@ class BestVersionService
         if (!$canonical->id) {
             return null;
         }
+        // A citation can still resolve to a merged duplicate (identifier lookups don't follow
+        // `duplicate_of`); its text lives under the survivor (CanonicalMerger).
+        $canonical = CanonicalMerger::resolveSurvivor($canonical);
 
         $db = DB::connection('pgsql_admin');
         $webOk = !\App\Support\WorkTypes::isBook($canonical->type ?? null);

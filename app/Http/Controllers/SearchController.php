@@ -592,7 +592,8 @@ class SearchController extends Controller
             // scope is itself the authorization (checked above), so the result
             // set depends only on book + query + limit and two readers of the
             // same book can share it.
-            $cacheKey = 'search:semantic:book:' . md5($book) . ':' . md5($norm) . ':' . $limit;
+            // v2: unified match % + percent cutoff (2026-12-06).
+            $cacheKey = 'search:semantic:book:v2:' . md5($book) . ':' . md5($norm) . ':' . $limit;
 
             $t = hrtime(true);
             $payload = Cache::remember($cacheKey, 60, function () use ($book, $queryEmbedding, $limit) {

@@ -76,41 +76,34 @@ return [
         // no ceiling, no collapsed band.
         'semantic_match_floor' => (float) env('SEMANTIC_MATCH_FLOOR', 0.55),
 
-        // In-book ("find in this text") semantic search has its OWN pair of
-        // knobs, and the two above must not be reused for it: cosine's noise
-        // floor is far higher WITHIN one document than across the corpus.
-        // Measured on the chacko c128 source (the same corpus that calibrated
-        // PassageSearcher::MIN_SEMANTIC_SIMILARITY): the passage that PROVED
-        // the citation scored 0.73 while unrelated paragraphs OF THE SAME
-        // DOCUMENT sat at ~0.67. With the homepage numbers those unrelated
-        // paragraphs would badge at ~27% and the 0.6 distance cutoff would
-        // admit literally every node in the book.
+        // In-book ("find in this text") semantic search uses the SAME match %
+        // as above (SearchService::semanticMatchPercent): a query's cosine to a
+        // paragraph doesn't depend on which box asked, so the same paragraph
+        // must read the same % from the homepage and from inside its book.
+        // Until 2026-12-06 in-book had its own zero point (0.65), so a hit read
+        // ~20 points lower in the find bar than on the homepage.
         //
-        // min_similarity is the "this is noise, not a hit" drop, reusing
-        // PassageSearcher's measured 0.55; match_floor is the zero point of
-        // the badge, set just under the in-document noise level so a
-        // topically-adjacent paragraph reads as a low percentage rather than a
-        // confident one. Same floor-only rescale as the homepage —
-        // match = (sim - floor) / (1 - floor), top unclamped, no ceiling.
+        // Only the CUTOFF differs, stated in that same %: the find bar walks
+        // hits in DOCUMENT order, so a weak hit isn't sunk at the bottom — it
+        // sits between the good ones and ▲▼ stops on it. The homepage keeps
+        // low-% hits on purpose (best-first; the badge lets readers judge).
+        // 10% = similarity 0.595: drops the 0% / single-digit clutter while
+        // keeping loose-but-real hits (the user's call, 2026-12-06; for scale,
+        // the prod sweep that day had junk topping out at ~16% and the first
+        // genuinely relevant hits around 20%).
         //
-        // MEASURED against the `capital` book (5243 embedded nodes), 2026-09-21
-        // — the anchors to re-check if either number is ever moved:
-        //   "recipes for sourdough bread"            → 0 results (min_similarity
-        //                                              refuses the whole book)
-        //   "why capitalism keeps breaking down"     → 9-16%  (sim 0.68-0.71)
-        //   "crisis of overproduction"               → 33-44% (sim 0.76-0.81)
-        //   "the tendency of the rate of profit…"    → 53-55% (sim 0.84)
-        //   a sentence quoted VERBATIM from the book → 49%    (sim 0.82)
+        // Anchors on `capital` (5243 embedded nodes, measured 2026-09-21 as raw
+        // similarity — re-check if this moves), on the unified scale:
+        //   "recipes for sourdough bread"            → 0 results (all < 0.55)
+        //   "why capitalism keeps breaking down"     → 29-36% (sim 0.68-0.71)
+        //   "crisis of overproduction"               → 47-58% (sim 0.76-0.81)
+        //   "the tendency of the rate of profit…"    → ~64%   (sim 0.84)
+        //   a sentence quoted VERBATIM from the book → ~60%   (sim 0.82)
         //
-        // That last one is not a bug and must not be "fixed" by rescaling: a
-        // node is a whole PARAGRAPH, so a one-sentence query is only ever
-        // partially similar to the paragraph containing it. In-book scores
-        // therefore top out near 55% in practice, where the homepage's
-        // verbatim case reaches ~97% (there the query is the whole node). The
-        // scale still separates cleanly across that narrower range, which is
-        // what matters; as in PassageSearcher, the ORDERING does the real work.
-        'semantic_in_book_min_similarity' => (float) env('SEMANTIC_IN_BOOK_MIN_SIMILARITY', 0.55),
-        'semantic_in_book_match_floor' => (float) env('SEMANTIC_IN_BOOK_MATCH_FLOOR', 0.65),
+        // That last one is not a bug: a node is a whole PARAGRAPH, so a
+        // one-sentence query is only partially similar to the paragraph
+        // containing it. In-book hits therefore top out around 60-65%.
+        'semantic_in_book_min_match' => (int) env('SEMANTIC_IN_BOOK_MIN_MATCH', 10),
 
         // BYO-key inference tickets — ClientTicketTransport defaults (callers may
         // pass explicit values). Tests shrink these to avoid real waits.

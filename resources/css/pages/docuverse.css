@@ -6,6 +6,8 @@
 @import url('../theme/variables.css');
 @import url('../theme/light-theme.css');
 @import url('../theme/sepia-theme.css');
+/* The AI Archivist's goo-blob loader (.brain-blobs) for the loading status. */
+@import url('../components/brainMode.css');
 
 body {
   /* The scene palette — read by docuverse3d/scene.ts via getComputedStyle,
@@ -558,7 +560,14 @@ body {
   align-items: center;
   justify-content: center;
   z-index: 1;
+  gap: 0.6em;
   font-size: 1em;
   opacity: 0.8;
   pointer-events: none;
+}
+
+.dv-status .brain-blobs {
+  width: 30px;
+  height: 30px;
+  margin-left: 0;
 }
