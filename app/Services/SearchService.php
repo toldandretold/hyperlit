@@ -920,7 +920,7 @@ class SearchService
     /**
      * Execute the semantic node search end-to-end for a pre-computed query
      * vector and book set: run the builder's SQL with iterative scan enabled,
-     * apply the distance cutoff, and shape rows for the search UIs. Shared by
+     * apply the match-% cutoff, and shape rows for the search UIs. Shared by
      * the homepage endpoint (global visible set) and the journal/shelf
      * endpoint (shelf's public members) so cutoff/match semantics can't drift.
      *
@@ -946,13 +946,12 @@ class SearchService
             return $conn->select($sql, $params);
         });
 
-        // Distance cutoff applied here, not in SQL, to keep the HNSW ordered
-        // scan clean. Match% = floor-only rescale: zero point at the measured
-        // cosine noise floor, top unclamped (identical = a true 100).
-        $maxDistance = (float) config('services.llm.semantic_max_distance');
+        // Cutoff applied here, not in SQL, to keep the HNSW ordered scan clean.
+        // It is the SAME displayed-% bar as the in-book runner
+        // (services.llm.semantic_min_match) — one scale, one cutoff.
+        $minMatch = (int) config('services.llm.semantic_min_match');
 
         $shaped = collect($rows)
-            ->filter(fn ($r) => (float) $r->distance <= $maxDistance)
             ->map(function ($r) {
                 $sim = 1 - (float) $r->distance;
                 return [
@@ -965,7 +964,9 @@ class SearchService
                     'similarity' => round($sim, 3),
                     'match' => self::semanticMatchPercent($sim),
                 ];
-            })->values();
+            })
+            ->filter(fn (array $hit) => $hit['match'] >= $minMatch)
+            ->values();
 
         // The page is the diversified top of the pool: score order kept, but
         // no one book beyond its cap while others still have candidates. The
@@ -1065,12 +1066,8 @@ class SearchService
      * 2026-12-06 in-book had its own zero point, 0.65 vs 0.55, so the same
      * paragraph read ~20 points lower here; the user found that confusing.)
      *
-     * What differs is the CUTOFF, and it is stated in that same %: in-book
-     * drops hits under services.llm.semantic_in_book_min_match (10). The
-     * homepage keeps low-% hits on purpose (best-first, the badge tells the
-     * reader), but the find bar walks matches in DOCUMENT order, so a weak
-     * hit isn't sunk at the bottom — it sits between the good ones and ▲▼
-     * stops on it.
+     * The CUTOFF is shared too: services.llm.semantic_min_match (10%), the
+     * same bar the homepage/journal runner applies.
      *
      * @return \Illuminate\Support\Collection<int, array>
      */
@@ -1089,7 +1086,7 @@ class SearchService
             return $conn->select($sql, $params);
         });
 
-        $minMatch = (int) config('services.llm.semantic_in_book_min_match');
+        $minMatch = (int) config('services.llm.semantic_min_match');
 
         return collect($rows)
             ->map(function ($r) {

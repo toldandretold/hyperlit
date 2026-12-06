@@ -469,7 +469,7 @@ class SearchController extends Controller
             }
 
             $userKey = Auth::id() ?? $request->cookie('anon_token') ?? 'guest';
-            $cacheKey = 'search:semantic:' . $userKey . ':' . md5($norm) . ':' . $limit;
+            $cacheKey = 'search:semantic:v2:' . $userKey . ':' . md5($norm) . ':' . $limit;
 
             $t = hrtime(true);
             $payload = Cache::remember($cacheKey, 60, function () use ($request, $queryEmbedding, $limit) {
@@ -592,8 +592,8 @@ class SearchController extends Controller
             // scope is itself the authorization (checked above), so the result
             // set depends only on book + query + limit and two readers of the
             // same book can share it.
-            // v2: unified match % + percent cutoff (2026-12-06).
-            $cacheKey = 'search:semantic:book:v2:' . md5($book) . ':' . md5($norm) . ':' . $limit;
+            // v3: one match % + one 10% cutoff on every surface (2026-12-06).
+            $cacheKey = 'search:semantic:book:v3:' . md5($book) . ':' . md5($norm) . ':' . $limit;
 
             $t = hrtime(true);
             $payload = Cache::remember($cacheKey, 60, function () use ($book, $queryEmbedding, $limit) {

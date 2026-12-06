@@ -1311,7 +1311,7 @@ class ShelfController extends Controller
 
             // Public shelf → identical results for every viewer, cache per shelf.
             $payload = Cache::remember(
-                'search:semantic:shelf:v2:' . $id . ':' . md5($norm) . ':' . $limit,
+                'search:semantic:shelf:v3:' . $id . ':' . md5($norm) . ':' . $limit,
                 60,
                 function () use ($searchService, $queryEmbedding, $limit, $id) {
                     [$corpus, $citedSet] = $this->publicSearchCorpus($id);
@@ -1741,7 +1741,7 @@ class ShelfController extends Controller
             $payload = $isOwner
                 ? $run()
                 : Cache::remember(
-                    'search:semantic:user:' . str_replace(' ', '', $user->name)
+                    'search:semantic:user:v2:' . str_replace(' ', '', $user->name)
                         . ($shelf ? ':shelf:' . $shelf->id : '')
                         . ':' . md5($norm) . ':' . $limit,
                     60,

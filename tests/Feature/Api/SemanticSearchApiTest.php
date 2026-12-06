@@ -65,7 +65,7 @@ test('GET /api/search/semantic returns the envelope with a seeded hit', function
     $book = seedSemanticBook();
 
     // Query vector identical to the seeded node vector → distance 0, passes
-    // any sane max-distance cutoff.
+    // any sane cutoff.
     $this->mock(EmbeddingService::class)
         ->shouldReceive('embedSearchQuery')
         ->once()
@@ -115,11 +115,11 @@ test('embedding provider outage returns 503, and the failure is not cached', fun
         ->assertJson(['success' => true, 'mode' => 'semantic']);
 });
 
-test('results beyond the max-distance cutoff are dropped', function () {
+test('results under the shared match-% cutoff are dropped', function () {
     seedSemanticBook();
 
     // Orthogonal-ish query vector: node vectors are uniform 0.1s, so embed a
-    // vector concentrated elsewhere → cosine distance ~1, beyond any cutoff.
+    // vector concentrated elsewhere → cosine distance ~1, i.e. 0%, under the cutoff.
     $far = array_fill(0, 768, 0.0);
     $far[0] = 1.0;
     $this->mock(EmbeddingService::class)
@@ -163,4 +163,25 @@ test('one long book cannot fill the semantic page: the other book still appears 
         // Backfill lets the long book keep most of the page — never all of it.
         ->and($longHits)->toBeGreaterThanOrEqual(\App\Services\SearchService::perBookCap(10))
         ->and($longHits)->toBeLessThanOrEqual(9);
+});
+
+test('the homepage applies the SAME 10% cutoff as the find bar: a 7% hit is not shown', function () {
+    // Reported 2026-12-06: a "7% match" card on the homepage. One scale and one
+    // cutoff for every semantic surface, so anything under 10% never appears.
+    config(['services.llm.semantic_match_floor' => 0.55]);
+    $book = seedSemanticBook();
+
+    // Mid-range vector (~0.77 cosine to the uniform node, ~49%).
+    $vec = array_fill(0, 768, 0.1);
+    $vec[0] = 2.5;
+    $this->mock(EmbeddingService::class)->shouldReceive('embedSearchQuery')->andReturn($vec);
+
+    config(['services.llm.semantic_min_match' => 0]);
+    $match = collect($this->getJson('/api/search/semantic?q=homepage cutoff probe one')->json('results'))
+        ->firstWhere('book', $book)['match'] ?? null;
+    expect($match)->toBeGreaterThan(20)->toBeLessThan(80);
+
+    config(['services.llm.semantic_min_match' => $match + 1]);
+    expect(collect($this->getJson('/api/search/semantic?q=homepage cutoff probe two')->json('results'))
+        ->firstWhere('book', $book))->toBeNull();
 });

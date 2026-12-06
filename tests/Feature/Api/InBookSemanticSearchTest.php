@@ -255,7 +255,7 @@ test('a node below the in-book match cutoff is dropped', function () {
     $book = seedInBookFixture();
 
     // Node vectors are uniform 0.1s; concentrate the query elsewhere → cosine
-    // distance ~1, i.e. 0%, far below semantic_in_book_min_match.
+    // distance ~1, i.e. 0%, far below semantic_min_match.
     $far = array_fill(0, 768, 0.0);
     $far[0] = 1.0;
     $this->mock(EmbeddingService::class)
@@ -288,7 +288,7 @@ test('in-book match% is the SAME scale as the homepage', function () {
     // which made the same paragraph read ~20 points lower inside its book.
     config([
         'services.llm.semantic_match_floor' => 0.55,
-        'services.llm.semantic_in_book_min_match' => 0,
+        'services.llm.semantic_min_match' => 0,
     ]);
 
     $book = seedInBookFixture();
@@ -306,40 +306,40 @@ test('in-book match% is the SAME scale as the homepage', function () {
         ->and($hit['match'])->toBe(\App\Services\SearchService::semanticMatchPercent($sim));
 });
 
-test('the in-book cutoff is stated in that same %: under it dropped, at or over it kept', function () {
-    // The find bar walks hits in DOCUMENT order, so a weak hit sits between the
-    // good ones rather than sinking to the bottom — hence a cutoff here that
-    // the best-first homepage deliberately doesn't have.
+test('the cutoff is stated in that same %: under it dropped, at or over it kept', function () {
     config(['services.llm.semantic_match_floor' => 0.55]);
 
     $book = seedInBookFixture();
     $this->mock(EmbeddingService::class)->shouldReceive('embedSearchQuery')->andReturn(midRangeInBookQuery());
 
     // Distinct queries: the payload is cached per query.
-    config(['services.llm.semantic_in_book_min_match' => 0]);
+    config(['services.llm.semantic_min_match' => 0]);
     $match = $this->getJson('/api/search/in-book?book=' . urlencode($book) . '&q=probe for the score')
         ->json('results.0.match');
     expect($match)->toBeGreaterThan(20)->toBeLessThan(80);
 
-    config(['services.llm.semantic_in_book_min_match' => $match + 1]);
+    config(['services.llm.semantic_min_match' => $match + 1]);
     $this->getJson('/api/search/in-book?book=' . urlencode($book) . '&q=probe just over the hit')
         ->assertStatus(200)
         ->assertJson(['success' => true, 'results' => [], 'count' => 0]);
 
-    config(['services.llm.semantic_in_book_min_match' => $match]);
+    config(['services.llm.semantic_min_match' => $match]);
     $this->getJson('/api/search/in-book?book=' . urlencode($book) . '&q=probe exactly at the hit')
         ->assertStatus(200)
         ->assertJsonCount(1, 'results');
 });
 
-test('the default in-book cutoff is 10%, and nothing else defines a match %', function () {
-    expect(config('services.llm.semantic_in_book_min_match'))->toBe(10);
+test('one 10% cutoff and one match formula for EVERY semantic surface', function () {
+    expect(config('services.llm.semantic_min_match'))->toBe(10);
 
-    // One formula: the old in-book floor knobs are gone, and no runner
-    // re-derives the rescale inline.
+    // One formula, one cutoff: no runner re-derives the rescale inline, both
+    // runners read the same cutoff, and the old per-surface knobs are gone.
     $src = \Illuminate\Support\Facades\File::get(app_path('Services/SearchService.php'));
     expect(substr_count($src, "config('services.llm.semantic_match_floor')"))->toBe(1)
-        ->and(\Illuminate\Support\Facades\File::get(config_path('services.php')))
-        ->not->toContain('semantic_in_book_match_floor')
-        ->not->toContain('semantic_in_book_min_similarity');
+        ->and(substr_count($src, "config('services.llm.semantic_min_match')"))->toBe(2)
+        ->and($src)->not->toContain('semantic_max_distance');
+
+    expect(\Illuminate\Support\Facades\File::get(config_path('services.php')))
+        ->not->toContain('semantic_in_book_')
+        ->not->toContain('semantic_max_distance');
 });

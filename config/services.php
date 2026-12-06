@@ -60,14 +60,6 @@ return [
         'verification_model' => 'accounts/fireworks/models/deepseek-v4p1-flash',
         'embedding_model'    => 'nomic-ai/nomic-embed-text-v1.5',
 
-        // Homepage semantic search: max cosine distance for a node to count as
-        // a match (results beyond this are dropped in PHP after the HNSW scan).
-        // Deliberately permissive — the UI shows the match % so users judge
-        // closeness themselves. For scale (measured 2026-08-17): pure
-        // gibberish still scores distance ~0.47 against this corpus (cosine has
-        // a high noise floor), verbatim text ~0.015.
-        'semantic_max_distance' => (float) env('SEMANTIC_SEARCH_MAX_DISTANCE', 0.6),
-
         // Zero point for the user-facing match %: cosine similarity never goes
         // near 0 for English-vs-English (gibberish measures ~0.53-0.55 against
         // this corpus), so the badge rescales the floor only —
@@ -76,34 +68,26 @@ return [
         // no ceiling, no collapsed band.
         'semantic_match_floor' => (float) env('SEMANTIC_MATCH_FLOOR', 0.55),
 
-        // In-book ("find in this text") semantic search uses the SAME match %
-        // as above (SearchService::semanticMatchPercent): a query's cosine to a
-        // paragraph doesn't depend on which box asked, so the same paragraph
-        // must read the same % from the homepage and from inside its book.
-        // Until 2026-12-06 in-book had its own zero point (0.65), so a hit read
-        // ~20 points lower in the find bar than on the homepage.
+        // ONE cutoff for EVERY semantic surface (homepage, journal/shelf, /u/,
+        // in-book find bar, MCP), stated as the displayed match % from
+        // SearchService::semanticMatchPercent: a hit under it is never shown.
+        // 10% = similarity 0.595. The user likes seeing low-% hits "to an
+        // extent" (2026-12-06: tried 20, then 15, settled on 10), so it drops
+        // the 0% / single-digit noise and keeps loose-but-real matches. Prod
+        // sweep that day, for scale: gibberish topped out ~16%, the first
+        // genuinely relevant hits came in around 20%. Replaces the old
+        // homepage distance cutoff (0.6 = similarity 0.4, which admitted
+        // everything) and the separate in-book floor/cutoff pair — the same
+        // paragraph now reads the same % and passes the same bar everywhere.
         //
-        // Only the CUTOFF differs, stated in that same %: the find bar walks
-        // hits in DOCUMENT order, so a weak hit isn't sunk at the bottom — it
-        // sits between the good ones and ▲▼ stops on it. The homepage keeps
-        // low-% hits on purpose (best-first; the badge lets readers judge).
-        // 10% = similarity 0.595: drops the 0% / single-digit clutter while
-        // keeping loose-but-real hits (the user's call, 2026-12-06; for scale,
-        // the prod sweep that day had junk topping out at ~16% and the first
-        // genuinely relevant hits around 20%).
-        //
-        // Anchors on `capital` (5243 embedded nodes, measured 2026-09-21 as raw
-        // similarity — re-check if this moves), on the unified scale:
+        // In-book anchors on `capital` (measured 2026-09-21 as raw similarity):
         //   "recipes for sourdough bread"            → 0 results (all < 0.55)
         //   "why capitalism keeps breaking down"     → 29-36% (sim 0.68-0.71)
         //   "crisis of overproduction"               → 47-58% (sim 0.76-0.81)
-        //   "the tendency of the rate of profit…"    → ~64%   (sim 0.84)
         //   a sentence quoted VERBATIM from the book → ~60%   (sim 0.82)
-        //
-        // That last one is not a bug: a node is a whole PARAGRAPH, so a
-        // one-sentence query is only partially similar to the paragraph
-        // containing it. In-book hits therefore top out around 60-65%.
-        'semantic_in_book_min_match' => (int) env('SEMANTIC_IN_BOOK_MIN_MATCH', 10),
+        // In-book hits top out near 60-65%: a node is a whole PARAGRAPH, so a
+        // one-sentence query is only partially similar to it. Not a bug.
+        'semantic_min_match' => (int) env('SEMANTIC_MIN_MATCH', 10),
 
         // BYO-key inference tickets — ClientTicketTransport defaults (callers may
         // pass explicit values). Tests shrink these to avoid real waits.
