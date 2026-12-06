@@ -68,6 +68,9 @@
         <label class="ji-archive-field">about copy
             <textarea id="ji-archive-about" rows="10" placeholder="Write or paste the page copy — separate paragraphs with a blank line. The first paragraph renders large."></textarea>
         </label>
+        <label class="ji-archive-field">source site
+            <input type="url" id="ji-archive-source" placeholder="where the texts were taken from, e.g. https://www.marxists.org/" autocomplete="off" spellcheck="false">
+        </label>
         <label class="ji-archive-field">homepage section (when certified)
             <select id="ji-archive-group">
                 <option value="archive">Archives</option>

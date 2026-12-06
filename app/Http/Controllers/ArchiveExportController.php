@@ -450,7 +450,16 @@ class ArchiveExportController extends Controller
                 'url' => '/u/' . rawurlencode($corpus->citeAuthor),
             ],
             'journal' => ['label' => 'Published by', 'name' => $corpus->citeAuthor, 'url' => null],
-            default => ['label' => 'Maintained by', 'name' => $corpus->citeAuthor, 'url' => null],
+            // A maintainer archive links to where its texts were taken from
+            // (archive_sources.source_url — marxists.org, ris.org.in), the same
+            // way each of its texts links back to its own source page.
+            default => [
+                'label' => 'Maintained by',
+                'name' => $corpus->citeAuthor,
+                'url' => $corpus->scopeType === 'archive'
+                    ? (\App\Models\ArchiveSource::where('slug', $corpus->scopeId)->value('source_url') ?: null)
+                    : null,
+            ],
         };
     }
 

@@ -335,3 +335,23 @@ test('the console sets the homepage section, and saving an owner-minted archive 
     ])->assertStatus(422);
 });
 
+/* ----------------  source site: the Librarian line links where the texts came from  ---------------- */
+
+test('the archive editor saves a source site and the panel librarian links to it', function () {
+    $shelfId = archSeedShelf(1);
+    $archive = archSeedArchive($shelfId, ['display_name' => 'ArchTest Sourced']);
+    $this->loginUser(['is_admin' => true]);
+
+    $this->postJson("/api/maintainer/shelf-import/{$shelfId}/archive", [
+        'slug' => $archive->slug, 'display_name' => 'ArchTest Sourced', 'source_url' => 'javascript:alert(1)',
+    ])->assertStatus(422);
+
+    $this->postJson("/api/maintainer/shelf-import/{$shelfId}/archive", [
+        'slug' => $archive->slug, 'display_name' => 'ArchTest Sourced', 'source_url' => 'https://www.example.org/docs/',
+    ])->assertOk()->assertJsonPath('archive.source_url', 'https://www.example.org/docs/');
+
+    $this->getJson("/api/archive-export/archive/{$archive->slug}/panel")->assertOk()
+        ->assertJsonPath('librarian.label', 'Maintained by')
+        ->assertJsonPath('librarian.url', 'https://www.example.org/docs/');
+});
+

@@ -24,6 +24,9 @@ class MarxistsArchive
 
     public const DISPLAY_NAME = 'Marxists Internet Archive';
 
+    /** Where the archive's texts come from — the panel's Librarian line links here. */
+    public const SOURCE_URL = 'https://www.marxists.org/';
+
     /**
      * Authors the bulk import can list: the page on marxists.org that lists their works, and the
      * credit to assume for a page that names no author. `default_credit` is null for the
@@ -170,6 +173,7 @@ class MarxistsArchive
                 'about' => 'Texts from the <a href="https://www.marxists.org/">Marxists Internet Archive</a>, '
                     . 'a volunteer-run library of Marxist writing. Each text here links back to its page on marxists.org '
                     . 'and carries the licence that page states.',
+                'source_url' => self::SOURCE_URL,
                 'certified_at' => null,
                 'created_at' => now(),
                 'updated_at' => now(),

@@ -80,8 +80,10 @@ function countsLine(data: ArchivePanelData): string {
 function librarianSection(data: ArchivePanelData): string {
   const { label, name, url } = data.librarian ?? { label: 'Kept by', name: '', url: null };
   if (!name) return '';
+  // An external origin (a maintainer archive's source site) opens in a new tab.
+  const external = !!url && /^https?:\/\//i.test(url);
   const who = url
-    ? `<a href="${escapeHtml(url)}" style="color: var(--hyperlit-aqua); text-decoration: underline;">${escapeHtml(name)}</a>`
+    ? `<a href="${escapeHtml(url)}"${external ? ' target="_blank" rel="noopener"' : ''} style="color: var(--hyperlit-aqua); text-decoration: underline;">${escapeHtml(name)}</a>`
     : escapeHtml(name);
 
   return `

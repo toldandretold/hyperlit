@@ -29,6 +29,8 @@ class ArchiveSource extends Model
         'author_id',
         // Homepage section when certified: 'archive' or 'course' (HOMEPAGE_GROUPS).
         'homepage_group',
+        // Where the texts were taken from (https URL) — the panel's Librarian line links to it.
+        'source_url',
     ];
 
     /** The homepage sections a certified archive can be listed under. */

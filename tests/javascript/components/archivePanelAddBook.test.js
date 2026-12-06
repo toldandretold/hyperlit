@@ -69,6 +69,19 @@ describe('archive panel plus', () => {
     expect(document.querySelector('#creator-tools-content .archive-maintainer-note').textContent).toContain('public');
   });
 
+  it('a librarian link to an external source site opens in a new tab; an internal one does not', async () => {
+    document.body.innerHTML = await buildArchiveHtml({
+      ...base, librarian: { label: 'Maintained by', name: 'Marxists Internet Archive maintainers', url: 'https://www.marxists.org/' },
+    });
+    const ext = document.querySelector('.archive-librarian a');
+    expect(ext.getAttribute('href')).toBe('https://www.marxists.org/');
+    expect(ext.getAttribute('target')).toBe('_blank');
+    expect(ext.getAttribute('rel')).toBe('noopener');
+
+    document.body.innerHTML = await buildArchiveHtml({ ...base, librarian: { label: 'Curated by', name: 'sam', url: '/u/sam' } });
+    expect(document.querySelector('.archive-librarian a').hasAttribute('target')).toBe(false);
+  });
+
   it('the plus is an in-panel popover (Blank / Import) that blurs the panel, like Share', async () => {
     const { wirePanelPopover } = await import('../../../resources/js/components/sourceContainer/readerActions');
     document.body.innerHTML = `<div id="archive-container">${await buildArchiveHtml({ ...base, canAdd: true, addShelfId: SHELF })}</div>`;

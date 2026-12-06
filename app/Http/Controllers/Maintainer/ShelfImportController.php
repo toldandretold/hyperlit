@@ -371,6 +371,7 @@ class ShelfImportController extends Controller
             'about'        => 'nullable|string|max:20000',
             'certified'    => 'boolean',
             'homepage_group' => 'nullable|string|in:' . implode(',', ArchiveSource::HOMEPAGE_GROUPS),
+            'source_url'   => ['nullable', 'string', 'max:2048', 'url:http,https'],
         ]);
 
         // Authors share the /a/ namespace, and an author's page row is minted
@@ -395,6 +396,10 @@ class ShelfImportController extends Controller
         $archive->slug = $validated['slug'];
         if (! $keepBorrowedName) {
             $archive->display_name = $validated['display_name'];
+        }
+        // Where the texts came from; blank clears it.
+        if ($request->has('source_url')) {
+            $archive->source_url = ($validated['source_url'] ?? '') !== '' ? $validated['source_url'] : null;
         }
         if (! empty($validated['homepage_group'])) {
             $archive->homepage_group = $validated['homepage_group'];
@@ -436,6 +441,7 @@ class ShelfImportController extends Controller
             'about'        => $archive->about,
             'certified'    => $archive->certified_at !== null,
             'homepage_group' => $archive->homepage_group ?? 'archive',
+            'source_url'   => $archive->source_url,
             'public_page'  => '/a/' . $archive->slug,
         ];
     }
