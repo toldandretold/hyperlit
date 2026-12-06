@@ -191,6 +191,16 @@
         </h2>
         @endif
       @endif
+      @if(!empty($archiveAuthors))
+        {{-- The people this collection's texts are by (ArchiveAuthors): only
+             authors whose own /a/{slug} page is live, so every name links. Capped;
+             the rest are counted. Names are escaped. --}}
+        @php($authorCap = 30)
+        <h2 class="journal-about-meta journal-about-authors">Authors so far:
+          @foreach(array_slice($archiveAuthors, 0, $authorCap) as $au)<a href="/a/{{ $au['slug'] }}">{{ $au['name'] }}</a> ({{ number_format($au['count']) }})@if(!$loop->last), @endif @endforeach
+          @if(count($archiveAuthors) > $authorCap) and {{ count($archiveAuthors) - $authorCap }} more.@endif
+        </h2>
+      @endif
       <h2 class="journal-about-counts">{{ number_format($readable) }} document{{ $readable === 1 ? '' : 's' }} readable on Hyperlit.@if(!$shelfId) Not yet public.@endif</h2>
     </section>
     {{-- No <main> containers: homepageDisplayUnit creates a fresh .main-content

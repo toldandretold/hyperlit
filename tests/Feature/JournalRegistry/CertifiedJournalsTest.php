@@ -86,7 +86,8 @@ test('a certified journal with a readable article is listed on the homepage', fu
 
     $html = $this->get('/')->assertOk()->getContent();
 
-    expect($html)->toContain('We are currently importing, and systematically hyperciting, diamond open access journals:');
+    expect($html)->toContain('We are currently importing, and systematically hyperciting:')
+        ->toContain('Diamond open access journals');
     expect($html)->toContain('href="/j/' . $journal->slug . '"');
     expect($html)->toContain('Cert Listed Journal · 2 articles');
 });
@@ -128,7 +129,7 @@ test('with nothing certified the whole block is absent, not an empty list', func
 
     $html = $this->get('/')->assertOk()->getContent();
 
-    expect($html)->not->toContain('diamond open access journals:');
+    expect($html)->not->toContain('Diamond open access journals');
     expect($html)->not->toContain('copy-journal-list');
 });
 

@@ -7,8 +7,7 @@ use App\Http\Controllers\Maintainer\Concerns\BuildsImportLanes;
 use App\Http\Controllers\Maintainer\Concerns\ServesConversionLint;
 use App\Jobs\JournalImportActionJob;
 use App\Models\ArchiveSource;
-use App\Models\JournalSource;
-use App\Services\CanonicalVersions\AutoVersionResolver;
+use App\Services\Archives\ShelfSlugResolver;
 use App\Services\Conversion\ImportConsoleScope;
 use App\Services\Conversion\ReconvertQueue;
 use App\Services\JournalHarvest\HtmlLaneCreator;
@@ -103,7 +102,7 @@ class ShelfImportController extends Controller
     {
         $shelf = $this->publicShelf($id);
         if (! $shelf) {
-            $shelfId = $this->shelfIdForSlug($id);
+            $shelfId = app(ShelfSlugResolver::class)->shelfIdFor($id);
             if ($shelfId) {
                 return redirect("/maintainer/shelf-import/{$shelfId}");
             }
@@ -111,47 +110,6 @@ class ShelfImportController extends Controller
         }
 
         return view('maintainer-shelf-import', ['shelfId' => $shelf->id, 'shelfName' => $shelf->name]);
-    }
-
-    /** Resolve a slug to a public shelf's uuid: archive slug, unique public shelf slug, journal slug. */
-    private function shelfIdForSlug(string $slug): ?string
-    {
-        $archive = ArchiveSource::where('slug', $slug)->first();
-        if ($archive) {
-            $shelfId = DB::connection('pgsql_admin')->table('shelves')
-                ->where('id', $archive->shelf_id)
-                ->where('visibility', 'public')
-                ->value('id');
-            if ($shelfId) {
-                return $shelfId;
-            }
-        }
-
-        $bySlug = DB::connection('pgsql_admin')->table('shelves')
-            ->where('slug', $slug)
-            ->where('visibility', 'public')
-            ->limit(2)
-            ->pluck('id');
-        if ($bySlug->count() === 1) {
-            return $bySlug->first();
-        }
-
-        return $this->citedShelfForJournalSlug($slug)?->id;
-    }
-
-    /** The "Cited by:" shelf minted for a journal's hypercite-console imports, if any. */
-    private function citedShelfForJournalSlug(string $slug): ?object
-    {
-        $journal = JournalSource::where('slug', $slug)->first();
-        if (! $journal) {
-            return null;
-        }
-
-        return DB::connection('pgsql_admin')->table('shelves')
-            ->where('creator', AutoVersionResolver::CREATOR)
-            ->where('name', HarvestShelf::CITED_NAME_PREFIX . Str::limit((string) $journal->display_name, 230, '…'))
-            ->where('visibility', 'public')
-            ->first();
     }
 
     /**
@@ -412,6 +370,7 @@ class ShelfImportController extends Controller
             'display_name' => 'required|string|max:255',
             'about'        => 'nullable|string|max:20000',
             'certified'    => 'boolean',
+            'homepage_group' => 'nullable|string|in:' . implode(',', ArchiveSource::HOMEPAGE_GROUPS),
         ]);
 
         // Authors share the /a/ namespace, and an author's page row is minted
@@ -425,8 +384,21 @@ class ShelfImportController extends Controller
         }
 
         $archive = ArchiveSource::firstOrNew(['shelf_id' => $shelf->id]);
+        $identity = app(\App\Services\Archives\ArchiveIdentity::class);
+        // An OWNER-minted archive stores NULL and borrows its shelf's live name
+        // (ArchiveIdentity). The editor prefills that borrowed name, so saving
+        // it back unchanged (e.g. only to certify or set the homepage section)
+        // must not pin it — or the owner's later shelf renames stop showing.
+        $keepBorrowedName = $archive->exists
+            && $identity->isOwnerMinted($archive)
+            && $validated['display_name'] === $identity->name($archive);
         $archive->slug = $validated['slug'];
-        $archive->display_name = $validated['display_name'];
+        if (! $keepBorrowedName) {
+            $archive->display_name = $validated['display_name'];
+        }
+        if (! empty($validated['homepage_group'])) {
+            $archive->homepage_group = $validated['homepage_group'];
+        }
         // About copy may carry real HTML (links to the scraped source) — it
         // renders UNESCAPED on /a/{slug}, so the write path sanitizes (house
         // pattern: NodeHtmlSanitizer on every user-text field).
@@ -441,7 +413,16 @@ class ShelfImportController extends Controller
         // revalidate); busting it keeps this toggle live on the next request.
         \Illuminate\Support\Facades\Cache::forget(\App\Services\Archives\CertifiedArchivesQuery::CACHE_KEY);
 
-        return response()->json(['archive' => $this->archivePayload($archive)]);
+        // Certifying LISTS the archive's works into homepage search and feeds;
+        // un-certifying unlists exactly those (CertifiedListing). Idempotent, so
+        // a plain re-save is harmless.
+        $certified = $archive->certified_at !== null;
+        $changed = app(\App\Services\Archives\CertifiedListing::class)->apply((string) $shelf->id, $certified);
+
+        return response()->json([
+            'archive' => $this->archivePayload($archive),
+            ($certified ? 'listed' : 'unlisted') => $changed,
+        ]);
     }
 
     /** @return array<string, mixed> */
@@ -454,6 +435,7 @@ class ShelfImportController extends Controller
             'display_name' => app(\App\Services\Archives\ArchiveIdentity::class)->name($archive),
             'about'        => $archive->about,
             'certified'    => $archive->certified_at !== null,
+            'homepage_group' => $archive->homepage_group ?? 'archive',
             'public_page'  => '/a/' . $archive->slug,
         ];
     }

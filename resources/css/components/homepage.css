@@ -357,6 +357,16 @@ body[data-page="user"] #app-container.lava-lamp-background #logoNavWrapper {
   margin-bottom: 0.6em;
 }
 
+/* "Diamond open access journals" / "Archives" / "Courses" — a small label
+   over each list, so the intro h2 above stays the one statement */
+.welcome-copy .copy-group-heading {
+  margin: 0.9em 0 0.35em;
+  font-size: clamp(0.95rem, 1.6vw, 1.1rem);
+  font-weight: 700;
+  letter-spacing: 0.04em;
+  text-transform: uppercase;
+}
+
 /* one journal per line, no bullets. Matched to .welcome-copy h2 rather than
    inheriting: an <li> is not a heading, and the intro above it IS an h2 — the
    two must read as one block at every viewport width */

@@ -269,6 +269,38 @@ test('the archive panel offers the workbench only to the shelf owner', function 
     $this->getJson($panel)->assertOk()->assertJsonPath('curateUrl', "/a/{$shelf->slug}/hypercites");
 });
 
+test('the archive panel offers the operator consoles to an admin only — archive scope and an open shelf on a user page', function () {
+    $owner = $this->apiUser();
+    $shelf = swShelf($owner->name);
+    $panel = "/api/archive-export/archive/{$shelf->slug}/panel";
+
+    $this->getJson($panel)->assertOk()->assertJsonPath('maintainer', null); // guest
+    $this->actingAs($owner, 'sanctum');
+    $this->getJson($panel)->assertOk()->assertJsonPath('maintainer', null); // the owner is not an operator
+
+    $admin = $this->apiUser(['is_admin' => true]);
+    $this->actingAs($admin, 'sanctum');
+    $this->getJson($panel)->assertOk()
+        ->assertJsonPath('maintainer.importUrl', "/maintainer/shelf-import/{$shelf->id}")
+        ->assertJsonPath('maintainer.hypercitesUrl', "/maintainer/hypercites/shelf/{$shelf->id}");
+
+    // A user page: no consoles for the whole library, the open shelf's when named.
+    $userPanel = '/api/archive-export/user/' . rawurlencode($owner->name) . '/panel';
+    $this->getJson($userPanel)->assertOk()->assertJsonPath('maintainer', null);
+    $this->getJson($userPanel . '?shelf=' . $shelf->id)->assertOk()
+        ->assertJsonPath('maintainer.importUrl', "/maintainer/shelf-import/{$shelf->id}");
+
+    // A private shelf: the consoles can't scope it, so a note, not dead links.
+    $private = swShelf($owner->name, ['visibility' => 'private']);
+    $this->getJson($userPanel . '?shelf=' . $private->id)->assertOk()
+        ->assertJsonPath('maintainer.importUrl', null)
+        ->assertJsonPath('maintainer.note', fn ($n) => str_contains((string) $n, 'public'));
+
+    // Never for a non-admin, even with the param.
+    $this->actingAs($owner, 'sanctum');
+    $this->getJson($userPanel . '?shelf=' . $shelf->id)->assertOk()->assertJsonPath('maintainer', null);
+});
+
 // ── Ids are checked against the shelf ─────────────────────────────────────
 
 test('a candidate or run from ANOTHER shelf is not found on every verb', function () {

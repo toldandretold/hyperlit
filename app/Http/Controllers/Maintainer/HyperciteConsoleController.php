@@ -7,6 +7,7 @@ use App\Jobs\DetectHyperciteCandidatesJob;
 use App\Jobs\ImportCitedBulkJob;
 use App\Jobs\ImportCitedSourceJob;
 use App\Models\JournalSource;
+use App\Services\Archives\ShelfSlugResolver;
 use App\Services\Connections\ConnectionRefresher;
 use App\Services\Hypercites\AutoApprovePolicy;
 use App\Services\Hypercites\CandidateDetector;
@@ -148,11 +149,21 @@ class HyperciteConsoleController extends Controller
         return view('maintainer-hypercites', ['journalSlug' => null, 'shelfId' => null, 'scopeLabel' => null]);
     }
 
-    /** GET /maintainer/hypercites/{slug} — review one journal's candidates. */
+    /**
+     * GET /maintainer/hypercites/{slug} — review one journal's candidates.
+     * Any other readable slug (an archive or author page, a uniquely-named
+     * public shelf) redirects to its shelf scope's canonical uuid URL, via the
+     * same ShelfSlugResolver shelf-import uses — both consoles accept the same
+     * names. A journal slug always wins: it is checked first.
+     */
     public function show(Request $request, string $slug)
     {
         $scope = $this->journalScope($slug);
         if (! $scope) {
+            $shelfId = app(ShelfSlugResolver::class)->shelfIdFor($slug);
+            if ($shelfId) {
+                return redirect("/maintainer/hypercites/shelf/{$shelfId}");
+            }
             abort(404);
         }
 

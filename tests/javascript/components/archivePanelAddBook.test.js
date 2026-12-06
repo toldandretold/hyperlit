@@ -51,6 +51,24 @@ describe('archive panel plus', () => {
     expect(document.querySelector('#source-action-bar #archive-hypercite-workbench')).toBeNull();
   });
 
+  it('an admin gets the import + hypercite consoles in Creator Tools, without the owner workbench', async () => {
+    document.body.innerHTML = await buildArchiveHtml({
+      ...base,
+      maintainer: { importUrl: `/maintainer/shelf-import/${SHELF}`, hypercitesUrl: `/maintainer/hypercites/shelf/${SHELF}` },
+    });
+    const content = document.querySelector('#creator-tools-section #creator-tools-content');
+    expect(content).not.toBeNull();
+    expect(content.querySelector('#archive-hypercite-workbench')).toBeNull();
+    expect(content.querySelector('#archive-maintainer-import').dataset.href).toBe(`/maintainer/shelf-import/${SHELF}`);
+    expect(content.querySelector('#archive-maintainer-hypercites').dataset.href).toBe(`/maintainer/hypercites/shelf/${SHELF}`);
+  });
+
+  it('a private shelf shows the admin a note instead of console links', async () => {
+    document.body.innerHTML = await buildArchiveHtml({ ...base, maintainer: { note: 'Make this shelf public' } });
+    expect(document.getElementById('archive-maintainer-import')).toBeNull();
+    expect(document.querySelector('#creator-tools-content .archive-maintainer-note').textContent).toContain('public');
+  });
+
   it('the plus is an in-panel popover (Blank / Import) that blurs the panel, like Share', async () => {
     const { wirePanelPopover } = await import('../../../resources/js/components/sourceContainer/readerActions');
     document.body.innerHTML = `<div id="archive-container">${await buildArchiveHtml({ ...base, canAdd: true, addShelfId: SHELF })}</div>`;

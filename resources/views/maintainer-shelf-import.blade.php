@@ -68,6 +68,12 @@
         <label class="ji-archive-field">about copy
             <textarea id="ji-archive-about" rows="10" placeholder="Write or paste the page copy — separate paragraphs with a blank line. The first paragraph renders large."></textarea>
         </label>
+        <label class="ji-archive-field">homepage section (when certified)
+            <select id="ji-archive-group">
+                <option value="archive">Archives</option>
+                <option value="course">Courses</option>
+            </select>
+        </label>
         <div class="ji-archive-actions">
             <button type="button" id="ji-archive-save">save</button>
             <button type="button" id="ji-archive-certify" title="List this archive on the homepage">☆ certify</button>

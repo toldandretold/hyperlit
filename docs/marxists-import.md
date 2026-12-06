@@ -95,7 +95,7 @@ For the maintainer: list an author's works, then import them a batch at a time i
 **How a bulk-imported book differs from a pasted link**, all on purpose (`MarxistsBulkImporter`):
 
 - **Owned by the system account**, not whoever ran the command — nobody "contributed" it, so author pages show "Texts from marxists.org" and no contributor.
-- **Born public but unlisted**, like the harvested journal corpus: on the archive page, the author pages and their searches, not in the homepage feeds or homepage search until reviewed.
+- **Born public but unlisted**, like the harvested journal corpus: on the archive page, the author pages and their searches, not in the homepage feeds or homepage search until reviewed. Certifying the archive (shelf console → archive page → ☆ certify) is that review: it lists every work on the shelf (`App\Services\Archives\CertifiedListing`), and the daily `collections:sync-certified-listing` lists works imported after the press. Un-certifying unlists exactly what certify listed.
 - **On the `default` queue**, both the crawl and the conversion — a person's upload never waits behind it (`ImportQueuePriorityTest`).
 - **Public whatever licence the page states, including none** ("Licence unknown") — user decision 2026-11-23: the text is openly published on marxists.org and every copy links back to its page. `HostingPolicy` agrees (Unknown is withheld only for saved web evidence). The daily licence discovery will still look these rows up; if it ever stamps one all-rights-reserved, the hosting policy would hide it.
 - **The EPUB is stitched BEFORE the library row exists**, so a failed crawl leaves no empty public book.

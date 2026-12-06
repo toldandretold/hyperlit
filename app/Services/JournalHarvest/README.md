@@ -67,7 +67,7 @@ Re-run until it says "journal fully harvested" (each run resumes where the last 
 
 ## Step 6 — certify it, so the homepage links to it
 
-Once the journal reads well, press **☆ certify** in the header of `/maintainer/journal-import/{slug}`. That is what puts it in the homepage copy ("We are currently importing, and systematically hyperciting, diamond open access journals:"), linked to its `/j/{slug}` page with its readable-article count. It is your judgement and nothing computes it — `◆ diamond` is DOAJ's fact about APCs, this is you saying the conversions are worth a visitor's time.
+Once the journal reads well, press **☆ certify** in the header of `/maintainer/journal-import/{slug}`. That is what puts it in the homepage copy (under "We are currently importing, and systematically hyperciting:" → "Diamond open access journals"), linked to its `/j/{slug}` page with its readable-article count. It is your judgement and nothing computes it — `◆ diamond` is DOAJ's fact about APCs, this is you saying the conversions are worth a visitor's time.
 
 You never have to un-certify a journal to fix a broken one: the homepage independently drops any certified journal with no readable article, so an emptied journal disappears from it on the next request. Un-certify only when you actually want the journal off the homepage.
 

@@ -22,6 +22,12 @@ export interface ArchivePanelData {
   addShelfId?: string | null;
   /** The viewer owns the shelf behind this archive: the URL of its hypercite workbench. */
   curateUrl?: string | null;
+  /**
+   * Admin only: the operator consoles for this corpus (or, on a user page, for
+   * the shelf on screen). Absent for everyone else. `note` explains why the
+   * links are missing when the scope can't be opened in them (a private shelf).
+   */
+  maintainer?: { importUrl?: string; hypercitesUrl?: string; note?: string } | null;
   counts: {
     public_books: number;
     export_books: number;
@@ -171,12 +177,49 @@ function actionBar(data: ArchivePanelData): string {
 
 /**
  * Creator Tools — the same collapsible section (same ids, same toggle style) the
- * book panel carries, for whoever keeps the shelf behind this archive. Rendered
- * only when the server grants `curateUrl` (ShelfWorkbenchAccess). One tool today:
- * the hypercite workbench. A standalone page, so the row opens it in a new tab.
+ * book panel carries, for whoever keeps the shelf behind this archive (the
+ * hypercite workbench, granted via `curateUrl` / ShelfWorkbenchAccess) and for
+ * an admin (the operator consoles, via `maintainer`). Standalone pages, so each
+ * row opens in a new tab.
  */
+const CONSOLE_ICON = '<svg class="download-icon" viewBox="0 0 24 24" preserveAspectRatio="xMidYMid meet" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" xmlns="http://www.w3.org/2000/svg" aria-hidden="true"><rect x="3" y="4" width="18" height="16" rx="2"></rect><path d="M7 9l3 3-3 3"></path><path d="M13 15h4"></path></svg>';
+
+function consoleButton(id: string, href: string, name: string, desc: string): string {
+  return `
+          <button type="button" id="${id}" class="download-btn archive-export-btn" data-href="${escapeHtml(href)}">
+            <div class="icon-wrapper">${CONSOLE_ICON}</div>
+            <span class="export-name">${escapeHtml(name)}</span>
+            <span class="export-desc">${escapeHtml(desc)}</span>
+          </button>`;
+}
+
+/**
+ * The admin's operator consoles — the import console (conversion lanes, lint,
+ * case downloads, reconvert-all) and the hypercite console — for this corpus.
+ * Only rendered when the server sends `maintainer` (admins only).
+ */
+function maintainerTools(data: ArchivePanelData): string {
+  const m = data.maintainer;
+  if (!m) return '';
+  const rows: string[] = [];
+  if (m.importUrl) {
+    rows.push(consoleButton('archive-maintainer-import', m.importUrl, 'Import console',
+      'Conversions, lint, case downloads, reconvert — maintainer, opens in a new tab'));
+  }
+  if (m.hypercitesUrl) {
+    rows.push(consoleButton('archive-maintainer-hypercites', m.hypercitesUrl, 'Hypercite console',
+      'Detect and approve hypercites across this collection — maintainer, opens in a new tab'));
+  }
+  if (m.note) {
+    rows.push(`<p class="archive-maintainer-note" style="font-size: var(--sc-12); color: var(--color-text-secondary);">${escapeHtml(m.note)}</p>`);
+  }
+
+  return rows.join('');
+}
+
 function creatorToolsSection(data: ArchivePanelData): string {
-  if (!data.curateUrl) return '';
+  const maintainer = maintainerTools(data);
+  if (!data.curateUrl && !maintainer) return '';
 
   return `
       <div id="creator-tools-section" style="margin-top: 15px; padding-top: 15px;">
@@ -186,7 +229,7 @@ function creatorToolsSection(data: ArchivePanelData): string {
             <polyline points="6 9 12 15 18 9"></polyline>
           </svg>
         </button>
-        <div id="creator-tools-content" style="display: none;">
+        <div id="creator-tools-content" style="display: none;">${data.curateUrl ? `
           <button type="button" id="archive-hypercite-workbench" class="download-btn archive-export-btn" data-href="${escapeHtml(data.curateUrl)}">
             <div class="icon-wrapper">
               <svg class="download-icon" viewBox="0 0 122.88 122.44" preserveAspectRatio="xMidYMid meet" xmlns="http://www.w3.org/2000/svg" aria-hidden="true">
@@ -195,7 +238,7 @@ function creatorToolsSection(data: ArchivePanelData): string {
             </div>
             <span class="export-name">Hypercite workbench</span>
             <span class="export-desc">Find the citations between these texts and link them — opens in a new tab</span>
-          </button>
+          </button>` : ''}${maintainer}
         </div>
       </div>`;
 }

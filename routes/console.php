@@ -14,6 +14,14 @@ Schedule::job(\App\Jobs\UpdateHomepageJob::class)
     ->withoutOverlapping()
     ->onOneServer();
 
+// Certifying a journal/archive lists its texts (CertifiedListing); this picks up
+// texts that joined a certified collection since (a marxists:import batch, a
+// newly harvested article). Idempotent and set-based.
+Schedule::command('collections:sync-certified-listing')
+    ->dailyAt('04:50')
+    ->withoutOverlapping()
+    ->onOneServer();
+
 // Cleanup anonymous sessions daily
 Schedule::command('cleanup:anonymous-sessions')
     ->daily();

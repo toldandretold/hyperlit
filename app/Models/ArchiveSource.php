@@ -27,7 +27,12 @@ class ArchiveSource extends Model
         // maintained shelf of one person's books; author_id names the person).
         'kind',
         'author_id',
+        // Homepage section when certified: 'archive' or 'course' (HOMEPAGE_GROUPS).
+        'homepage_group',
     ];
+
+    /** The homepage sections a certified archive can be listed under. */
+    public const HOMEPAGE_GROUPS = ['archive', 'course'];
 
     protected function casts(): array
     {

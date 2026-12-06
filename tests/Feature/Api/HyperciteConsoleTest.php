@@ -38,6 +38,7 @@ function hxCleanup(): void
     hxDb()->table('footnotes')->where('book', 'LIKE', 'book_hx%')->delete();
     hxDb()->table('canonical_source')->where('title', 'LIKE', 'HX %')->delete();
     hxDb()->table('library')->where('book', 'LIKE', 'book_hx%')->delete();
+    hxDb()->table('archive_sources')->where('display_name', 'LIKE', 'HX %')->delete();
     hxDb()->table('shelf_items')->whereIn(
         'shelf_id',
         hxDb()->table('shelves')
@@ -2362,3 +2363,40 @@ test('most-cited carries the scope cited shelf once it exists', function () {
     expect($after['cited_shelf']['id'])->toBe($shelf->id);
     expect($after['cited_shelf']['name'])->toBe($shelf->name);
 });
+
+// ── Readable slugs: any archive / shelf slug reaches its shelf scope ──
+
+test('a non-journal slug redirects to its shelf scope: archive slug, unique shelf slug, uuid', function () {
+    $this->loginUser(['is_admin' => true]);
+
+    $shelf = hxSeedShelf();
+    $archiveSlug = 'hx-archive-' . Str::lower(Str::random(8));
+    hxDb()->table('archive_sources')->insert([
+        'id'           => (string) Str::uuid(),
+        'shelf_id'     => $shelf->id,
+        'slug'         => $archiveSlug,
+        'display_name' => 'HX Archive',
+        'created_at'   => now(),
+        'updated_at'   => now(),
+    ]);
+
+    $this->get('/maintainer/hypercites/' . $archiveSlug)
+        ->assertRedirect('/maintainer/hypercites/shelf/' . $shelf->id);
+    $this->get('/maintainer/hypercites/' . $shelf->slug)
+        ->assertRedirect('/maintainer/hypercites/shelf/' . $shelf->id);
+
+    // Shelf-import accepts the very same names (one resolver).
+    $this->get('/maintainer/shelf-import/' . $archiveSlug)
+        ->assertRedirect('/maintainer/shelf-import/' . $shelf->id);
+
+    // A private shelf is never a console scope, whatever it is called.
+    $private = hxSeedShelf('private');
+    $this->get('/maintainer/hypercites/' . $private->slug)->assertNotFound();
+});
+
+test('a journal slug still opens the journal itself, never a shelf', function () {
+    $this->loginUser(['is_admin' => true]);
+    $journal = hxSeedJournal();
+    $this->get('/maintainer/hypercites/' . $journal->slug)->assertOk()->assertViewIs('maintainer-hypercites');
+});
+

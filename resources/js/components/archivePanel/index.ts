@@ -49,8 +49,15 @@ class ArchivePanelManager extends ContainerManager {
     let html: string;
     let data: ArchivePanelData | null = null;
     try {
+      // On a user page with one shelf open, tell the server which — an admin's
+      // Maintainer links then point at THAT shelf's consoles. Read at open
+      // time, so switching shelf tabs needs no extra wiring.
+      const shelfHeaderId = scope.scopeType === 'user'
+        ? document.querySelector<HTMLElement>('#shelf-header[data-shelf-id]')?.dataset.shelfId
+        : undefined;
+      const shelfQuery = shelfHeaderId ? `?shelf=${encodeURIComponent(shelfHeaderId)}` : '';
       const resp = await fetch(
-        `/api/archive-export/${encodeURIComponent(scope.scopeType)}/${encodeURIComponent(scope.scopeId)}/panel`,
+        `/api/archive-export/${encodeURIComponent(scope.scopeType)}/${encodeURIComponent(scope.scopeId)}/panel${shelfQuery}`,
         { credentials: 'include' },
       );
       if (!resp.ok) throw new Error(`panel ${resp.status}`);
@@ -122,13 +129,12 @@ class ArchivePanelManager extends ContainerManager {
         });
       }
 
-      // The hypercite workbench is a standalone non-SPA page, so it opens in a
-      // new tab and the library stays where it was.
-      const workbenchBtn = container.querySelector<HTMLElement>('#archive-hypercite-workbench');
-      if (workbenchBtn?.dataset.href) {
-        const href = workbenchBtn.dataset.href;
-        workbenchBtn.addEventListener('click', () => { window.open(href, '_blank', 'noopener'); });
-      }
+      // The hypercite workbench and the admin consoles are standalone non-SPA
+      // pages, so each opens in a new tab and the library stays where it was.
+      container.querySelectorAll<HTMLElement>('#creator-tools-content [data-href]').forEach((toolBtn) => {
+        const href = toolBtn.dataset.href;
+        if (href) toolBtn.addEventListener('click', () => { window.open(href, '_blank', 'noopener'); });
+      });
 
       // Plus (keeper only): a popover in this panel, like Share — Blank or
       // Import. On a journal/archive the book it makes joins this

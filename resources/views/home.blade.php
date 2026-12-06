@@ -129,37 +129,50 @@
         
         <h1 class="copy-statement">Hyperlit is an <a href="https://github.com/toldandretold/hyperlit" tabindex="-1">open-source</a> docuverse for open-access text. Use it to grow and till the digital knowledge commons.</h1>
 
-        {{-- The journals we host, each linking to its /j/{slug} hero page (journal-scoped
-             semantic search + shelf-backed feeds). Server-rendered from the certified rows
-             in the journal registry: certified by an operator AND holding at least one
-             readable article, so this can never link to an empty journal page — see
-             CertifiedJournalsQuery and docs/journal-harvest.md. The whole block is absent
-             when nothing is certified, rather than an intro with an empty list under it.
-             Lives INSIDE .welcome-copy deliberately: that's what gets the scroll-fade mask
-             and the display:none when a feed opens. --}}
-        @if (!empty($certifiedJournals))
-          <h2 class="copy-journals-intro">We are currently importing, and systematically hyperciting, diamond open access journals:</h2>
-          <ul class="copy-journal-list">
-            @foreach ($certifiedJournals as $journal)
-              <li><a href="/j/{{ $journal['slug'] }}" tabindex="-1">{{ $journal['display_name'] }} · {{ $journal['readable'] }} article{{ $journal['readable'] === 1 ? '' : 's' }} <span class="open-icon">↗</span></a></li>
-            @endforeach
-          </ul>
-        @endif
+        {{-- What we are importing and systematically hyperciting, in up to three
+             groups: the journals we host (/j/{slug}, certified registry rows —
+             CertifiedJournalsQuery, docs/journal-harvest.md), then certified
+             archives split by their homepage section (archive_sources.homepage_group:
+             curated ARCHIVES and reading-list COURSES, both /a/{slug} —
+             CertifiedArchivesQuery, docs/web-scrape-import.md). Every row is
+             certified by an operator AND holds at least one readable text, so
+             this never links to an empty page. A group is absent when empty, and
+             the intro is absent when all three are (never an intro over nothing).
+             copy-journal-list keeps meaning "journals": the journal tests assert
+             its ABSENCE when nothing is certified, and an archive must not trip
+             that. Lives INSIDE .welcome-copy deliberately: that's what gets the
+             scroll-fade mask and the display:none when a feed opens. --}}
+        @php($homeCourses = array_values(array_filter($certifiedArchives ?? [], fn ($a) => ($a['group'] ?? 'archive') === 'course')))
+        @php($homeArchives = array_values(array_filter($certifiedArchives ?? [], fn ($a) => ($a['group'] ?? 'archive') !== 'course')))
+        @if (!empty($certifiedJournals) || !empty($homeArchives) || !empty($homeCourses))
+          <h2 class="copy-journals-intro">We are currently importing, and systematically hyperciting:</h2>
 
-        {{-- The hypertext archives we curate, each linking to its /a/{slug} hero
-             page. Same shape and gates as the journal list above (certified AND
-             at least one readable document — CertifiedArchivesQuery), and the
-             same absent-when-empty rule. Own list class deliberately: the
-             journal tests assert copy-journal-list's ABSENCE when nothing is
-             certified, and an archive must not trip that. See
-             docs/web-scrape-import.md. --}}
-        @if (!empty($certifiedArchives))
-          <h2 class="copy-journals-intro">…and building hypertext archives:</h2>
-          <ul class="copy-archive-list">
-            @foreach ($certifiedArchives as $archive)
-              <li><a href="/a/{{ $archive['slug'] }}" tabindex="-1">{{ $archive['display_name'] }} · {{ $archive['readable'] }} document{{ $archive['readable'] === 1 ? '' : 's' }} <span class="open-icon">↗</span></a></li>
-            @endforeach
-          </ul>
+          @if (!empty($certifiedJournals))
+            <h3 class="copy-group-heading">Diamond open access journals</h3>
+            <ul class="copy-journal-list">
+              @foreach ($certifiedJournals as $journal)
+                <li><a href="/j/{{ $journal['slug'] }}" tabindex="-1">{{ $journal['display_name'] }} · {{ $journal['readable'] }} article{{ $journal['readable'] === 1 ? '' : 's' }} <span class="open-icon">↗</span></a></li>
+              @endforeach
+            </ul>
+          @endif
+
+          @if (!empty($homeArchives))
+            <h3 class="copy-group-heading">Archives</h3>
+            <ul class="copy-archive-list">
+              @foreach ($homeArchives as $archive)
+                <li><a href="/a/{{ $archive['slug'] }}" tabindex="-1">{{ $archive['display_name'] }} · {{ $archive['readable'] }} document{{ $archive['readable'] === 1 ? '' : 's' }} <span class="open-icon">↗</span></a></li>
+              @endforeach
+            </ul>
+          @endif
+
+          @if (!empty($homeCourses))
+            <h3 class="copy-group-heading">Courses</h3>
+            <ul class="copy-archive-list copy-course-list">
+              @foreach ($homeCourses as $course)
+                <li><a href="/a/{{ $course['slug'] }}" tabindex="-1">{{ $course['display_name'] }} · {{ $course['readable'] }} text{{ $course['readable'] === 1 ? '' : 's' }} <span class="open-icon">↗</span></a></li>
+              @endforeach
+            </ul>
+          @endif
         @endif
 
         {{-- The docuverse itself: the CONNECTED CORE of the public library as the

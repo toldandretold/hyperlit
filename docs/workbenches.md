@@ -45,6 +45,12 @@ A long review session is covered end to end by `tests/e2e/specs/maintainer/hyper
 - **Admin** means `users.is_admin`, read by `User::isAdmin()` over `pgsql_admin`. The column is not mass-assignable.
 - The gate is on the route GROUP, and `tests/Feature/Architecture/MaintainerRoutesAdminOnlyTest.php` walks the real route table to prove every route carries it. Before this, each controller repeated the check and a forgotten one was a public page.
 
+## Getting to a collection's consoles
+
+- **From the page.** The archive panel (the `#archiveRef` button on `/j/{slug}`, `/a/{slug}` and `/u/{name}` with a shelf tab open) shows an admin an "Import console" and a "Hypercite console" row inside Creator Tools. The server decides, sending `maintainer` in the panel payload to admins only (`ArchiveExportController::maintainerLinksFor`). On a user page the panel names the shelf on screen with `?shelf=` (read from `#shelf-header[data-shelf-id]`). A private shelf gets a note instead of links, because both consoles scope only PUBLIC shelves. A shelf owner who is not an admin still sees only their own hypercite workbench.
+- **By name.** `/maintainer/shelf-import/{slug}` and `/maintainer/hypercites/{slug}` accept the same readable names: a journal slug (the hypercite console opens the journal itself), an archive or author-page slug, a uniquely-named public shelf slug, or a uuid. Both resolve through `App\Services\Archives\ShelfSlugResolver` and redirect to the canonical uuid URL, so the two consoles never disagree about what a name means.
+- **Homepage listing.** Certifying an archive in the shelf console's "archive page" editor lists it on the homepage. The editor's "homepage section" puts it under Archives or Courses (`archive_sources.homepage_group`). Saving an owner-minted archive with its prefilled name does not pin that name; it keeps borrowing the shelf's live name.
+
 ## The shelf-owner hypercite workbench
 
 A shelf published as an archive (`/a/{slug}`) makes its owner the keeper of a small library, so the hypercite workbench is open to them on their own shelf at `/a/{slug}/hypercites`, reached from the archive panel's Creator Tools section.

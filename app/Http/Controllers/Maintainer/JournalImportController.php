@@ -231,9 +231,15 @@ class JournalImportController extends Controller
         // — the liveness the list had back when it ran uncached.
         \Illuminate\Support\Facades\Cache::forget(\App\Services\JournalHarvest\CertifiedJournalsQuery::CACHE_KEY);
 
+        // Certifying LISTS the journal's articles (one chosen version each — the
+        // shelf's members) into homepage search and feeds; un-certifying unlists
+        // exactly those. CertifiedListing has the rules.
+        $changed = app(\App\Services\Archives\CertifiedListing::class)->apply($journal->shelf_id, $certified);
+
         return response()->json([
             'certified'    => $journal->certified_at !== null,
             'certified_at' => $journal->certified_at?->toIso8601String(),
+            ($certified ? 'listed' : 'unlisted') => $changed,
         ]);
     }
 

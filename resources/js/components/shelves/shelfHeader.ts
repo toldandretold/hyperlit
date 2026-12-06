@@ -106,6 +106,12 @@ export function showShelfHeader(opts: any) {
     const header = document.createElement('div');
     header.id = 'shelf-header';
     header.className = 'shelf-header';
+    // Which real shelf is on screen — the archive panel reads this at open
+    // time to scope its admin Maintainer links (import / hypercite consoles)
+    // to this shelf rather than the whole library. Not the Library/All views.
+    if (shelfId && !isSystemShelf) {
+        header.dataset.shelfId = String(shelfId);
+    }
     // The owner's own ordinary shelf is a DROP TARGET: a file dropped on the
     // page while it's open imports straight onto it (fileDropTarget reads
     // these). Not system shelves (Library/All), and not the derived kinds —

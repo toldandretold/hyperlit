@@ -2256,6 +2256,7 @@ function wireArchivePanel(): void {
   const slugInput = el<HTMLInputElement>('ji-archive-slug');
   const nameInput = el<HTMLInputElement>('ji-archive-name');
   const aboutInput = el<HTMLTextAreaElement>('ji-archive-about');
+  const groupInput = el<HTMLSelectElement>('ji-archive-group');
   const saveBtn = el<HTMLButtonElement>('ji-archive-save');
   const certifyBtn = el<HTMLButtonElement>('ji-archive-certify');
   const pageLink = el<HTMLAnchorElement>('ji-archive-link');
@@ -2264,11 +2265,12 @@ function wireArchivePanel(): void {
   let certified = false;
   let loaded = false;
 
-  const paint = (archive: { slug: string; display_name: string; about: string | null; certified: boolean; public_page: string } | null): void => {
+  const paint = (archive: { slug: string; display_name: string; about: string | null; certified: boolean; homepage_group?: string; public_page: string } | null): void => {
     if (archive) {
       slugInput.value = archive.slug;
       nameInput.value = archive.display_name;
       aboutInput.value = archive.about ?? '';
+      groupInput.value = archive.homepage_group === 'course' ? 'course' : 'archive';
       certified = archive.certified;
       pageLink.href = archive.public_page;
       pageLink.hidden = false;
@@ -2333,6 +2335,7 @@ function wireArchivePanel(): void {
           display_name: displayName,
           about: aboutInput.value.trim() || null,
           certified,
+          homepage_group: groupInput.value,
         }),
       });
       const data = await resp.json().catch(() => ({}));

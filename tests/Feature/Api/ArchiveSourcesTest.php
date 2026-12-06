@@ -29,7 +29,14 @@ function archDb()
 
 function archCleanup(): void
 {
+    $authorIds = archDb()->table('authors')->where('display_name', 'LIKE', 'ArchTest %')->pluck('id');
+    if ($authorIds->isNotEmpty()) {
+        archDb()->table('book_authors')->whereIn('author_id', $authorIds)->delete();
+        archDb()->table('archive_sources')->whereIn('author_id', $authorIds)->delete();
+        archDb()->table('authors')->whereIn('id', $authorIds)->delete();
+    }
     archDb()->table('archive_sources')->where('display_name', 'LIKE', 'ArchTest %')->delete();
+    archDb()->table('archive_sources')->where('slug', 'LIKE', 'archtest-%')->delete();
     $shelfIds = archDb()->table('shelves')->where('name', 'LIKE', 'ArchTest %')->pluck('id');
     if ($shelfIds->isNotEmpty()) {
         archDb()->table('shelf_items')->whereIn('shelf_id', $shelfIds)->delete();
@@ -231,3 +238,100 @@ test('a slug naming another archive is refused, as is a non-public shelf', funct
         'slug' => 'Bad Slug!', 'display_name' => 'ArchTest Bad',
     ])->assertStatus(422);
 });
+
+/* ----------------  "Authors so far" on a collection archive  ---------------- */
+
+/** An author with a live (public) author page, linked to $books. Returns the page slug. */
+function archSeedAuthor(string $name, array $books, bool $withPage = true): string
+{
+    $authorId = (string) Str::uuid();
+    $slug = 'archtest-au-' . Str::lower(Str::random(6));
+    archDb()->table('authors')->insert(['id' => $authorId, 'slug' => $slug, 'display_name' => $name]);
+    foreach ($books as $book) {
+        archDb()->table('book_authors')->insert(['book' => $book, 'author_id' => $authorId, 'role' => 'author', 'source' => 'import']);
+    }
+    if ($withPage) {
+        $pageShelf = archSeedShelf(0);
+        archDb()->table('archive_sources')->insert([
+            'id' => (string) Str::uuid(), 'shelf_id' => $pageShelf, 'slug' => $slug, 'display_name' => null,
+            'kind' => 'author', 'author_id' => $authorId, 'created_at' => now(), 'updated_at' => now(),
+        ]);
+    }
+
+    return $slug;
+}
+
+test('a collection archive names its authors, each linking to their author page', function () {
+    $shelfId = archSeedShelf(3);
+    $archive = archSeedArchive($shelfId);
+    $books = archDb()->table('shelf_items')->where('shelf_id', $shelfId)->pluck('book')->all();
+
+    $marx = archSeedAuthor('ArchTest Marx', [$books[0], $books[1]]);
+    $lenin = archSeedAuthor('ArchTest Lenin', [$books[2]]);
+    archSeedAuthor('ArchTest Pageless', [$books[2]], withPage: false); // no page → no link, no name
+
+    $html = $this->get('/a/' . $archive->slug)->assertOk()->getContent();
+
+    expect($html)->toContain('Authors so far:')
+        ->toContain('<a href="/a/' . $marx . '">ArchTest Marx</a> (2)')
+        ->toContain('<a href="/a/' . $lenin . '">ArchTest Lenin</a> (1)')
+        ->not->toContain('ArchTest Pageless');
+    // Most texts first.
+    expect(strpos($html, 'ArchTest Marx'))->toBeLessThan(strpos($html, 'ArchTest Lenin'));
+});
+
+test('an author page does not get an authors line', function () {
+    $shelfId = archSeedShelf(1);
+    $book = archDb()->table('shelf_items')->where('shelf_id', $shelfId)->value('book');
+    $authorId = (string) Str::uuid();
+    archDb()->table('authors')->insert(['id' => $authorId, 'slug' => 'archtest-solo-' . Str::lower(Str::random(5)), 'display_name' => 'ArchTest Solo']);
+    archDb()->table('book_authors')->insert(['book' => $book, 'author_id' => $authorId, 'role' => 'author', 'source' => 'import']);
+    $page = archSeedArchive($shelfId, ['kind' => 'author', 'author_id' => $authorId, 'display_name' => null]);
+
+    $this->get('/a/' . $page->slug)->assertOk()->assertDontSee('Authors so far:');
+});
+
+/* ----------------  homepage sections: archives vs courses  ---------------- */
+
+test('the homepage groups certified archives into Archives and Courses under one intro', function () {
+    archSeedArchive(archSeedShelf(2), ['display_name' => 'ArchTest Collection']);
+    archSeedArchive(archSeedShelf(1), ['display_name' => 'ArchTest Reading List', 'homepage_group' => 'course']);
+
+    $html = $this->get('/')->assertOk()->getContent();
+
+    expect($html)->toContain('We are currently importing, and systematically hyperciting:')
+        ->toContain('>Archives</h3>')
+        ->toContain('>Courses</h3>')
+        ->toContain('ArchTest Collection · 2 documents')
+        ->toContain('ArchTest Reading List · 1 text');
+    // Each lands under its own heading.
+    $courses = strpos($html, '>Courses</h3>');
+    expect(strpos($html, 'ArchTest Collection'))->toBeLessThan($courses)
+        ->and(strpos($html, 'ArchTest Reading List'))->toBeGreaterThan($courses);
+});
+
+test('the console sets the homepage section, and saving an owner-minted archive does not pin its borrowed name', function () {
+    $shelfId = archSeedShelf(1);
+    $shelfName = archDb()->table('shelves')->where('id', $shelfId)->value('name');
+    $archive = archSeedArchive($shelfId, ['display_name' => null, 'about' => null, 'certified_at' => null]);
+    $this->loginUser(['is_admin' => true]);
+
+    $this->getJson("/api/maintainer/shelf-import/{$shelfId}/archive")->assertOk()
+        ->assertJsonPath('archive.display_name', $shelfName)
+        ->assertJsonPath('archive.homepage_group', 'archive');
+
+    // Prefilled name sent back unchanged, plus certify + Courses.
+    $this->postJson("/api/maintainer/shelf-import/{$shelfId}/archive", [
+        'slug' => $archive->slug, 'display_name' => $shelfName, 'certified' => true, 'homepage_group' => 'course',
+    ])->assertOk()->assertJsonPath('archive.homepage_group', 'course');
+
+    $row = DB::table('archive_sources')->where('shelf_id', $shelfId)->first();
+    expect($row->display_name)->toBeNull()   // still borrowing the shelf's live name
+        ->and($row->homepage_group)->toBe('course')
+        ->and($row->certified_at)->not->toBeNull();
+
+    $this->postJson("/api/maintainer/shelf-import/{$shelfId}/archive", [
+        'slug' => $archive->slug, 'display_name' => $shelfName, 'homepage_group' => 'lecture',
+    ])->assertStatus(422);
+});
+

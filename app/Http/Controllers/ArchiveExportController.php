@@ -36,7 +36,7 @@ class ArchiveExportController extends Controller
      * Panel data: synthesized archive bibtex + counts. Client formats the
      * citation with the same bibtex pipeline as the per-book source panel.
      */
-    public function panel(string $scopeType, string $scopeId)
+    public function panel(Request $request, string $scopeType, string $scopeId)
     {
         $scopeId = rawurldecode($scopeId);
         $audience = $this->audienceFor($scopeType, $scopeId);
@@ -70,6 +70,9 @@ class ArchiveExportController extends Controller
             // Decided by ShelfWorkbenchAccess — the same check the page and its
             // API apply — so the button never offers a page that will 404.
             'curateUrl' => $this->curateUrlFor($scopeType, $scopeId),
+            // Admins only: the operator consoles for this corpus (or, on a user
+            // page, for the shelf on screen — `?shelf=`). Null for everyone else.
+            'maintainer' => $this->maintainerLinksFor($scopeType, $scopeId, $request->query('shelf')),
             'counts' => [
                 'public_books' => $publicBooks,
                 'export_books' => count($corpus->books),
@@ -119,6 +122,58 @@ class ArchiveExportController extends Controller
             ->canCurate((string) $archive->shelf_id, $viewer)
             ? "/a/{$archive->slug}/hypercites"
             : null;
+    }
+
+    /**
+     * The import console (conversion lanes, lint, case downloads, reconvert)
+     * and the hypercite console for this scope — ADMINS ONLY, never a
+     * shelf owner (the owner's door is `curateUrl`). Both consoles scope only
+     * PUBLIC shelves, so a private shelf gets a note instead of links that
+     * would 404. A user scope has no consoles of its own: only a shelf open on
+     * the page (`?shelf=`, a uuid the client read from #shelf-header) does.
+     *
+     * @return ?array{importUrl?: string, hypercitesUrl?: string, note?: string}
+     */
+    private function maintainerLinksFor(string $scopeType, string $scopeId, mixed $shelfParam): ?array
+    {
+        $viewer = Auth::guard('sanctum')->user();
+        if (! $viewer || ! $viewer->isAdmin()) {
+            return null;
+        }
+
+        if ($scopeType === 'journal') {
+            if (! \App\Models\JournalSource::where('slug', $scopeId)->exists()) {
+                return null;
+            }
+            $slug = rawurlencode($scopeId);
+
+            return [
+                'importUrl'     => "/maintainer/journal-import/{$slug}",
+                'hypercitesUrl' => "/maintainer/hypercites/{$slug}",
+            ];
+        }
+
+        $shelfId = match ($scopeType) {
+            'archive' => \App\Models\ArchiveSource::where('slug', $scopeId)->value('shelf_id'),
+            'user'    => is_string($shelfParam) && \Illuminate\Support\Str::isUuid($shelfParam) ? $shelfParam : null,
+            default   => null,
+        };
+        if (! $shelfId) {
+            return null;
+        }
+
+        $shelf = DB::connection('pgsql_admin')->table('shelves')->where('id', $shelfId)->first(['id', 'visibility']);
+        if (! $shelf) {
+            return null;
+        }
+        if ($shelf->visibility !== 'public') {
+            return ['note' => 'Make this shelf public to open it in the import and hypercite consoles.'];
+        }
+
+        return [
+            'importUrl'     => "/maintainer/shelf-import/{$shelf->id}",
+            'hypercitesUrl' => "/maintainer/hypercites/shelf/{$shelf->id}",
+        ];
     }
 
     /** @return array{canAdd: bool, addShelfId: ?string} */

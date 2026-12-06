@@ -22,7 +22,7 @@ use Illuminate\Support\Facades\Cache;
  */
 class CertifiedArchivesQuery
 {
-    public const CACHE_KEY = 'certified-archives-homepage:v1';
+    public const CACHE_KEY = 'certified-archives-homepage:v2';
 
     private const CACHE_TTL = 900;
 
@@ -33,7 +33,7 @@ class CertifiedArchivesQuery
     }
 
     /**
-     * @return array<int, array{slug: string, display_name: string, readable: int}>
+     * @return array<int, array{slug: string, display_name: string, readable: int, group: string}>
      */
     public function forHomepage(): array
     {
@@ -44,7 +44,7 @@ class CertifiedArchivesQuery
         );
     }
 
-    /** @return array<int, array{slug: string, display_name: string, readable: int}> */
+    /** @return array<int, array{slug: string, display_name: string, readable: int, group: string}> */
     private function build(): array
     {
         $archives = ArchiveSource::query()
@@ -69,6 +69,8 @@ class CertifiedArchivesQuery
                 'slug'         => $a->slug,
                 'display_name' => $identity->name($a),
                 'readable'     => $counts[$a->id] ?? 0,
+                // Homepage section: 'archive' or 'course' (ArchiveSource::HOMEPAGE_GROUPS).
+                'group'        => in_array($a->homepage_group, ArchiveSource::HOMEPAGE_GROUPS, true) ? $a->homepage_group : 'archive',
             ])
             ->filter(fn (array $row) => $row['readable'] > 0)
             ->sortBy('display_name', SORT_NATURAL | SORT_FLAG_CASE)

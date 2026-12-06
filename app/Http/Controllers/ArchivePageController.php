@@ -187,6 +187,9 @@ class ArchivePageController extends Controller
             'authorSources'   => $shelfId && \App\Services\Shelves\AuthorShelf::isAuthorArchive($archive)
                 ? app(\App\Services\Authors\AuthorPageSources::class)->forShelf($shelfId)
                 : null,
+            // A collection archive names the people its texts are by, each
+            // linking to their author page (ArchiveAuthors) — "Authors so far".
+            'archiveAuthors'  => $shelfId ? app(\App\Services\Archives\ArchiveAuthors::class)->forArchive($archive) : [],
             'archiveEdit'     => $canEdit ? [
                 'shelfId'     => $archive->shelf_id,
                 'name'        => $name,
