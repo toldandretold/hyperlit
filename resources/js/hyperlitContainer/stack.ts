@@ -157,6 +157,30 @@ export function renderedStackBookId(): string | null {
 // container entry, on the page I am still on" from a move to another page of
 // the same structure (/j/x → /j/y).
 let stackOriginPath: string | null = null;
+
+// The pathname a container-stack RESTORE (restoreContainerStack) began on. A restore is async
+// (sub-book loads, a 300ms wait per stacked layer) and every layer it opens writes the stack into
+// the CURRENT history entry via replaceState. Under a rapid back/forward burst the browser moves
+// to another entry mid-restore — the cross-book hypercite tour's back(book B, container open) →
+// forward(book A) — and the still-running book-B restore then stamped book B's containerStack +
+// `?cs=1` onto book A's entry. Back/forward then reopened a book-B container over whatever was
+// rendered, and the desync left `#ref-overlay` blocking every click. The book is the first path
+// segment (`/based/…` stays `based`), so a cross-book move is what reads as stale.
+let restoreOriginPath: string | null = null;
+const firstPathSegment = (p: string): string => p.split('/').filter(Boolean)[0] || '';
+
+/** Open a restore scope; call the returned function (in a finally) to close it. */
+export function beginStackRestore(): () => void {
+  const prev = restoreOriginPath;
+  restoreOriginPath = window.location.pathname;
+  return () => { restoreOriginPath = prev; };
+}
+
+/** True when a restore is in progress but the URL has since moved to a different book. */
+export function isStackRestoreStale(): boolean {
+  return restoreOriginPath !== null
+    && firstPathSegment(window.location.pathname) !== firstPathSegment(restoreOriginPath);
+}
 export function getStackOriginPath(): string | null {
   return layers.length > 0 ? stackOriginPath : null;
 }
@@ -415,6 +439,13 @@ export function serializeStack() {
 export function syncStackToHistoryState({ pushHistoryEntry = false, urlOverride = null }: any = {}) {
   const serialized = serializeStack();
   const depth = serialized?.length ?? 0;
+
+  // A restore that the browser has walked away from must not write into the entry it now sits
+  // on — see beginStackRestore. The DOM it built is torn down by the popstate reconcile.
+  if (isStackRestoreStale()) {
+    verbose.nav(`📚 Stack history write SKIPPED — restore began on ${restoreOriginPath}, URL is now ${window.location.pathname}`, 'hyperlitContainer/stack.ts');
+    return;
+  }
 
   // Build the URL we'll write to the (new or current) history entry.
   // When `urlOverride` is supplied, the caller has already computed the

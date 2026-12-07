@@ -173,7 +173,7 @@ def process_whole_document_footnotes(soup, book_id, consumed=None):
         identifier = number_match.group(2) or number_match.group(3)
 
         # Extract content from inner HTML to preserve <a>, <em> etc.
-        first_inner_html = ''.join(str(c) for c in first_element.children)
+        first_inner_html = first_element.decode_contents()
         html_match = re.search(r'^\s*(\[\^?\d+\]|\^\d+)\s*[:.]\s*(.*)', first_inner_html, re.DOTALL)
         first_content = html_match.group(2).strip() if html_match else number_match.group(4).strip()
 
@@ -284,7 +284,7 @@ def process_sequential_footnotes(soup, book_id, consumed=None):
             identifier = number_match.group(2) or number_match.group(3)
 
             # Extract content from inner HTML to preserve <a>, <em> etc.
-            first_inner_html = ''.join(str(c) for c in first_element.children)
+            first_inner_html = first_element.decode_contents()
             html_match = re.search(r'^\s*(\[\^?\d+\]|\^\d+)\s*[:.]\s*(.*)', first_inner_html, re.DOTALL)
             first_content = html_match.group(2).strip() if html_match else number_match.group(4).strip()
 

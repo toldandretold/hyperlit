@@ -2,11 +2,11 @@
   "meta": {
     "dbName": "MarkdownDB",
     "dbVersion": 28,
-    "fnCount": 2091,
+    "fnCount": 2094,
     "moduleCount": 435,
     "storeCount": 10,
     "tableCount": 10,
-    "edgeCount": 4359,
+    "edgeCount": 4363,
     "sources": [
       "exported functions (TS AST)",
       "indexedDB layer + hyperlights/hypercites/divEditor (DOM↔IDB modules)",
@@ -11648,6 +11648,14 @@
       "leaf": false
     },
     {
+      "id": "hyperlitContainer/stack:beginStackRestore",
+      "label": "beginStackRestore",
+      "kind": "fn",
+      "stage": "hyperlitContainer",
+      "module": "hyperlitContainer/stack",
+      "leaf": true
+    },
+    {
       "id": "hyperlitContainer/stack:clear",
       "label": "clear",
       "kind": "fn",
@@ -11754,6 +11762,14 @@
     {
       "id": "hyperlitContainer/stack:isStackPopping",
       "label": "isStackPopping",
+      "kind": "fn",
+      "stage": "hyperlitContainer",
+      "module": "hyperlitContainer/stack",
+      "leaf": true
+    },
+    {
+      "id": "hyperlitContainer/stack:isStackRestoreStale",
+      "label": "isStackRestoreStale",
       "kind": "fn",
       "stage": "hyperlitContainer",
       "module": "hyperlitContainer/stack",
@@ -17817,6 +17833,14 @@
       "leaf": true
     },
     {
+      "id": "SPA/navigation/pathways/BookToBookTransition:popstateEntryMovedOn",
+      "label": "popstateEntryMovedOn",
+      "kind": "fn",
+      "stage": "SPA",
+      "module": "SPA/navigation/pathways/BookToBookTransition",
+      "leaf": true
+    },
+    {
       "id": "SPA/navigation/pathways/DifferentTemplateTransition:DifferentTemplateTransition.detectTargetStructure",
       "label": "DifferentTemplateTransition.detectTargetStructure",
       "kind": "fn",
@@ -22042,6 +22066,7 @@
       "stage": "hyperlitContainer",
       "band": "capture",
       "fnIds": [
+        "hyperlitContainer/stack:beginStackRestore",
         "hyperlitContainer/stack:clear",
         "hyperlitContainer/stack:createStackedContainerDOM",
         "hyperlitContainer/stack:dumpLayersForDiagnostics",
@@ -22055,6 +22080,7 @@
         "hyperlitContainer/stack:isReaderPage",
         "hyperlitContainer/stack:isStackPopPending",
         "hyperlitContainer/stack:isStackPopping",
+        "hyperlitContainer/stack:isStackRestoreStale",
         "hyperlitContainer/stack:isStacked",
         "hyperlitContainer/stack:popLayer",
         "hyperlitContainer/stack:popTopLayer",
@@ -24045,7 +24071,8 @@
         "SPA/navigation/pathways/BookToBookTransition:BookToBookTransition.replacePageContent",
         "SPA/navigation/pathways/BookToBookTransition:BookToBookTransition.reuseShellForClientOnly",
         "SPA/navigation/pathways/BookToBookTransition:BookToBookTransition.updateUrl",
-        "SPA/navigation/pathways/BookToBookTransition:BookToBookTransition.updateUrlWithStatePreservation"
+        "SPA/navigation/pathways/BookToBookTransition:BookToBookTransition.updateUrlWithStatePreservation",
+        "SPA/navigation/pathways/BookToBookTransition:popstateEntryMovedOn"
       ]
     },
     {
@@ -40951,6 +40978,18 @@
       "dataPath": true
     },
     {
+      "id": "hyperlitContainer/history:restoreContainerStack__call__hyperlitContainer/stack:beginStackRestore",
+      "source": "hyperlitContainer/history:restoreContainerStack",
+      "target": "hyperlitContainer/stack:beginStackRestore",
+      "rel": "call"
+    },
+    {
+      "id": "hyperlitContainer/history:restoreContainerStack__call__hyperlitContainer/stack:isStackRestoreStale",
+      "source": "hyperlitContainer/history:restoreContainerStack",
+      "target": "hyperlitContainer/stack:isStackRestoreStale",
+      "rel": "call"
+    },
+    {
       "id": "hyperlitContainer/history:restoreContainerStack__call__scrolling/internalNav:navigateToInternalId",
       "source": "hyperlitContainer/history:restoreContainerStack",
       "target": "scrolling/internalNav:navigateToInternalId",
@@ -41743,6 +41782,12 @@
       "id": "hyperlitContainer/stack:stackOwnerBookId__call__hyperlitContainer/stack:isReaderPage",
       "source": "hyperlitContainer/stack:stackOwnerBookId",
       "target": "hyperlitContainer/stack:isReaderPage",
+      "rel": "call"
+    },
+    {
+      "id": "hyperlitContainer/stack:syncStackToHistoryState__call__hyperlitContainer/stack:isStackRestoreStale",
+      "source": "hyperlitContainer/stack:syncStackToHistoryState",
+      "target": "hyperlitContainer/stack:isStackRestoreStale",
       "rel": "call"
     },
     {
@@ -49134,6 +49179,12 @@
       "source": "SPA/navigation/pathways/BookToBookTransition:BookToBookTransition.reuseShellForClientOnly",
       "target": "dom",
       "rel": "domwrite"
+    },
+    {
+      "id": "SPA/navigation/pathways/BookToBookTransition:BookToBookTransition.updateUrlWithStatePreservation__call__SPA/navigation/pathways/BookToBookTransition:popstateEntryMovedOn",
+      "source": "SPA/navigation/pathways/BookToBookTransition:BookToBookTransition.updateUrlWithStatePreservation",
+      "target": "SPA/navigation/pathways/BookToBookTransition:popstateEntryMovedOn",
+      "rel": "call"
     },
     {
       "id": "SPA/navigation/pathways/DifferentTemplateTransition:DifferentTemplateTransition.detectTargetStructure__call__SPA/navigation/utils/structureDetection:nonBookPrefixStructure",

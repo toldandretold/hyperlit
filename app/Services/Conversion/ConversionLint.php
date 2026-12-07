@@ -72,7 +72,7 @@ class ConversionLint
      * Bump when a detector's behaviour changes: stored results (conversion_lint_results) carry
      * the version they were computed with and are recomputed when it moves.
      */
-    public const VERSION = 14;
+    public const VERSION = 15;
 
     /**
      * A finding's `cause`, when it is not the converter's doing: the source prints it this way.
@@ -1168,8 +1168,15 @@ class ConversionLint
                 if (mb_strlen($c) < 12 || mb_strlen($c) > 100) {
                     continue;
                 }
-                if (str_starts_with($c, '(') || preg_match('/^(?:ibid|see|cf|op\. cit)\b/i', $c)) {
-                    continue;    // citations repeat by nature
+                // Citations repeat by nature — also behind the note's own number ("[12] Ibid., 34.").
+                if (str_starts_with($c, '(') || preg_match('/^(?:\[?\d{1,4}[\].)]?\s*)?(?:ibid|see|cf|op\. cit)\b/i', $c)) {
+                    continue;
+                }
+                if (preg_match('/^\p{Lu}[\p{Lu} .\'’-]{1,30}(?:\s*\([^)]{1,30}\))?:\s*\S/u', $c)) {
+                    continue;    // "TROTSKY: Yes." / "GOLDMAN (reading): …" — a transcript's speaker lines (The Case of Leon Trotsky)
+                }
+                if (preg_match('/^\p{Lu}[\p{L}\'’ ,;-]*[.!?]$/u', $c)) {
+                    continue;    // "That is all." — a plain sentence; a running head carries a number, ©, | or / instead
                 }
                 if (!preg_match('/\p{L}{4,}/u', $c)) {
                     continue;

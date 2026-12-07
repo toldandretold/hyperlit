@@ -36,8 +36,8 @@ _BLOCKS = ('p', 'li', 'h1', 'h2', 'h3', 'h4', 'h5', 'h6', 'td', 'th', 'dd', 'dt'
 _CONTAINERS = ('p', 'li', 'table', 'blockquote', 'div', 'ul', 'ol', 'dl', 'h1', 'h2', 'h3', 'h4', 'h5', 'h6')
 # A note marker as printed: a number, one or two letters, a roman numeral, a star/dagger run, a starred
 # or lettered number — bare, bracketed or with its full stop.
-_MARKER_RE = re.compile(r'^[\[(]?\s*(?:\d{1,4}[a-z*†‡]{0,3}|[a-z]{1,2}|[ivxlc]{1,6}|[*†‡§¶#+]{1,6}\d{0,3})\s*[\])]?\.?$', re.I)
-_BRACKET_MARKER_RE = re.compile(r'[\[(]\s*(?:\d{1,4}[a-z*†‡]{0,3}|[a-z]{1,2}|[ivxlc]{1,6}|[*†‡§¶#+]{1,6}\d{0,3})\s*[\])]', re.I)
+_MARKER_RE = re.compile(r'^[\[(]?\s*(?:note|\d{1,4}[a-z*†‡]{0,3}|[a-z]{1,2}|[ivxlc]{1,6}|[*†‡§¶#+]{1,6}\d{0,3})\s*[\])]?\.?$', re.I)
+_BRACKET_MARKER_RE = re.compile(r'[\[(]\s*(?:note|\d{1,4}[a-z*†‡]{0,3}|[a-z]{1,2}|[ivxlc]{1,6}|[*†‡§¶#+]{1,6}\d{0,3})\s*[\])]', re.I)
 _WORD_RE = re.compile(r'[^\W\d_]{2,}')
 WINDOW = 6          # words per comparison window
 STRIDE = 3
@@ -72,6 +72,24 @@ def fold(text):
     return re.sub(r'[\W\d_]+', '', _BRACKET_MARKER_RE.sub(' ', _unescape(text)).lower())
 
 
+# MIA's inline note: the note's text set INSIDE the paragraph, in a span right after its marker, the
+# paragraph carrying on after it (One Step Forward, Two Steps Back). It is a note, not paragraph text.
+_SIDEBAR = 'footnote-as-sidebar'
+# The transcriber's line standing where such a note was. Furniture: the book rightly drops it.
+_MOVED_NOTE_RE = re.compile(r'^\W*note:\s*this footnote has been moved into the body of the document\W*$', re.I)
+
+
+def _is_sidebar(el):
+    return isinstance(el, Tag) and _SIDEBAR in (el.get('class') or [])
+
+
+def _printed(node):
+    """A text node a reader sees. Doctype, comment, CDATA and declaration nodes are NavigableString
+    subclasses too, and a `<!DOCTYPE HTML PUBLIC …>` stranded mid-sentence (The Case of Leon Trotsky)
+    read as words the book had lost."""
+    return type(node) is NavigableString
+
+
 def _is_marker_el(el):
     return isinstance(el, Tag) and el.name in ('sup', 'a') and bool(_MARKER_RE.match(el.get_text(strip=True) or ''))
 
@@ -81,8 +99,8 @@ def _block_text(block):
     (`<span class="cap">T</span>he` / `T<span>HE</span>` — one word, not "T he")."""
     parts = []
     for node in block.descendants:
-        if isinstance(node, NavigableString):
-            if any(_is_marker_el(p) for p in node.parents if p is not block and isinstance(p, Tag)):
+        if _printed(node):
+            if any(_is_marker_el(p) or _is_sidebar(p) for p in node.parents if p is not block and isinstance(p, Tag)):
                 continue
             parts.append(str(node))
     text = ''.join(parts)
@@ -114,6 +132,8 @@ def build_witness(pages):
             if 'updat' in (el.get('class') or []):
                 continue                    # the page footer the normaliser removes ("Last updated on…")
             text = _block_text(el)
+            if _MOVED_NOTE_RE.match(text):
+                continue
             if len(words(text)) >= 4:
                 # Cut long blocks at a word boundary: a cut word ("humil") is a word the book cannot have.
                 blocks.append(text if len(text) <= 4000 else text[:4000].rsplit(' ', 1)[0])
@@ -141,7 +161,8 @@ def _source_notes(body, page):
         target = by_id.get(a['href'].split('#', 1)[1])
         if target is None or order.get(id(target), -1) <= order.get(id(a), 0):
             continue                                            # a backlink points backward
-        block = target if target.name in _BLOCKS else target.find_parent(_BLOCKS)
+        block = (target if _is_sidebar(target) else target.find_parent(_is_sidebar)) \
+            or (target if target.name in _BLOCKS else target.find_parent(_BLOCKS))
         if block is None or a in block.descendants:
             continue
         back = a.get('id') and block.find('a', href=re.compile('#' + re.escape(a['id']) + '$'))
@@ -176,7 +197,7 @@ def _note_text(block, target, targets):
             if node.get('id') in targets and node is not target:
                 break
             continue
-        if any(_is_marker_el(p) for p in node.parents if p is not block and isinstance(p, Tag)):
+        if not _printed(node) or any(_is_marker_el(p) for p in node.parents if p is not block and isinstance(p, Tag)):
             continue
         parts.append(str(node))
     text = re.sub(r'\s+', ' ', ''.join(parts)).strip()
@@ -189,7 +210,7 @@ def _text_before(block, target):
     for node in block.descendants:
         if node is target:
             break
-        if isinstance(node, NavigableString):
+        if _printed(node):
             if any(_is_marker_el(p) for p in node.parents if p is not block and isinstance(p, Tag)):
                 continue
             parts.append(str(node))

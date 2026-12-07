@@ -83,7 +83,7 @@ import bleach
 
 from digestion.footnoteLinking.footnote_link_rules import link_epub_footnotes
 from ingestion.epub.styleProfiler import StyleProfiler, TocIndex, spine_id_prefix
-from shared.mojibake import repair_mojibake
+from shared.mojibake import repair_mojibake, repair_literal_entities
 
 # marxists.org's page footer, as a paragraph of its own: "Last updated on: 28.12.2006".
 # "Last updated on: 28.12.2006", "Last updated on 11 September 2020" — a date and nothing else.
@@ -509,7 +509,7 @@ class EpubNormalizer:
                 # text used to be dropped by node generation; now that such text is preserved, the
                 # leak would become the first node of every EPUB book.
                 body = self.combined_soup.body
-                final_html = (''.join(str(c) for c in body.children) if body
+                final_html = (body.decode_contents() if body
                               else str(self.combined_soup))
                 sanitized_html = sanitize_html(final_html)
                 self._log(f"Sanitized: {len(final_html)} -> {len(sanitized_html)} chars")
@@ -590,7 +590,9 @@ class EpubNormalizer:
         if getattr(self, 'keep_notes', False):
             repaired = 0
             for node in list(self.combined_soup.find_all(string=True)):
-                fixed = repair_mojibake(str(node))
+                if type(node) is not NavigableString:
+                    continue        # a comment / doctype: never turned into printed text
+                fixed = repair_literal_entities(repair_mojibake(str(node)))
                 if fixed != str(node):
                     node.replace_with(NavigableString(fixed))
                     repaired += 1

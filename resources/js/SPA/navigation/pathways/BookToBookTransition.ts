@@ -26,6 +26,21 @@ import { navigateToInternalId, resetUserScrollState } from '../../../scrolling/i
 import { primeImageDims } from '../../../lazyLoader/imageDims';
 import { rootBookId } from '../../../e2ee/registry';
 
+/**
+ * Has the browser moved to a different book since this popstate transition was decided?
+ * Compares the book segment (first path segment) of the nav's target URL with the live one; a
+ * transition without a target URL never reads as moved.
+ */
+export function popstateEntryMovedOn(targetUrl: string | null): boolean {
+  if (!targetUrl) return false;
+  try {
+    const seg = (p: string) => p.split('/').filter(Boolean)[0] || '';
+    return seg(new URL(targetUrl, window.location.origin).pathname) !== seg(window.location.pathname);
+  } catch {
+    return false;
+  }
+}
+
 export class BookToBookTransition {
   static isTransitioning = false;
   static currentTransitionPromise: any = null;
@@ -132,7 +147,7 @@ export class BookToBookTransition {
         if (clientOnly) {
           verbose.nav(`BookToBookTransition: ${toBook} is fresh in IndexedDB — client-only nav, NO server fetch`, '/SPA/navigation/pathways/BookToBookTransition.ts');
           progress(40, 'Loading from your device...');
-          resolvedBookId = this.reuseShellForClientOnly(toBook);
+          resolvedBookId = this.reuseShellForClientOnly(toBook, targetUrl);
         } else {
           // Fetch the target book's HTML (with the deep-link target so the prerender is the right chunk)
           const readerHtml = await this.fetchReaderPageHtml(toBook, navigationTarget);
@@ -192,11 +207,13 @@ export class BookToBookTransition {
           await this.ensureInitialContentLoaded(resolvedBookId);
         }
 
+        if (supersededBail()) return;
+
         progress(80, 'Finalizing navigation...');
 
         // Update URL early to keep browser history in sync
         // On popstate (back/forward), use replaceState to preserve forward history
-        this.updateUrlWithStatePreservation(resolvedBookId, hash, isPopstate);
+        this.updateUrlWithStatePreservation(resolvedBookId, hash, isPopstate, targetUrl);
 
         // Handle any hash-based navigation (hyperlights, hypercites, footnotes, etc.)
         const hashNavHandled = await this.handleHashNavigation(hash, hyperlightId, hyperciteId, footnoteId, resolvedBookId, progress, targetUrl, isPopstate);
@@ -205,6 +222,7 @@ export class BookToBookTransition {
         // Wait for any container restoration triggered by initializeLazyLoader
         // (happens on back-nav when the restored entry has a matching containerStack)
         const { pendingContainerRestorePromise } = await import('../../../pageLoad/index');
+        if (supersededBail()) return;
         if (pendingContainerRestorePromise) {
           await pendingContainerRestorePromise;
         }
@@ -342,22 +360,43 @@ export class BookToBookTransition {
    * from IndexedDB by the shared initializeReader → universalPageInitializer path (identical to the
    * fetch path), and theme/vibe CSS is re-applied by viewManager on SPA nav. Returns the book id.
    */
-  static reuseShellForClientOnly(bookId: any): string {
+  static reuseShellForClientOnly(bookId: any, targetUrl: string | null = null): string {
     const main = document.querySelector('.main-content') as HTMLElement | null;
     if (!main) throw new Error('client-only nav: no existing reader shell to reuse');
 
     // On popstate the browser already restored the URL, so its first path segment is the slug.
+    // Read it from THIS nav's target URL (captured when the popstate was decided), never the live
+    // location: under a rapid back/forward burst the browser has often moved on to ANOTHER book by
+    // the time a queued transition gets here, and stamping that book's segment as this book's
+    // data-slug made the stale DOM read as "the book the URL names" — domMatchesUrl and the
+    // popstate cross-book check both said "same book", so the reconcile never re-rendered and the
+    // reader stayed on book B (container open, #ref-overlay up) under book A's URL.
     // A two-segment sub-book (e.g. `book_X/AIreview`) has NO vanity slug — the server renders
     // data-slug="" for it — so stamping the first path segment (`book_X`) here would leave a
     // TRUNCATED slug that later mis-writes URLs and defeats the popstate cross-book guard.
+    let slugPath = window.location.pathname;
+    if (targetUrl) {
+      try { slugPath = new URL(targetUrl, window.location.origin).pathname; } catch { /* keep live */ }
+    }
     const urlSlug = String(bookId).includes('/')
       ? ''
-      : (window.location.pathname.split('/').filter(Boolean)[0] || bookId);
+      : (slugPath.split('/').filter(Boolean)[0] || bookId);
     main.id = bookId;
     main.setAttribute('data-slug', urlSlug);
     main.contentEditable = 'false';
     main.innerHTML = ''; // drop the previous book's chunks + sentinels
     setCurrentBookSlug(urlSlug);
+
+    // Leave the shell as the server would render it. A close only HIDES #hyperlit-container (its
+    // 0.3s slide-out needs the card to stay painted), so the fetch path's #page-wrapper swap is
+    // what normally empties it — the reused shell kept the previous book's last card (its
+    // "See in source text" button and all) hidden inside the new book. cleanupCurrentReader has
+    // already closed it and the transition overlay is up, so emptying it here shows nothing.
+    const hyperlitContainer = document.getElementById('hyperlit-container');
+    const hyperlitScroller = hyperlitContainer?.querySelector('.scroller');
+    if (hyperlitScroller && !hyperlitContainer!.classList.contains('open')) {
+      hyperlitScroller.innerHTML = '';
+    }
 
     // Conservative globals for a plain in-app book nav (no time-machine, no deep-link cascade).
     (window as any).autoOpenChain = null;
@@ -726,7 +765,19 @@ export class BookToBookTransition {
   /**
    * Update the browser URL while preserving container state for back button
    */
-  static updateUrlWithStatePreservation(bookId: any, hash = '', isPopstate = false) {
+  static updateUrlWithStatePreservation(bookId: any, hash = '', isPopstate = false, targetUrl: string | null = null) {
+    // A popstate transition owns ONE history entry — the one the browser was on when it was
+    // decided. If a newer back/forward has since moved the browser to another book, the CURRENT
+    // entry belongs to that step, and replaceState here would rewrite it to name THIS book: in the
+    // cross-book hypercite tour's burst, book A's forward entry was overwritten with book B's URL,
+    // after which URL and DOM agreed again (both B), so the queued popstate reconcile saw nothing
+    // to fix and book A's entry was simply gone. Leave it alone — handlePopstate's reconcile pass
+    // re-renders for the entry the browser is actually on.
+    if (isPopstate && popstateEntryMovedOn(targetUrl)) {
+      verbose.nav(`BookToBookTransition: browser moved on from ${targetUrl} to ${window.location.pathname} — not touching the current entry`, '/SPA/navigation/pathways/BookToBookTransition.ts');
+      return;
+    }
+
     // Use slug in URL bar if available, otherwise use bookId
     const urlSegment = _bookSlug || bookId;
     const newUrl = `/${urlSegment}${hash}`;

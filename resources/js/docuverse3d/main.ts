@@ -121,13 +121,83 @@ function selectedLayers(): string[] {
 /**
  * Centre-screen status. `busy` adds the AI Archivist's goo blob (the same
  * loader as the brain query — brainMode.css) so a long fetch visibly works.
+ * `detail` is a quieter second line naming the CURRENT STAGE of the load —
+ * only facts the client actually has (elapsed time while the server builds,
+ * bytes received, node/link counts once parsed), never an invented percent.
  */
-function setStatus(text: string | null, busy = false): void {
+function setStatus(text: string | null, busy = false, detail: string | null = null): void {
+  stopElapsedTicker();
   const status = document.getElementById('dv-status');
   if (!status) return;
-  status.textContent = text ?? '';
-  if (text && busy) status.insertAdjacentHTML('beforeend', brainLoaderSvg(false));
+  status.textContent = '';
+  if (text) {
+    const lines = document.createElement('span');
+    lines.className = 'dv-status-lines';
+    const main = document.createElement('span');
+    main.className = 'dv-status-main';
+    main.textContent = text;
+    lines.appendChild(main);
+    if (busy) {
+      const sub = document.createElement('span');
+      sub.className = 'dv-status-detail';
+      sub.id = 'dv-status-detail';
+      sub.textContent = detail ?? '';
+      lines.appendChild(sub);
+    }
+    status.appendChild(lines);
+    if (busy) status.insertAdjacentHTML('beforeend', brainLoaderSvg(false));
+  }
   status.style.display = text ? 'flex' : 'none';
+}
+
+function setStatusDetail(detail: string): void {
+  const sub = document.getElementById('dv-status-detail');
+  if (sub) sub.textContent = detail;
+}
+
+// While the server builds the graph the browser has NOTHING to count (one
+// request, no bytes yet), so the honest signal is that time is passing.
+let elapsedTimer: number | null = null;
+function startElapsedTicker(label: string): void {
+  stopElapsedTicker();
+  const t0 = performance.now();
+  const paint = (): void => {
+    const s = Math.round((performance.now() - t0) / 1000);
+    setStatusDetail(s >= 2 ? `${label} · ${s}s` : label);
+  };
+  paint();
+  elapsedTimer = window.setInterval(paint, 1000);
+}
+function stopElapsedTicker(): void {
+  if (elapsedTimer !== null) window.clearInterval(elapsedTimer);
+  elapsedTimer = null;
+}
+
+const fmtCount = (n: number): string => n.toLocaleString();
+const fmtBytes = (n: number): string => n >= 1048576
+  ? `${(n / 1048576).toFixed(1)} MB`
+  : `${Math.max(1, Math.round(n / 1024))} KB`;
+
+/** Read a JSON body chunk by chunk so the received size can be shown. */
+async function readJsonWithProgress(resp: Response, onBytes: (received: number) => void): Promise<unknown> {
+  if (!resp.body) return resp.json();
+  const reader = resp.body.getReader();
+  const chunks: Uint8Array[] = [];
+  let received = 0;
+  for (;;) {
+    const { done, value } = await reader.read();
+    if (done) break;
+    chunks.push(value);
+    received += value.length;
+    onBytes(received);
+  }
+  const all = new Uint8Array(received);
+  let offset = 0;
+  for (const chunk of chunks) {
+    all.set(chunk, offset);
+    offset += chunk.length;
+  }
+  return JSON.parse(new TextDecoder().decode(all));
 }
 
 async function loadAndRender(): Promise<void> {
@@ -144,6 +214,7 @@ async function loadAndRender(): Promise<void> {
     return;
   }
   setStatus('Charting the docuverse…', true);
+  startElapsedTicker('Gathering every connected text');
 
   try {
     const focus = window.__docuverse?.focus;
@@ -160,8 +231,16 @@ async function loadAndRender(): Promise<void> {
     const resp = await fetch(
       devPayload && devPayload.startsWith('/') ? devPayload : `/api/docuverse/data?${params}`,
     );
-    if (!resp.ok) throw new Error(`data fetch failed (${resp.status})`);
-    const payload = (await resp.json()) as DocuversePayload;
+    if (seq !== fetchSeq) { await resp.body?.cancel(); return; }
+    if (!resp.ok) {
+      await resp.text(); // drain (CLAUDE.md §"Fetch responses get drained")
+      throw new Error(`data fetch failed (${resp.status})`);
+    }
+    stopElapsedTicker();
+    setStatusDetail('Receiving the map');
+    const payload = (await readJsonWithProgress(resp, (received) => {
+      if (seq === fetchSeq) setStatusDetail(`Receiving the map · ${fmtBytes(received)}`);
+    })) as DocuversePayload;
     if (seq !== fetchSeq) return; // a newer toggle superseded this fetch
 
     if (payload.nodes.length === 0) {
@@ -171,6 +250,7 @@ async function loadAndRender(): Promise<void> {
       return;
     }
 
+    setStatusDetail(`Placing ${fmtCount(payload.nodes.length)} texts and ${fmtCount(payload.edges.length)} links`);
     const { startScene } = await import('./scene');
     if (seq !== fetchSeq) return;
     setStatus(null);

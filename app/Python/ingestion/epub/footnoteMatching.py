@@ -115,7 +115,7 @@ class AriaRoleFootnoteDetector(EpubTransform):
 # A note marker as printed: a number, a lone letter, a short roman numeral, a star/dagger run — bare,
 # bracketed or followed by a dot. Anything else (a person's NAME) is a word link.
 _NOTE_MARKER_TEXT_RE = re.compile(
-    r'^[\[\(]?\s*(?:\d{1,4}[a-z]?|\d{1,3}[*†‡]{1,3}|[a-z]|[ivxlc]{1,6}|[*†‡§¶#]+\d*)\s*[\]\)]?\.?$', re.I)
+    r'^[\[\(]?\s*(?:\d{1,4}[a-z]?|\d{1,3}[*†‡]{1,3}|[a-z]|(?:aa|bb|cc|dd|ee|ff|gg|hh|ii|jj|kk|ll|mm|nn|oo|pp|qq|rr|ss|tt|uu|vv|ww|xx|yy|zz)|[ivxlc]{1,6}|[*†‡§¶#]+\d*)\s*[\]\)]?\.?$', re.I)
 
 
 def _inbound_texts(soup):
@@ -875,6 +875,13 @@ def _lift_sidebar_notes(soup):
         for child in list(span.contents):
             note.append(child.extract())
         span.decompose()
+        # A stray quote typed into the note's own marker (`<sup class="endnote">"<a>[2]</a></sup>`,
+        # One Step Forward p.14) makes it read `"[2]`, and the pair is never matched.
+        head = note.find('sup')
+        if head is not None:
+            for text in list(head.find_all(string=True, recursive=False)):
+                if re.fullmatch(r'[\s"\'“”‘’]+', str(text)):
+                    text.extract()
         if host.name == 'p':
             last_for_host.get(id(host), host).insert_after(note)
             last_for_host[id(host)] = note
@@ -885,6 +892,60 @@ def _lift_sidebar_notes(soup):
         if _SIDEBAR_PLACEHOLDER_RE.search(p_tag.get_text(' ', strip=True)) and len(p_tag.get_text(strip=True)) < 120:
             p_tag.decompose()
     return lifted
+
+
+def _split_shared_notes(soup):
+    """One note printed for two references: `<p><a href="#n3" id="3">3.</a>, <a href="#n4" id="4">4.</a>
+    See Appendix II, p. 334.</p>` (Dialectics of Nature). Each anchor is the definition end of its own
+    reciprocal pair, but a block yields one note, so the second marker stayed a bare link and the first
+    note read ", 4. See Appendix II…". Each anchor gets its own copy of the note, in reading order.
+    Only when the block OPENS with the run and nothing but commas, "and" or spaces stand between the
+    anchors — a link inside the note's prose is never a second head."""
+    def head_link(node):
+        # The numbered link itself, or a short wrapper holding only it (`<span class="term"><a>5.</a></span>`,
+        # Dialectics of Nature p.18).
+        if not isinstance(node, Tag):
+            return None
+        a = node if node.name == 'a' else (node.find('a') if node.name in ('span', 'sup', 'b', 'strong') else None)
+        if a is None or not a.get('id') or not a.get('href') or node.get_text(strip=True) != a.get_text(strip=True):
+            return None
+        return a if _POINTED_MARKER_RE.match(_marker_core(a.get_text()) or '') else None
+
+    split = 0
+    for block in soup.find_all('p'):
+        heads, rest = [], []
+        children = list(block.children)
+        i = 0
+        while i < len(children):
+            c = children[i]
+            if head_link(c) is not None:
+                heads.append(c)
+                i += 1
+                continue
+            if heads and isinstance(c, NavigableString) and re.fullmatch(r'[\s,]*(?:and)?[\s,]*', str(c)) \
+                    and i + 1 < len(children) and head_link(children[i + 1]) is not None:
+                i += 1
+                continue
+            rest = children[i:]
+            break
+        if len(heads) < 2 or not rest or not ''.join(
+                (x.get_text() if isinstance(x, Tag) else str(x)) for x in rest).strip():
+            continue
+        body_html = ''.join(x.output_ready() if isinstance(x, NavigableString) else str(x) for x in rest)
+        anchor = block
+        for head in heads:
+            note = soup.new_tag('p')
+            for k, v in block.attrs.items():
+                note[k] = v
+            note.append(head.extract())
+            note.append(NavigableString(' '))
+            for piece in BeautifulSoup(body_html, 'html.parser').contents:
+                note.append(piece)
+            anchor.insert_after(note)
+            anchor = note
+        block.decompose()
+        split += len(heads)
+    return split
 
 
 def _is_note_head(node) -> bool:
@@ -1007,6 +1068,9 @@ class EnoteFootnoteDetector(EpubTransform):
         split = _split_br_note_runs(soup)
         if split:
             log(f"    Split {split} note(s) out of <br/>-separated note runs")
+        shared = _split_shared_notes(soup)
+        if shared:
+            log(f"    Gave {shared} reference(s) sharing one printed note a copy each")
 
         # Pattern 1: <sup class="enote..."><a href="#nX">
         for sup in soup.find_all('sup', class_=lambda c: c and 'enote' in c):
@@ -1502,10 +1566,10 @@ class StyledSuperscriptFootnoteDetector(AnchoredFootnoteScheme):
 _POINTED_DEF_BLOCKS = ('p', 'li', 'dd', 'blockquote', 'td', 'div')
 # "1*" too: Trotsky's and Draper's own notes on marxists.org are numbered 1*, 2*… beside the editors' 1, 2…
 # (The First Five Years of the Communist International, Marx and the Economic-Jew Stereotype).
-_POINTED_MARKER_RE = re.compile(r'^(?:\d{1,3}[a-z]?|\d{1,3}[*†‡]{1,3}|[*†‡§¶#]{1,6}\d{0,3}|[a-z])$', re.I)
+_POINTED_MARKER_RE = re.compile(r'^(?:\d{1,3}[a-z]?|\d{1,3}[*†‡]{1,3}|[*†‡§¶#]{1,6}\d{0,3}|[a-z]|(?:aa|bb|cc|dd|ee|ff|gg|hh|ii|jj|kk|ll|mm|nn|oo|pp|qq|rr|ss|tt|uu|vv|ww|xx|yy|zz))$', re.I)
 _POINTED_SYMBOL_RE = re.compile(r'^[*†‡§¶#]{1,6}$')
 # The marker a definition block opens with, then the note itself: "1. Text", "[1] Text", "(1) Text", "* Text".
-_POINTED_OPENING_RE = re.compile(r'^(?:[\[(]\s*){0,2}(\d{1,3}[*†‡]{1,3}|\d{1,3}[a-z]?|[*†‡§¶#]{1,6}\d{0,3}|[a-z])\s*[\])]?\.?\s+\S', re.I)
+_POINTED_OPENING_RE = re.compile(r'^(?:[\[(]\s*){0,2}(\d{1,3}[*†‡]{1,3}|\d{1,3}[a-z]?|[*†‡§¶#]{1,6}\d{0,3}|[a-z]|(?:aa|bb|cc|dd|ee|ff|gg|hh|ii|jj|kk|ll|mm|nn|oo|pp|qq|rr|ss|tt|uu|vv|ww|xx|yy|zz))\s*[\])]?\.?\s+\S', re.I)
 
 
 def _marker_core(text):
@@ -1695,7 +1759,7 @@ class HeuristicFootnoteDetector(EpubTransform):
         # Also matches bracketed numbers like [1], [2] (common in Marxists.org, Calibre EPUBs)
         # Examples: <a href="#fn1">*</a>, <a href="#note1">1</a>, <a href="#fn2">†</a>, <a href="#intro1">[1]</a>
         # "[*1]": a second, starred series beside the numbered one (The Poverty of Philosophy).
-        footnote_symbols = re.compile(r'^(?:\[?\d+\]|\[\d{1,3}[a-z]\]|\(\d+\)|\[?[*†‡]{1,3}\d{1,3}\]?|\[?\d{1,3}[*†‡]{1,3}\]?|[\[(]?[*†‡§¶#]{1,3}[\])]?|[a-zA-Z]{1,3}\.?)$')
+        footnote_symbols = re.compile(r'^(?:\[?\d+\]|\[\d{1,3}[a-z]\]|\[(?:aa|bb|cc|dd|ee|ff|gg|hh|ii|jj|kk|ll|mm|nn|oo|pp|qq|rr|ss|tt|uu|vv|ww|xx|yy|zz)\]|\(\d+\)|\[?[*†‡]{1,3}\d{1,3}\]?|\[?\d{1,3}[*†‡]{1,3}\]?|[\[(]?[*†‡§¶#]{1,3}[\])]?|[a-zA-Z]{1,3}\.?)$')
         # "[1*]": an AUTHOR's note series beside the editors' numbered one (Trotsky's The First Five
         # Years of the Communist International, Draper's Marx and the Economic-Jew Stereotype). A verse
         # number never carries a star, so a starred number is a marker even on a classed link

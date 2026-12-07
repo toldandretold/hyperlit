@@ -49,7 +49,8 @@ MAX_IMAGE_BYTES = 8 * 1024 * 1024
 NOT_WORK = re.compile(r'/(glossary|download|admin|subject|reference/archive|xlang)/|/pics/|\.(gif|jpe?g|png|pdf|doc|epub|azw3?|mp3)$', re.I)
 # [1] (1) 1. * — and [*1]: The Poverty of Philosophy numbers Engels's notes to the 1885 edition
 # "[*1]", "[*2]" beside the editors' "[1]"; unrecognised, they stayed in the text as dead links.
-NOTE_MARKER = re.compile(r'^\s*[\[(]?\s*(\d{1,4}|[*†‡]+\d{0,3}|[a-z])\s*[\])]?\.?\s*$', re.I)
+# Editors' letter notes run a…z, then aa, bb … zz (Theories of Surplus-Value, MECW).
+NOTE_MARKER = re.compile(r'^\s*[\[(]?\s*(\d{1,4}|[*†‡]+\d{0,3}|[a-z]|(?:aa|bb|cc|dd|ee|ff|gg|hh|ii|jj|kk|ll|mm|nn|oo|pp|qq|rr|ss|tt|uu|vv|ww|xx|yy|zz))\s*[\])]?\.?\s*$', re.I)
 IMG_EXT = re.compile(r'\.(gif|jpe?g|png|svg)$', re.I)
 MEDIA_TYPES = {'gif': 'image/gif', 'jpg': 'image/jpeg', 'jpeg': 'image/jpeg', 'png': 'image/png', 'svg': 'image/svg+xml'}
 
@@ -869,7 +870,7 @@ class Stitcher:
                 a['href'] = absu
         normalise_reciprocal_notes(body, self.stats)
         normalise_one_way_notes(body, self.stats)
-        return ''.join(str(c) for c in body.contents)
+        return body.decode_contents()   # escaped: str() of a text node would un-escape &lt;…&gt;
 
     def _take_images(self, body, url, media):
         """Images ride along as EPUB media (the pipeline's ImageProcessor -> media/). MIA often shows
@@ -967,7 +968,7 @@ def pack_epub(meta, chapters, media):
         for i, (fn, title, body) in enumerate(chapters):
             # Through lxml once more so the XHTML is well-formed.
             frag = BeautifulSoup(body, 'lxml')
-            inner = ''.join(str(c) for c in (frag.body or frag).contents)
+            inner = (frag.body or frag).decode_contents()   # escaped, as above
             z.writestr(fn, XHTML.format(title=esc(title or meta.get('title') or ''), body=inner),
                        compress_type=zipfile.ZIP_DEFLATED)
             items.append(f'<item id="c{i}" href="{fn}" media-type="application/xhtml+xml"/>')

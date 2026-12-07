@@ -1,0 +1,254 @@
+{
+  "linked_nodes": [
+    {
+      "footnotes": [],
+      "i": 6,
+      "references": [
+        "wilson2018",
+        "quinn2018",
+        "flaherty2019",
+        "guardian2018",
+        "pettit2019"
+      ],
+      "type": "p"
+    },
+    {
+      "footnotes": [
+        {
+          "id": "FN0001",
+          "marker": "1"
+        }
+      ],
+      "i": 10,
+      "references": [
+        "aaup1940",
+        "bundestag1949",
+        "figueiredocowen2002"
+      ],
+      "type": "p"
+    },
+    {
+      "footnotes": [],
+      "i": 11,
+      "references": [
+        "anderson2019"
+      ],
+      "type": "p"
+    },
+    {
+      "footnotes": [],
+      "i": 12,
+      "references": [
+        "moten2018"
+      ],
+      "type": "p"
+    },
+    {
+      "footnotes": [],
+      "i": 20,
+      "references": [
+        "kamerlin2018"
+      ],
+      "type": "p"
+    },
+    {
+      "footnotes": [],
+      "i": 21,
+      "references": [
+        "holbrook2018"
+      ],
+      "type": "p"
+    },
+    {
+      "footnotes": [],
+      "i": 26,
+      "references": [
+        "moten2018"
+      ],
+      "type": "p"
+    },
+    {
+      "footnotes": [
+        {
+          "id": "FN0002",
+          "marker": "2"
+        }
+      ],
+      "i": 28,
+      "references": [],
+      "type": "p"
+    },
+    {
+      "footnotes": [],
+      "i": 33,
+      "references": [
+        "press2019"
+      ],
+      "type": "p"
+    },
+    {
+      "footnotes": [],
+      "i": 35,
+      "references": [
+        "boai2002"
+      ],
+      "type": "p"
+    },
+    {
+      "footnotes": [],
+      "i": 36,
+      "references": [
+        "chan2019"
+      ],
+      "type": "p"
+    },
+    {
+      "footnotes": [],
+      "i": 38,
+      "references": [
+        "aguadolopez2019a",
+        "adema2018"
+      ],
+      "type": "p"
+    },
+    {
+      "footnotes": [],
+      "i": 39,
+      "references": [
+        "aguadolopez2019b",
+        "adema2017"
+      ],
+      "type": "p"
+    },
+    {
+      "footnotes": [
+        {
+          "id": "FN0003",
+          "marker": "3"
+        }
+      ],
+      "i": 40,
+      "references": [],
+      "type": "p"
+    },
+    {
+      "footnotes": [
+        {
+          "id": "FN0004",
+          "marker": "4"
+        }
+      ],
+      "i": 41,
+      "references": [
+        "foxhall2019"
+      ],
+      "type": "p"
+    },
+    {
+      "footnotes": [],
+      "i": 44,
+      "references": [
+        "debat2019",
+        "naqvi2019"
+      ],
+      "type": "p"
+    },
+    {
+      "footnotes": [],
+      "i": 79,
+      "references": [
+        "resnick2019"
+      ],
+      "type": "p"
+    }
+  ],
+  "node_count": 79,
+  "text_hashes": [
+    "d60a324d3d",
+    "0987548979",
+    "e29c6cbd18",
+    "2034a90ab1",
+    "0270ca97ab",
+    "89ddeccc6b",
+    "9d9d676b03",
+    "343cc71d3d",
+    "53a0e6c1a8",
+    "e7dd0d1514",
+    "5d31fe286d",
+    "a72d88e699",
+    "fa3a73038c",
+    "c5e995b903",
+    "6ce065356f",
+    "02347c85a7",
+    "fd0107da64",
+    "0b4e307ed8",
+    "5e4a39ef18",
+    "b9bf614d78",
+    "6670929505",
+    "55aa8d48a2",
+    "943e5b4714",
+    "9bd286a381",
+    "9f30c55107",
+    "91ab96eea1",
+    "1ca0fdc171",
+    "e904c65476",
+    "21c5ab8fee",
+    "001eddcbfa",
+    "70c3d891c8",
+    "ca30b3cd4a",
+    "d570b21293",
+    "089cd6109e",
+    "0020476f4d",
+    "0fb83860ff",
+    "adb62611bc",
+    "a357263933",
+    "4f85d8ff90",
+    "9b9c15a58c",
+    "c8e1ea84a3",
+    "42265f9021",
+    "e4163bb838",
+    "3937e187ba",
+    "388befdd83",
+    "d473075302",
+    "9c35b3d8cc",
+    "0e2749aae3",
+    "e21adefcbe",
+    "7867979a61",
+    "97d1973774",
+    "c9cb95d360",
+    "4a03a64a53",
+    "1b17fdc94b",
+    "0c99fa6c9d",
+    "bfb40da61b",
+    "92c3fff9ba",
+    "932956861a",
+    "fbe6c376ca",
+    "e42a83eb94",
+    "f57c037cc1",
+    "91f4f2fca6",
+    "a9f9ade8ef",
+    "da244c05ed",
+    "a2f74927f8",
+    "05029a2431",
+    "8f0cfb3720",
+    "7289a08c6e",
+    "244b6c2eda",
+    "8536d62551",
+    "859266b9c7",
+    "66ac45562f",
+    "76cf39efa4",
+    "ec0c3b7663",
+    "180b8e31a2",
+    "bf58a0d7d1",
+    "b9612035f0",
+    "ed89e16b3d",
+    "c91785015c"
+  ],
+  "type_histogram": {
+    "a": 2,
+    "h1": 2,
+    "h2": 7,
+    "p": 67,
+    "table": 1
+  }
+}

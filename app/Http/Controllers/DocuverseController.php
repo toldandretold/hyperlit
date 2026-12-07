@@ -4,6 +4,7 @@ namespace App\Http\Controllers;
 
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
+use Illuminate\Support\Facades\Cache;
 use Illuminate\Support\Facades\DB;
 
 /**
@@ -39,6 +40,9 @@ use Illuminate\Support\Facades\DB;
 class DocuverseController extends Controller
 {
     private const LAYERS = ['hypercite', 'citation_verified', 'citation_auto'];
+
+    /** Bump the version when the payload shape changes. */
+    private const CACHE_PREFIX = 'docuverse:graph:v1:';
 
     public function show(Request $request, ?string $rootBook = null)
     {
@@ -100,6 +104,199 @@ class DocuverseController extends Controller
         $focusRequested = (string) $request->query('focus', '') !== '';
         $build = $focusRequested ? self::LAYERS : $layers;
 
+        // The whole-graph build (every edge + every endpoint's metadata) is
+        // the ~19s part on prod; focus / journal / layer filtering below is
+        // cheap and runs per request over the cached build.
+        $graph = $this->cachedGraph($build);
+        $edges = $graph['edges'];
+        $nodeMeta = $graph['nodes'];
+
+        // ── Focus: scope to THIS BOOK'S network, not its whole component ──
+        $focusNodeId = null;
+        if (($focusBook = (string) $request->query('focus', '')) !== '') {
+            $focusBook = $this->rootBook($focusBook);
+            // RLS-visible (default connection) or it doesn't exist for this
+            // caller — checked live, never from the cache.
+            $focusRow = DB::table('library')->where('book', $focusBook)->first(['canonical_source_id']);
+            if (!$focusRow) {
+                abort(404); // invisible or nonexistent — don't leak
+            }
+            $focusNodeId = $focusRow->canonical_source_id ?: $focusBook;
+            $edges = $this->focusEdges($edges, $focusNodeId);
+            // Membership was computed over ALL kinds; the viewer only gets
+            // the layers they selected.
+            $edges = array_values(array_filter(
+                $edges,
+                fn (array $e) => in_array($e['kind'], $layers, true),
+            ));
+        }
+
+        // ── Journal lit-up set (?journal={slug}) ──
+        // NOT a scope: the whole graph ships; the client just glows these
+        // nodes and frames the camera on them. Journal articles' graph node
+        // ids ARE their canonical ids, so the seed set is a straight pluck;
+        // it is intersected with the present nodes below so the payload never
+        // carries ids the scene can't use.
+        $focusSeeds = null;
+        if (($journalSlug = (string) $request->query('journal', '')) !== '') {
+            $journal = \App\Models\JournalSource::where('slug', $journalSlug)->first();
+            if (!$journal) {
+                abort(404);
+            }
+            $focusSeeds = DB::connection('pgsql_admin')->table('canonical_source')
+                ->where('journal_source_id', $journal->id)
+                ->pluck('id')
+                ->flip()
+                ->all();
+        }
+
+        // ── Connected-only node set (in edge-encounter order, as before) ──
+        $nodeIds = [];
+        foreach ($edges as $e) {
+            $nodeIds[$e['source']] = true;
+            $nodeIds[$e['target']] = true;
+        }
+        $nodes = [];
+        foreach (array_keys($nodeIds) as $id) {
+            // An endpoint with no metadata resolved to nothing readable — its
+            // edges get dropped client-side by the missing-node guard.
+            if (isset($nodeMeta[$id])) {
+                $nodes[] = $nodeMeta[$id];
+            }
+        }
+
+        return response()->json([
+            'nodes' => $nodes,
+            'edges' => $edges,
+            'layers' => $layers,
+            'focus' => $focusNodeId,
+            'focusSet' => $focusSeeds === null
+                ? []
+                : array_values(array_map(strval(...), array_keys(array_intersect_key($nodeIds, $focusSeeds)))),
+        ]);
+    }
+
+    /**
+     * The graph build, cached. Two kinds of entry:
+     *
+     *   PUBLIC  — shared by every viewer who can see nothing beyond public
+     *             content. It is ALWAYS built under a blanked RLS context
+     *             (asGuest), whoever's request happened to trigger it, so the
+     *             shared entry can never carry a private book even if
+     *             viewerScope() misjudged a viewer: the worst a misjudgement
+     *             can do is hide that viewer's OWN private links from them.
+     *   VIEWER  — a viewer who owns non-public content RLS would show them
+     *             (their private books, or their hypercites on one) gets an
+     *             entry of their own, keyed by a hash of their RLS token.
+     *
+     * Cache::flexible: a stale map serves instantly and the rebuild runs after
+     * the response, so the 19s build is paid by nobody once warm. The
+     * value is packed (gzipped JSON, base64 for the database cache store's
+     * text column) — the raw build is ~15MB serialized.
+     *
+     * @param  array<int, string>  $build
+     * @return array{edges: array<int, array{source: string, target: string, kind: string}>, nodes: array<string, array<string, mixed>>}
+     */
+    private function cachedGraph(array $build): array
+    {
+        sort($build);
+        $buildKey = implode(',', $build);
+        $viewer = $this->viewerScope();
+
+        $packed = $viewer === null
+            ? Cache::flexible(
+                self::CACHE_PREFIX . "public:{$buildKey}",
+                [600, 604800],
+                fn () => $this->pack($this->asGuest(fn () => $this->buildGraph($build))),
+            )
+            : Cache::flexible(
+                self::CACHE_PREFIX . "viewer:{$viewer}:{$buildKey}",
+                [120, 3600],
+                fn () => $this->pack($this->buildGraph($build)),
+            );
+
+        return json_decode(gzdecode(base64_decode($packed)), true, flags: JSON_THROW_ON_ERROR);
+    }
+
+    private function pack(array $graph): string
+    {
+        return base64_encode(gzencode(
+            json_encode($graph, JSON_THROW_ON_ERROR | JSON_INVALID_UTF8_SUBSTITUTE),
+            6,
+        ));
+    }
+
+    /**
+     * Null when this request's RLS context sees exactly the public graph (so it
+     * may share the public entry); otherwise a stable hash of its RLS token.
+     * Reads the context the middleware already set (SetDatabaseSessionContext),
+     * so this agrees with RLS by construction about WHO the viewer is. The
+     * ownership questions mirror the library / hypercites SELECT policies:
+     * a row is the viewer's if its creator's user_token is the viewer's token,
+     * or it has no creator and its creator_token is the viewer's token.
+     * `user_home` library rows are visible to everyone, so they don't count.
+     */
+    private function viewerScope(): ?string
+    {
+        $token = (string) (DB::selectOne("SELECT current_setting('app.current_token', true) AS t")->t ?? '');
+        if ($token === '') {
+            return null;
+        }
+
+        $admin = DB::connection('pgsql_admin');
+        $names = $admin->table('users')->where('user_token', $token)->pluck('name')->all();
+        $ownedPrivateBook = $admin->table('library')
+            ->where('visibility', '<>', 'public')
+            ->whereRaw("coalesce(raw_json->>'type', '') <> 'user_home'")
+            ->where(function ($q) use ($names, $token) {
+                if ($names !== []) {
+                    $q->whereIn('creator', $names);
+                }
+                $q->orWhere(fn ($q) => $q->whereNull('creator')->where('creator_token', $token));
+            })
+            ->exists();
+
+        $ownedHyperciteOnPrivate = !$ownedPrivateBook && $admin->table('hypercites as h')
+            ->join('library as l', 'l.book', '=', 'h.book')
+            ->where('l.visibility', '<>', 'public')
+            ->where(function ($q) use ($names, $token) {
+                if ($names !== []) {
+                    $q->whereIn('h.creator', $names);
+                }
+                $q->orWhere(fn ($q) => $q->whereNull('h.creator')->where('h.creator_token', $token));
+            })
+            ->exists();
+
+        return ($ownedPrivateBook || $ownedHyperciteOnPrivate) ? hash('sha256', $token) : null;
+    }
+
+    /**
+     * Run $fn with the default connection's RLS context blanked to a guest's,
+     * restoring the caller's context afterwards (also on throw — the deferred
+     * flexible rebuild runs in the same request, after the response).
+     */
+    private function asGuest(callable $fn): mixed
+    {
+        $prev = DB::selectOne("SELECT current_setting('app.current_user', true) AS u, current_setting('app.current_token', true) AS t");
+        DB::statement("SELECT set_config('app.current_user', '', false), set_config('app.current_token', '', false)");
+        try {
+            return $fn();
+        } finally {
+            DB::statement(
+                "SELECT set_config('app.current_user', ?, false), set_config('app.current_token', ?, false)",
+                [(string) ($prev->u ?? ''), (string) ($prev->t ?? '')],
+            );
+        }
+    }
+
+    /**
+     * The whole graph for one layer set under the CURRENT RLS context: every
+     * edge, and metadata for every edge endpoint keyed by graph node id.
+     *
+     * @param  array<int, string>  $build
+     */
+    private function buildGraph(array $build): array
+    {
         // RLS-filtered (default connection): only books this caller may see.
         // Sub-books (book_x/Fn…) are folded into their root work.
         $books = DB::table('library')
@@ -201,43 +398,7 @@ class DocuverseController extends Controller
 
         $edges = array_values($edges);
 
-        // ── Focus: scope to THIS BOOK'S network, not its whole component ──
-        $focusNodeId = null;
-        if (($focusBook = (string) $request->query('focus', '')) !== '') {
-            $focusBook = $this->rootBook($focusBook);
-            if (!$bookRows->has($focusBook)) {
-                abort(404); // invisible or nonexistent — don't leak
-            }
-            $focusNodeId = $nodeIdForBook($focusBook);
-            $edges = $this->focusEdges($edges, $focusNodeId);
-            // Membership was computed over ALL kinds; the viewer only gets
-            // the layers they selected.
-            $edges = array_values(array_filter(
-                $edges,
-                fn (array $e) => in_array($e['kind'], $layers, true),
-            ));
-        }
-
-        // ── Journal lit-up set (?journal={slug}) ──
-        // NOT a scope: the whole graph ships; the client just glows these
-        // nodes and frames the camera on them. Journal articles' graph node
-        // ids ARE their canonical ids ($nodeIdForBook), so the seed set is a
-        // straight pluck; it is intersected with the present nodes below so
-        // the payload never carries ids the scene can't use.
-        $focusSeeds = null;
-        if (($journalSlug = (string) $request->query('journal', '')) !== '') {
-            $journal = \App\Models\JournalSource::where('slug', $journalSlug)->first();
-            if (!$journal) {
-                abort(404);
-            }
-            $focusSeeds = DB::connection('pgsql_admin')->table('canonical_source')
-                ->where('journal_source_id', $journal->id)
-                ->pluck('id')
-                ->flip()
-                ->all();
-        }
-
-        // ── Connected-only node set ──
+        // Every endpoint of the build; the request filters it down later.
         $nodeIds = [];
         foreach ($edges as $e) {
             $nodeIds[$e['source']] = true;
@@ -264,7 +425,7 @@ class DocuverseController extends Controller
                 // open-in-hyperlit pointer, 'canonical' kind (orange, "no
                 // source material yet"), external link only.
                 $stub = $isStub($b);
-                $nodes[] = [
+                $nodes[$id] = [
                     'id' => $id, 'kind' => $stub ? 'canonical' : 'book',
                     'title' => strip_tags($b->title ?? $id), 'author' => $b->author,
                     'year' => $b->year, 'cited_by_count' => $b->cited_by_count,
@@ -280,7 +441,7 @@ class DocuverseController extends Controller
                     ->values()->all();
                 $held = $versions[0]['book']
                     ?? ($c->commons_version_book ?: ($c->author_version_book ?: ($c->publisher_version_book ?: $c->auto_version_book)));
-                $nodes[] = [
+                $nodes[$id] = [
                     'id' => $id, 'kind' => $held ? 'held' : 'canonical',
                     'title' => strip_tags($c->title ?? 'Untitled'), 'author' => $c->author,
                     'year' => $c->year, 'cited_by_count' => $c->cited_by_count,
@@ -293,15 +454,7 @@ class DocuverseController extends Controller
             // edges get dropped client-side by the missing-node guard.
         }
 
-        return response()->json([
-            'nodes' => $nodes,
-            'edges' => $edges,
-            'layers' => $layers,
-            'focus' => $focusNodeId,
-            'focusSet' => $focusSeeds === null
-                ? []
-                : array_values(array_map(strval(...), array_keys(array_intersect_key($nodeIds, $focusSeeds)))),
-        ]);
+        return ['edges' => $edges, 'nodes' => $nodes];
     }
 
     /**

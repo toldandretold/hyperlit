@@ -1,0 +1,669 @@
+{
+  "linked_nodes": [
+    {
+      "footnotes": [
+        {
+          "id": "FN0001",
+          "marker": "1"
+        }
+      ],
+      "i": 14,
+      "references": [],
+      "type": "p"
+    },
+    {
+      "footnotes": [
+        {
+          "id": "FN0002",
+          "marker": "3"
+        }
+      ],
+      "i": 16,
+      "references": [],
+      "type": "p"
+    },
+    {
+      "footnotes": [
+        {
+          "id": "FN0003",
+          "marker": "4"
+        },
+        {
+          "id": "FN0004",
+          "marker": "5"
+        },
+        {
+          "id": "FN0005",
+          "marker": "6"
+        },
+        {
+          "id": "FN0006",
+          "marker": "7"
+        },
+        {
+          "id": "FN0007",
+          "marker": "8"
+        }
+      ],
+      "i": 17,
+      "references": [],
+      "type": "p"
+    },
+    {
+      "footnotes": [
+        {
+          "id": "FN0008",
+          "marker": "9"
+        },
+        {
+          "id": "FN0009",
+          "marker": "10"
+        }
+      ],
+      "i": 18,
+      "references": [],
+      "type": "p"
+    },
+    {
+      "footnotes": [
+        {
+          "id": "FN0010",
+          "marker": "11"
+        }
+      ],
+      "i": 23,
+      "references": [],
+      "type": "p"
+    },
+    {
+      "footnotes": [
+        {
+          "id": "FN0011",
+          "marker": "12"
+        }
+      ],
+      "i": 26,
+      "references": [],
+      "type": "p"
+    },
+    {
+      "footnotes": [
+        {
+          "id": "FN0012",
+          "marker": "13"
+        }
+      ],
+      "i": 29,
+      "references": [],
+      "type": "p"
+    },
+    {
+      "footnotes": [
+        {
+          "id": "FN0013",
+          "marker": "14"
+        },
+        {
+          "id": "FN0014",
+          "marker": "15"
+        },
+        {
+          "id": "FN0015",
+          "marker": "16"
+        },
+        {
+          "id": "FN0016",
+          "marker": "17"
+        }
+      ],
+      "i": 31,
+      "references": [],
+      "type": "p"
+    },
+    {
+      "footnotes": [
+        {
+          "id": "FN0017",
+          "marker": "18"
+        }
+      ],
+      "i": 32,
+      "references": [],
+      "type": "p"
+    },
+    {
+      "footnotes": [
+        {
+          "id": "FN0018",
+          "marker": "19"
+        }
+      ],
+      "i": 36,
+      "references": [],
+      "type": "p"
+    },
+    {
+      "footnotes": [
+        {
+          "id": "FN0019",
+          "marker": "20"
+        }
+      ],
+      "i": 38,
+      "references": [],
+      "type": "p"
+    },
+    {
+      "footnotes": [
+        {
+          "id": "FN0020",
+          "marker": "21"
+        }
+      ],
+      "i": 40,
+      "references": [],
+      "type": "p"
+    },
+    {
+      "footnotes": [
+        {
+          "id": "FN0021",
+          "marker": "22"
+        }
+      ],
+      "i": 41,
+      "references": [],
+      "type": "p"
+    },
+    {
+      "footnotes": [
+        {
+          "id": "FN0022",
+          "marker": "23"
+        }
+      ],
+      "i": 54,
+      "references": [],
+      "type": "p"
+    },
+    {
+      "footnotes": [
+        {
+          "id": "FN0023",
+          "marker": "24"
+        }
+      ],
+      "i": 56,
+      "references": [],
+      "type": "p"
+    },
+    {
+      "footnotes": [
+        {
+          "id": "FN0024",
+          "marker": "25"
+        },
+        {
+          "id": "FN0025",
+          "marker": "26"
+        }
+      ],
+      "i": 63,
+      "references": [],
+      "type": "p"
+    },
+    {
+      "footnotes": [
+        {
+          "id": "FN0026",
+          "marker": "27"
+        }
+      ],
+      "i": 64,
+      "references": [],
+      "type": "p"
+    },
+    {
+      "footnotes": [
+        {
+          "id": "FN0027",
+          "marker": "28"
+        }
+      ],
+      "i": 65,
+      "references": [],
+      "type": "p"
+    },
+    {
+      "footnotes": [
+        {
+          "id": "FN0028",
+          "marker": "29"
+        }
+      ],
+      "i": 69,
+      "references": [],
+      "type": "p"
+    },
+    {
+      "footnotes": [
+        {
+          "id": "FN0029",
+          "marker": "30"
+        }
+      ],
+      "i": 76,
+      "references": [],
+      "type": "p"
+    },
+    {
+      "footnotes": [
+        {
+          "id": "FN0030",
+          "marker": "31"
+        },
+        {
+          "id": "FN0031",
+          "marker": "32"
+        }
+      ],
+      "i": 77,
+      "references": [],
+      "type": "p"
+    },
+    {
+      "footnotes": [
+        {
+          "id": "FN0032",
+          "marker": "34"
+        }
+      ],
+      "i": 86,
+      "references": [],
+      "type": "p"
+    },
+    {
+      "footnotes": [
+        {
+          "id": "FN0033",
+          "marker": "35"
+        }
+      ],
+      "i": 93,
+      "references": [],
+      "type": "p"
+    },
+    {
+      "footnotes": [
+        {
+          "id": "FN0034",
+          "marker": "36"
+        }
+      ],
+      "i": 94,
+      "references": [],
+      "type": "p"
+    },
+    {
+      "footnotes": [
+        {
+          "id": "FN0035",
+          "marker": "37"
+        }
+      ],
+      "i": 95,
+      "references": [],
+      "type": "p"
+    },
+    {
+      "footnotes": [
+        {
+          "id": "FN0036",
+          "marker": "39"
+        },
+        {
+          "id": "FN0037",
+          "marker": "40"
+        }
+      ],
+      "i": 102,
+      "references": [],
+      "type": "p"
+    },
+    {
+      "footnotes": [
+        {
+          "id": "FN0038",
+          "marker": "41"
+        }
+      ],
+      "i": 106,
+      "references": [],
+      "type": "p"
+    },
+    {
+      "footnotes": [
+        {
+          "id": "FN0039",
+          "marker": "44"
+        },
+        {
+          "id": "FN0040",
+          "marker": "45"
+        },
+        {
+          "id": "FN0041",
+          "marker": "46"
+        },
+        {
+          "id": "FN0042",
+          "marker": "47"
+        },
+        {
+          "id": "FN0043",
+          "marker": "48"
+        },
+        {
+          "id": "FN0044",
+          "marker": "49"
+        }
+      ],
+      "i": 110,
+      "references": [],
+      "type": "p"
+    },
+    {
+      "footnotes": [
+        {
+          "id": "FN0045",
+          "marker": "50"
+        }
+      ],
+      "i": 111,
+      "references": [],
+      "type": "p"
+    },
+    {
+      "footnotes": [
+        {
+          "id": "FN0046",
+          "marker": "51"
+        }
+      ],
+      "i": 112,
+      "references": [],
+      "type": "p"
+    },
+    {
+      "footnotes": [
+        {
+          "id": "FN0047",
+          "marker": "52"
+        }
+      ],
+      "i": 115,
+      "references": [],
+      "type": "p"
+    },
+    {
+      "footnotes": [
+        {
+          "id": "FN0048",
+          "marker": "55"
+        }
+      ],
+      "i": 116,
+      "references": [],
+      "type": "p"
+    },
+    {
+      "footnotes": [
+        {
+          "id": "FN0049",
+          "marker": "56"
+        },
+        {
+          "id": "FN0050",
+          "marker": "57"
+        }
+      ],
+      "i": 118,
+      "references": [],
+      "type": "p"
+    },
+    {
+      "footnotes": [
+        {
+          "id": "FN0051",
+          "marker": "58"
+        }
+      ],
+      "i": 120,
+      "references": [],
+      "type": "p"
+    },
+    {
+      "footnotes": [
+        {
+          "id": "FN0052",
+          "marker": "59"
+        }
+      ],
+      "i": 121,
+      "references": [],
+      "type": "p"
+    },
+    {
+      "footnotes": [
+        {
+          "id": "FN0053",
+          "marker": "60"
+        }
+      ],
+      "i": 127,
+      "references": [],
+      "type": "p"
+    }
+  ],
+  "node_count": 189,
+  "text_hashes": [
+    "9308334063",
+    "489ac27b7c",
+    "d79da395b5",
+    "30bc6ba704",
+    "4f7662dfa6",
+    "47c7a1246f",
+    "976c4188d1",
+    "26c68a091a",
+    "702994bfb8",
+    "95098a37e6",
+    "fbdaa04cbf",
+    "2473e96bc6",
+    "42c0e016e3",
+    "f50cf8f7be",
+    "7c8fa217fb",
+    "228aee40c4",
+    "1cb6877c68",
+    "5290ef2fc5",
+    "0661513068",
+    "5593ad8343",
+    "c5a20147e4",
+    "b757a6cdaa",
+    "a37275e04c",
+    "b8918c7591",
+    "3d5b49c3a7",
+    "2bd21f7302",
+    "f26ebb84b3",
+    "e1a266af08",
+    "ecc19aee9f",
+    "1d6fd4d66b",
+    "7a22c8c415",
+    "751357d47f",
+    "152b959473",
+    "f88dd7c280",
+    "a4ccc40ed1",
+    "9fc52f11fb",
+    "583a172886",
+    "8562f2ce53",
+    "baa91e637f",
+    "d52e8a18f1",
+    "d96759a2b8",
+    "dfeb4575b8",
+    "0f4e6db84a",
+    "7cd3077857",
+    "965f3c7be5",
+    "68a060f43a",
+    "9609cf52da",
+    "b00d4e1c39",
+    "9f7859584d",
+    "d56ac0c430",
+    "69239e9193",
+    "8723a08f4e",
+    "dabf3f0a99",
+    "09ed2c5912",
+    "3255899ba8",
+    "5b1e3c87d3",
+    "6857af6d46",
+    "87905dd451",
+    "dbda74a756",
+    "4c8a1a9968",
+    "7ccf0d1eff",
+    "ca52398005",
+    "1d2ea23144",
+    "8b864f1580",
+    "98b9cd247a",
+    "cf4be848fe",
+    "08de7b32db",
+    "6bc846bd4d",
+    "666d2f6110",
+    "88d64ba799",
+    "ca07550fed",
+    "5cea9285eb",
+    "de85823f09",
+    "98c4e91869",
+    "39383d6a6c",
+    "031774274d",
+    "c9f60eb462",
+    "d279328a5b",
+    "ae3588ea3c",
+    "7056b8cfa2",
+    "844efcbb07",
+    "56e15d01ff",
+    "a5f277c136",
+    "a0202fae64",
+    "64c7db811b",
+    "fd52d36aa9",
+    "ae66c78e02",
+    "afd20f98bc",
+    "36b1e5cb2e",
+    "1da8230570",
+    "b376389016",
+    "c70a44d03c",
+    "aadfda3dc4",
+    "1f1d06fea8",
+    "17a7cc1c99",
+    "e3fb1d6d6d",
+    "4a3dafed39",
+    "5323f38799",
+    "68a7472ea7",
+    "c243736cad",
+    "5a24f25111",
+    "948a7af1b7",
+    "90d0adfb06",
+    "8db6a20348",
+    "68ef87fcd9",
+    "e8e57a7f92",
+    "32b4ad93e5",
+    "f4e0268d43",
+    "ed0b2d28c0",
+    "599c2afc13",
+    "b5e2b25751",
+    "5913f0df0a",
+    "67947d985d",
+    "ba8460bb1f",
+    "0850873d04",
+    "cf10d6325a",
+    "ca2e5c394d",
+    "935544853f",
+    "488cee3e31",
+    "a8cb1e9686",
+    "a6dfca726b",
+    "02f42d1689",
+    "e39262defe",
+    "1cb4216fba",
+    "1626f6f972",
+    "9327e9e41e",
+    "10529ec23d",
+    "6d4d8e76ae",
+    "c2f37171d8",
+    "fed338591e",
+    "ec0c3b7663",
+    "e6627775a5",
+    "e421240a57",
+    "88f98b576a",
+    "20cfa3dd50",
+    "a3b37b4606",
+    "8a7da2f995",
+    "ce27706053",
+    "eff58f3402",
+    "6d1467f5b7",
+    "e2767ef05e",
+    "44742772ab",
+    "cbc1446b1f",
+    "8ad7a5b2db",
+    "83e0b84813",
+    "47cf9b41ad",
+    "cf8a177e17",
+    "da91fa0fad",
+    "f11c0982e3",
+    "15698f4867",
+    "32f6b9729b",
+    "fa900e29af",
+    "9c53f020ce",
+    "a0259146ae",
+    "ae5322ea5f",
+    "0d838fc08f",
+    "fecc70aa0f",
+    "cb31ba2120",
+    "51e4020af1",
+    "4dbb44d7f3",
+    "f3ea70f696",
+    "d41281b278",
+    "6d3250949c",
+    "002f41839e",
+    "55fbd814d6",
+    "7a44c8581d",
+    "fb2b84564f",
+    "e563d93fdc",
+    "9e6154f6ef",
+    "fe1451777a",
+    "67065432b4",
+    "36e321aa07",
+    "61fae5fe80",
+    "a0a7fbf16a",
+    "b0ace181ad",
+    "80c8b0f8c1",
+    "50bb6cd0ea",
+    "8d9c26bcfa",
+    "fbff1709bf",
+    "faf48017ed",
+    "e618ff6288",
+    "ee2c860a51",
+    "1af67e56a0",
+    "57977989cd",
+    "6a546c6e69",
+    "531f0c6d5c",
+    "516936f241",
+    "788f445656",
+    "ce796f58b3"
+  ],
+  "type_histogram": {
+    "a": 2,
+    "blockquote": 1,
+    "h1": 5,
+    "h2": 8,
+    "h3": 1,
+    "p": 170,
+    "table": 2
+  }
+}

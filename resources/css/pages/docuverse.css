@@ -393,6 +393,7 @@ body {
 #dv-touch-thrust {
   width: 5.4em;
   height: 5.4em;
+  padding: 0;
   border-radius: 50%;
   color: var(--color-text);
   font-size: 0.85em;
@@ -401,14 +402,18 @@ body {
   cursor: pointer;
 }
 
+/* padding: 0 on both — the UA button padding (~6px a side) ate the
+   circle's inner width, and "BOOST" at the old 3.6em spilled past the rim
+   on phones. Size is in the button's OWN em, so it scales with the label. */
 #dv-touch-boost {
-  width: 3.6em;
-  height: 3.6em;
+  width: 4.4em;
+  height: 4.4em;
+  padding: 0;
   border-radius: 50%;
   color: var(--hyperlit-orange);
   font-size: 0.7em;
   font-weight: 700;
-  letter-spacing: 0.06em;
+  letter-spacing: 0.02em;
   cursor: pointer;
 }
 
@@ -564,6 +569,23 @@ body {
   font-size: 1em;
   opacity: 0.8;
   pointer-events: none;
+}
+
+.dv-status-lines {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 0.25em;
+  text-align: center;
+}
+
+/* The load's current stage — quieter than the headline, fixed-width digits
+   so the elapsed counter doesn't jitter the line every second. */
+.dv-status-detail {
+  font-size: 0.8em;
+  opacity: 0.7;
+  font-variant-numeric: tabular-nums;
+  min-height: 1.2em;
 }
 
 .dv-status .brain-blobs {

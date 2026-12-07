@@ -196,7 +196,7 @@
                hand-copy of the journal one with the words swapped. --}}
           {!! $hyperciteMap !!}
           <div class="journal-map-actions">
-            <button type="button" id="journal-map-expand" tabindex="-1" aria-label="Expand the hypercite network">&#10530; Expand diagram</button>
+            <button type="button" id="journal-map-expand" tabindex="-1" aria-label="Expand the hypercite network"><span class="map-action-glyph" aria-hidden="true">&#10530;</span>Expand diagram</button>
           </div>
         </div>
       @endif

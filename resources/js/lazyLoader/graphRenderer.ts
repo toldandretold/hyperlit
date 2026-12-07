@@ -407,8 +407,16 @@ function buildForkTreeSvg(root: HarvestNode, nodes: HarvestNode[]): SVGSVGElemen
   return svg;
 }
 
+/**
+ * "View in 3D" glyph — a cube in corner brackets (the AR / view-in-3D
+ * convention). Twin of resources/views/partials/icons/view-in-3d.blade.php,
+ * which the homepage and journal hero links use. Static markup, no user data.
+ */
+const VIEW_IN_3D_ICON = '<svg class="view-in-3d-icon" viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" focusable="false"><path d="M3 8V4.5A1.5 1.5 0 0 1 4.5 3H8M16 3h3.5A1.5 1.5 0 0 1 21 4.5V8M21 16v3.5a1.5 1.5 0 0 1-1.5 1.5H16M8 21H4.5A1.5 1.5 0 0 1 3 19.5V16"/><path d="M12 6.8l4.6 2.6v5.2L12 17.2l-4.6-2.6V9.4Z"/><path d="M7.4 9.4 12 12l4.6-2.6M12 12v5.2"/></svg>';
+
 /** Button-styled action (real button or link) for the row under the network SVG. */
 function networkAction(label: string, ariaLabel: string, href?: string): HTMLElement {
+
   const node = document.createElement(href ? 'a' : 'button');
   Object.assign(node.style, {
     font: '0.85rem/1 sans-serif',
@@ -419,8 +427,28 @@ function networkAction(label: string, ariaLabel: string, href?: string): HTMLEle
     color: 'var(--color-text, #e0e0e0)',
     textDecoration: 'none',
     cursor: 'pointer',
+    display: 'inline-flex',
+    alignItems: 'center',
+    gap: '0.45em',
   } satisfies Partial<CSSStyleDeclaration>);
   node.textContent = label;
+  // A leading ⤢ glyph renders small under the cap height — scale it to sit
+  // level with the 3D icon (same rule as .map-action-glyph in journalHome.css).
+  if (label.startsWith('⤢ ')) {
+    node.textContent = label.slice(2);
+    const glyph = document.createElement('span');
+    glyph.textContent = '⤢';
+    glyph.setAttribute('aria-hidden', 'true');
+    Object.assign(glyph.style, { fontSize: '1.3em', lineHeight: '1' });
+    node.prepend(glyph);
+  }
+  if (href?.startsWith('/3d/')) {
+    node.insertAdjacentHTML('afterbegin', VIEW_IN_3D_ICON);
+    const icon = node.firstElementChild as SVGElement;
+    icon.style.width = '1.5em';
+    icon.style.height = '1.5em';
+    icon.style.flex = 'none';
+  }
   node.setAttribute('aria-label', ariaLabel);
   // Content keyboard model: Tab never enters content (same as the SVG anchors).
   node.setAttribute('tabindex', '-1');

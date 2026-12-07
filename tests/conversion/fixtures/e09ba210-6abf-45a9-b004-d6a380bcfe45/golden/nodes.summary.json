@@ -1,0 +1,814 @@
+{
+  "linked_nodes": [
+    {
+      "footnotes": [
+        {
+          "id": "FN0001",
+          "marker": "1"
+        }
+      ],
+      "i": 37,
+      "references": [],
+      "type": "p"
+    },
+    {
+      "footnotes": [
+        {
+          "id": "FN0002",
+          "marker": "2"
+        },
+        {
+          "id": "FN0003",
+          "marker": "3"
+        }
+      ],
+      "i": 44,
+      "references": [],
+      "type": "p"
+    },
+    {
+      "footnotes": [
+        {
+          "id": "FN0004",
+          "marker": "4"
+        },
+        {
+          "id": "FN0005",
+          "marker": "5"
+        },
+        {
+          "id": "FN0006",
+          "marker": "6"
+        },
+        {
+          "id": "FN0007",
+          "marker": "7"
+        }
+      ],
+      "i": 47,
+      "references": [],
+      "type": "p"
+    },
+    {
+      "footnotes": [
+        {
+          "id": "FN0008",
+          "marker": "8"
+        }
+      ],
+      "i": 48,
+      "references": [],
+      "type": "p"
+    },
+    {
+      "footnotes": [
+        {
+          "id": "FN0009",
+          "marker": "9"
+        },
+        {
+          "id": "FN0010",
+          "marker": "10"
+        }
+      ],
+      "i": 51,
+      "references": [],
+      "type": "p"
+    },
+    {
+      "footnotes": [
+        {
+          "id": "FN0011",
+          "marker": "11"
+        },
+        {
+          "id": "FN0012",
+          "marker": "12"
+        },
+        {
+          "id": "FN0013",
+          "marker": "14"
+        },
+        {
+          "id": "FN0014",
+          "marker": "15"
+        },
+        {
+          "id": "FN0015",
+          "marker": "16"
+        }
+      ],
+      "i": 53,
+      "references": [],
+      "type": "p"
+    },
+    {
+      "footnotes": [
+        {
+          "id": "FN0016",
+          "marker": "17"
+        }
+      ],
+      "i": 54,
+      "references": [],
+      "type": "p"
+    },
+    {
+      "footnotes": [
+        {
+          "id": "FN0017",
+          "marker": "18"
+        }
+      ],
+      "i": 62,
+      "references": [],
+      "type": "p"
+    },
+    {
+      "footnotes": [
+        {
+          "id": "FN0018",
+          "marker": "19"
+        },
+        {
+          "id": "FN0019",
+          "marker": "20"
+        },
+        {
+          "id": "FN0020",
+          "marker": "21"
+        }
+      ],
+      "i": 63,
+      "references": [],
+      "type": "p"
+    },
+    {
+      "footnotes": [
+        {
+          "id": "FN0021",
+          "marker": "22"
+        },
+        {
+          "id": "FN0022",
+          "marker": "23"
+        }
+      ],
+      "i": 64,
+      "references": [],
+      "type": "p"
+    },
+    {
+      "footnotes": [
+        {
+          "id": "FN0023",
+          "marker": "24"
+        }
+      ],
+      "i": 68,
+      "references": [],
+      "type": "p"
+    },
+    {
+      "footnotes": [
+        {
+          "id": "FN0024",
+          "marker": "25"
+        }
+      ],
+      "i": 69,
+      "references": [],
+      "type": "p"
+    },
+    {
+      "footnotes": [
+        {
+          "id": "FN0025",
+          "marker": "26"
+        },
+        {
+          "id": "FN0026",
+          "marker": "27"
+        },
+        {
+          "id": "FN0027",
+          "marker": "28"
+        },
+        {
+          "id": "FN0028",
+          "marker": "29"
+        }
+      ],
+      "i": 73,
+      "references": [],
+      "type": "p"
+    },
+    {
+      "footnotes": [
+        {
+          "id": "FN0029",
+          "marker": "30"
+        },
+        {
+          "id": "FN0030",
+          "marker": "31"
+        }
+      ],
+      "i": 75,
+      "references": [],
+      "type": "p"
+    },
+    {
+      "footnotes": [
+        {
+          "id": "FN0031",
+          "marker": "32"
+        }
+      ],
+      "i": 80,
+      "references": [],
+      "type": "p"
+    },
+    {
+      "footnotes": [
+        {
+          "id": "FN0032",
+          "marker": "33"
+        },
+        {
+          "id": "FN0033",
+          "marker": "34"
+        },
+        {
+          "id": "FN0034",
+          "marker": "35"
+        },
+        {
+          "id": "FN0035",
+          "marker": "36"
+        },
+        {
+          "id": "FN0036",
+          "marker": "37"
+        }
+      ],
+      "i": 81,
+      "references": [],
+      "type": "p"
+    },
+    {
+      "footnotes": [
+        {
+          "id": "FN0037",
+          "marker": "38"
+        },
+        {
+          "id": "FN0038",
+          "marker": "39"
+        },
+        {
+          "id": "FN0039",
+          "marker": "40"
+        }
+      ],
+      "i": 83,
+      "references": [],
+      "type": "p"
+    },
+    {
+      "footnotes": [
+        {
+          "id": "FN0040",
+          "marker": "41"
+        },
+        {
+          "id": "FN0041",
+          "marker": "42"
+        }
+      ],
+      "i": 85,
+      "references": [],
+      "type": "p"
+    },
+    {
+      "footnotes": [
+        {
+          "id": "FN0042",
+          "marker": "43"
+        }
+      ],
+      "i": 87,
+      "references": [],
+      "type": "p"
+    },
+    {
+      "footnotes": [
+        {
+          "id": "FN0043",
+          "marker": "44"
+        },
+        {
+          "id": "FN0044",
+          "marker": "45"
+        },
+        {
+          "id": "FN0045",
+          "marker": "46"
+        }
+      ],
+      "i": 88,
+      "references": [],
+      "type": "p"
+    },
+    {
+      "footnotes": [
+        {
+          "id": "FN0046",
+          "marker": "47"
+        },
+        {
+          "id": "FN0047",
+          "marker": "48"
+        }
+      ],
+      "i": 90,
+      "references": [],
+      "type": "p"
+    },
+    {
+      "footnotes": [
+        {
+          "id": "FN0048",
+          "marker": "49"
+        }
+      ],
+      "i": 95,
+      "references": [],
+      "type": "p"
+    },
+    {
+      "footnotes": [
+        {
+          "id": "FN0049",
+          "marker": "50"
+        },
+        {
+          "id": "FN0050",
+          "marker": "51"
+        },
+        {
+          "id": "FN0051",
+          "marker": "52"
+        },
+        {
+          "id": "FN0052",
+          "marker": "53"
+        },
+        {
+          "id": "FN0053",
+          "marker": "54"
+        },
+        {
+          "id": "FN0054",
+          "marker": "55"
+        },
+        {
+          "id": "FN0055",
+          "marker": "56"
+        }
+      ],
+      "i": 97,
+      "references": [],
+      "type": "p"
+    },
+    {
+      "footnotes": [
+        {
+          "id": "FN0056",
+          "marker": "57"
+        },
+        {
+          "id": "FN0057",
+          "marker": "58"
+        },
+        {
+          "id": "FN0058",
+          "marker": "59"
+        }
+      ],
+      "i": 98,
+      "references": [],
+      "type": "p"
+    },
+    {
+      "footnotes": [
+        {
+          "id": "FN0059",
+          "marker": "60"
+        }
+      ],
+      "i": 100,
+      "references": [],
+      "type": "p"
+    },
+    {
+      "footnotes": [
+        {
+          "id": "FN0060",
+          "marker": "61"
+        }
+      ],
+      "i": 101,
+      "references": [],
+      "type": "p"
+    },
+    {
+      "footnotes": [
+        {
+          "id": "FN0061",
+          "marker": "62"
+        }
+      ],
+      "i": 102,
+      "references": [],
+      "type": "p"
+    },
+    {
+      "footnotes": [
+        {
+          "id": "FN0062",
+          "marker": "63"
+        },
+        {
+          "id": "FN0063",
+          "marker": "64"
+        }
+      ],
+      "i": 104,
+      "references": [],
+      "type": "p"
+    },
+    {
+      "footnotes": [
+        {
+          "id": "FN0064",
+          "marker": "65"
+        }
+      ],
+      "i": 105,
+      "references": [],
+      "type": "p"
+    },
+    {
+      "footnotes": [
+        {
+          "id": "FN0065",
+          "marker": "66"
+        }
+      ],
+      "i": 106,
+      "references": [],
+      "type": "p"
+    },
+    {
+      "footnotes": [
+        {
+          "id": "FN0066",
+          "marker": "67"
+        }
+      ],
+      "i": 108,
+      "references": [],
+      "type": "p"
+    },
+    {
+      "footnotes": [
+        {
+          "id": "FN0067",
+          "marker": "69"
+        }
+      ],
+      "i": 110,
+      "references": [],
+      "type": "p"
+    },
+    {
+      "footnotes": [
+        {
+          "id": "FN0068",
+          "marker": "70"
+        }
+      ],
+      "i": 111,
+      "references": [],
+      "type": "p"
+    },
+    {
+      "footnotes": [
+        {
+          "id": "FN0069",
+          "marker": "71"
+        },
+        {
+          "id": "FN0070",
+          "marker": "72"
+        }
+      ],
+      "i": 112,
+      "references": [],
+      "type": "p"
+    },
+    {
+      "footnotes": [
+        {
+          "id": "FN0071",
+          "marker": "73"
+        }
+      ],
+      "i": 113,
+      "references": [],
+      "type": "p"
+    },
+    {
+      "footnotes": [
+        {
+          "id": "FN0072",
+          "marker": "74"
+        }
+      ],
+      "i": 119,
+      "references": [],
+      "type": "p"
+    },
+    {
+      "footnotes": [],
+      "i": 177,
+      "references": [
+        "control2020"
+      ],
+      "type": "p"
+    },
+    {
+      "footnotes": [],
+      "i": 184,
+      "references": [
+        "makerspace2020"
+      ],
+      "type": "p"
+    }
+  ],
+  "node_count": 243,
+  "text_hashes": [
+    "37171c52ef",
+    "e1243c18b2",
+    "957fa4c88d",
+    "33e02885ff",
+    "396daf10fc",
+    "2b20f95bb0",
+    "d8ad28a519",
+    "66f816420a",
+    "6a2a61c7a1",
+    "a0e4b51837",
+    "c54d8f4e4a",
+    "bc9840df31",
+    "f43e578117",
+    "9730d4326a",
+    "21efd772f6",
+    "e9d5c1e2c6",
+    "b484b5999b",
+    "e4948dd2af",
+    "4d1017e490",
+    "5658ae7db9",
+    "381ec4fcca",
+    "6b5aa722f6",
+    "79f8373ef2",
+    "4f71052834",
+    "8f7fa4ffd5",
+    "b0ebcfe59f",
+    "e4f957351d",
+    "11da68fd2f",
+    "94dc1b5c5f",
+    "c6b2a39387",
+    "6f88ce4664",
+    "4fbc7c12ab",
+    "dfd22f8a41",
+    "3a8649df09",
+    "70b0fc524d",
+    "43a19c7bf0",
+    "5dcb5f05fe",
+    "12b71c3e0f",
+    "96fae75f65",
+    "2473e96bc6",
+    "095c74338f",
+    "4cb7f257d9",
+    "42313b543d",
+    "abdf6b41f6",
+    "75b0de6902",
+    "a67dc73016",
+    "2b5a8f74b3",
+    "bd9ed4c724",
+    "b7739d1d55",
+    "34e90231aa",
+    "7cb98b70b0",
+    "ac3f11c277",
+    "4f43f1fb05",
+    "4326d210ba",
+    "3d328ef7e5",
+    "7fed5b2d58",
+    "573e07f4c8",
+    "03dc80fa2d",
+    "236f65a9f1",
+    "4ccb3a323f",
+    "8bec76c51a",
+    "1cb9904dfc",
+    "a8b66d6cc4",
+    "c152fbdbdc",
+    "8458e0afd0",
+    "ec37bf3b89",
+    "9453f32452",
+    "2eb11fdcc5",
+    "2efe347276",
+    "09ae6d1d3d",
+    "87854f2b41",
+    "583bbf7d90",
+    "d10613ef7c",
+    "01cd8622b7",
+    "be1fc436fa",
+    "b6a41d4590",
+    "927d7ce190",
+    "2e77ce2d3d",
+    "1a0789a46a",
+    "fc5d41b0be",
+    "5520fb1525",
+    "583e775d6b",
+    "19576119b2",
+    "24c36b4044",
+    "6a0a3f6b0d",
+    "2e2760db8e",
+    "a58a6bdc75",
+    "3e7bcd36d2",
+    "35dccc5b98",
+    "23d2f10bcc",
+    "943c86dbdd",
+    "0a4a7b484a",
+    "3f8b4bd308",
+    "c1b74f9d77",
+    "a14a11d3b5",
+    "daf6025fa5",
+    "cc20536ae7",
+    "c6be17bf5c",
+    "db82aa3946",
+    "0c8bdf8824",
+    "9efc02deb9",
+    "e89bfa0411",
+    "e236d3d00e",
+    "9219044da6",
+    "d9da346117",
+    "1bda54fef8",
+    "97c1f5277f",
+    "7550ab4d27",
+    "98dbc69938",
+    "020fab6d52",
+    "9c259b02b7",
+    "f84cdbd0f4",
+    "9814a205d4",
+    "38a408a3cb",
+    "0e0e4de3f6",
+    "f0c7943ffa",
+    "3aa69ccb90",
+    "4beecf65b8",
+    "b0b2c7bb14",
+    "46ed6cd468",
+    "57eb017b4e",
+    "c5437c7bb8",
+    "157cb3f94c",
+    "77578186c0",
+    "3b7c5e376b",
+    "88a8d41d22",
+    "e8f8e4022b",
+    "d39ed63810",
+    "fd6adce293",
+    "d9ab59df3e",
+    "fccc9adc18",
+    "598ccaed7a",
+    "10a93b5c74",
+    "40aa5793bd",
+    "4e6d08cf29",
+    "a91660045b",
+    "4f19b35145",
+    "da75416bd8",
+    "9628343404",
+    "38571ba209",
+    "257fc4dacb",
+    "16a3d50fd7",
+    "5be804b8b7",
+    "bf5310d744",
+    "57a3b15913",
+    "e39262defe",
+    "7ee4ebca58",
+    "8138c29706",
+    "6507606e0f",
+    "9cd2985714",
+    "9ba05bd726",
+    "1360e34394",
+    "cca0081722",
+    "9a6e09e8ca",
+    "8e537b2189",
+    "dedd067bc0",
+    "2d89dfdbf3",
+    "552391bf11",
+    "9599f279ce",
+    "14eb5e22d2",
+    "4c4ee3f685",
+    "ba4cd2d45e",
+    "4017493990",
+    "d8c804e956",
+    "cda8ee6b91",
+    "1d05b61d25",
+    "55b396b8d3",
+    "12ff8d7959",
+    "6a43fcbc2e",
+    "ec0c3b7663",
+    "5101678434",
+    "73886c1450",
+    "037b0d7438",
+    "3eb61718b6",
+    "d6891841c8",
+    "7154a81dce",
+    "2ae8012a14",
+    "816a81b60d",
+    "f5a28bcdfe",
+    "b12d9deec0",
+    "2d8a7b0c41",
+    "c88f66b11d",
+    "bc8da89fdc",
+    "7d6a123129",
+    "b5b4ffc755",
+    "2c944506ed",
+    "23525d89c0",
+    "849f0d657e",
+    "e080d9af8d",
+    "d8de5c2bd5",
+    "41e0fe320a",
+    "4ac1313631",
+    "03b06da2af",
+    "72512d3c5f",
+    "1ff873fabe",
+    "d1a8bcd326",
+    "1bbb64e336",
+    "6b5291a363",
+    "da60be4c0d",
+    "ead2ca5e89",
+    "d51c95f8a8",
+    "c7f908eace",
+    "8111f46392",
+    "ad7f492c61",
+    "60bf86f771",
+    "4f7b1b37b9",
+    "c0f051a706",
+    "b7b7a2fba2",
+    "831a62073a",
+    "60f5c02fda",
+    "255ed446cc",
+    "a755c0d93f",
+    "3f4e7d0400",
+    "3d87ce68dd",
+    "2f8354dbff",
+    "c7b194e1a5",
+    "d58dd1ffe1",
+    "f5cb6e2f20",
+    "ee66cc4a22",
+    "1ad0f73115",
+    "019d21ceba",
+    "2bd786c512",
+    "620f6414c5",
+    "58b4caf4c8",
+    "e373cc55ac",
+    "f2ec0c9a37",
+    "5e1b554ab4",
+    "cf8a0e17c3",
+    "83ca841cc7",
+    "80d592f548",
+    "7532038ed7",
+    "6796d87994",
+    "9ae6791cc7",
+    "c09263c9da",
+    "aee3d78c81",
+    "6d6f34ad5a",
+    "74c9e13234",
+    "417dff6800",
+    "3013d68139",
+    "e9c0c710d2",
+    "ce7862fc81",
+    "03938b4aab",
+    "d420d91f2d"
+  ],
+  "type_histogram": {
+    "a": 2,
+    "h1": 9,
+    "h2": 30,
+    "img": 2,
+    "p": 195,
+    "ul": 5
+  }
+}

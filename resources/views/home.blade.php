@@ -194,11 +194,11 @@
           <div class="journal-hypercite-map">
             {!! $hyperciteMap !!}
             <div class="journal-map-actions">
-              <button type="button" id="journal-map-expand" tabindex="-1" aria-label="Expand the hypercite network">&#10530; Expand diagram</button>
+              <button type="button" id="journal-map-expand" tabindex="-1" aria-label="Expand the hypercite network"><span class="map-action-glyph" aria-hidden="true">&#10530;</span>Expand diagram</button>
               {{-- Whole-docuverse 3D deep link (the journal page's twin points at
                    /3d/j/{slug}). target="_blank": /3d/* is standalone, non-SPA;
                    LinkNavigationHandler skips /3d/ links too. --}}
-              <a href="/3d/docuverse" target="_blank" rel="noopener" tabindex="-1" aria-label="See the whole docuverse in 3D">See in 3D network &rarr;</a>
+              <a href="/3d/docuverse" target="_blank" rel="noopener" tabindex="-1" aria-label="See the whole docuverse in 3D">@include('partials.icons.view-in-3d')See in 3D network &rarr;</a>
             </div>
           </div>
         @endif

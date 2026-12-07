@@ -218,6 +218,25 @@ body[data-page="journal"] .journal-about .journal-about-counts {
   color: #221f20;
   text-decoration: none;
   cursor: pointer;
+  /* inline-flex so the 3D link's icon sits on the text's centre line, and
+     the expand button matches its height */
+  display: inline-flex;
+  align-items: center;
+  gap: 0.45em;
+}
+
+.welcome-copy .journal-map-actions .view-in-3d-icon {
+  width: 1.5em;
+  height: 1.5em;
+  flex: none;
+}
+
+/* The expand arrow is a text glyph (⤢) that renders well under the cap
+   height; scaled up to sit level with the 3D icon. line-height 1 keeps it
+   from making the button taller. */
+.welcome-copy .journal-map-actions .map-action-glyph {
+  font-size: 1.3em;
+  line-height: 1;
 }
 
 /* The <figure> wrapper JournalHyperciteMap emits (svg + figcaption + legend).

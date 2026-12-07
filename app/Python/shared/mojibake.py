@@ -46,3 +46,22 @@ def repair_mojibake(text):
 def has_mojibake(text):
     """True when `text` holds a run that repair_mojibake would change."""
     return bool(text) and repair_mojibake(text) != text
+
+
+# An entity escaped twice in the page ("pp. 141&amp;ndash,142" — Draper on marxists.org) prints as
+# the literal text "&ndash,". Decoded when its name is a real HTML entity, with or without the
+# semicolon; a typo ("&ndahs420") or a lone capital ("AT&T", "R&D") is left exactly as printed.
+_LITERAL_ENTITY_RE = re.compile(r'&([A-Za-z][A-Za-z0-9]{1,9});?')
+
+
+def repair_literal_entities(text):
+    """`text` with each literal named entity ("&ndash", "&mdash;") replaced by its character."""
+    if not text or '&' not in text:
+        return text
+    from html.entities import html5
+
+    def sub(m):
+        ch = html5.get(m.group(1) + ';')
+        return ch if ch is not None else m.group(0)
+
+    return _LITERAL_ENTITY_RE.sub(sub, text)

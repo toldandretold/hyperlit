@@ -146,8 +146,8 @@
                (non-SPA); LinkNavigationHandler also skips /3d/ links as
                belt-and-braces. --}}
           <div class="journal-map-actions">
-            <button type="button" id="journal-map-expand" tabindex="-1" aria-label="Expand the hypercite network">&#10530; Expand diagram</button>
-            <a href="/3d/j/{{ $journal->slug }}" target="_blank" rel="noopener" tabindex="-1" aria-label="See this journal lit up in the 3D docuverse">See in 3D network &rarr;</a>
+            <button type="button" id="journal-map-expand" tabindex="-1" aria-label="Expand the hypercite network"><span class="map-action-glyph" aria-hidden="true">&#10530;</span>Expand diagram</button>
+            <a href="/3d/j/{{ $journal->slug }}" target="_blank" rel="noopener" tabindex="-1" aria-label="See this journal lit up in the 3D docuverse">@include('partials.icons.view-in-3d')See in 3D network &rarr;</a>
           </div>
         </div>
       @endif

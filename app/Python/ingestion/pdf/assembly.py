@@ -4168,6 +4168,41 @@ def _strip_margin_mark_triplet(md):
     return new, new != (md or '')
 
 
+_CLOSING_TAG_RE = re.compile(r'</([A-Za-z][\w-]*)\s*>')
+
+
+# Elements a page's OCR text can really carry. Document-level tags (html, head, body, title) are not
+# among them: a page is never a document.
+_PAGE_MARKUP_TAGS = frozenset((
+    'a', 'abbr', 'b', 'blockquote', 'br', 'caption', 'cite', 'code', 'col', 'colgroup', 'dd', 'del', 'div',
+    'dl', 'dt', 'em', 'figcaption', 'figure', 'h1', 'h2', 'h3', 'h4', 'h5', 'h6', 'hr', 'i', 'img', 'ins',
+    'kbd', 'li', 'mark', 'ol', 'p', 'pre', 'q', 's', 'samp', 'small', 'span', 'strong', 'sub', 'sup',
+    'table', 'tbody', 'td', 'tfoot', 'th', 'thead', 'tr', 'u', 'ul', 'var',
+))
+
+
+def strip_orphan_closing_tags(md):
+    """Remove closing tags the OCR invented. SICP prints its syntax in angle brackets —
+    `(if <predicate> <consequent> <alternative>)` — and Mistral, reading those as elements, ends the
+    passage with `</alternative></consequent></predicate></predicate>` (harold2016structure, 53 notes).
+    A closer is kept only for an element a page can really contain, and only after its own opener;
+    anything else (`</alternative>`, `</reg1>`, `</body>`) is noise. The `<predicate>` openers are text
+    and are left alone."""
+    if not md or '</' not in md:
+        return md
+    out, last = [], 0
+    for m in _CLOSING_TAG_RE.finditer(md):
+        name = m.group(1).lower()
+        if name in _PAGE_MARKUP_TAGS and re.search(r'<' + re.escape(name) + r'(?:[\s>/])', md[:m.start()], re.I):
+            continue
+        out.append(md[last:m.start()])
+        last = m.end()
+    if not out:
+        return md
+    out.append(md[last:])
+    return ''.join(out)
+
+
 def assemble_markdown(response_dict, classification="unknown", footnote_meta=None, pdf_path=None,
                        segment_boundaries=None, footnote_warnings=None, geometry_blocks=None,
                        heading_lines=None):
@@ -4189,6 +4224,9 @@ def assemble_markdown(response_dict, classification="unknown", footnote_meta=Non
     """
     ctx = AssemblyContext(response_dict, classification, footnote_meta)
     pages = ctx.pages
+    for page in pages:
+        if page.get('markdown'):
+            page['markdown'] = strip_orphan_closing_tags(page['markdown'])
 
     # Extract page number offset for stripping trailing page numbers
     if footnote_meta and footnote_meta.get('signals', {}).get('trailing_page_number_consistency', 0) > 0.5:

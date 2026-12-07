@@ -2,7 +2,7 @@
 
 # Full-stack data map — Hyperlit
 
-**MarkdownDB** schema v28 · 2091 functions in 435 modules · 10 object stores · 10 PG tables · 4359 edges
+**MarkdownDB** schema v28 · 2094 functions in 435 modules · 10 object stores · 10 PG tables · 4363 edges
 
 Data moves DOM (bottom) → functions → IndexedDB object stores → PostgreSQL tables (top), via JS here and PHP at the API seam. Interactive (collapse/expand by module): `visualisation/generated/full-stack-data-map.html`.
 
@@ -1285,6 +1285,7 @@ Data moves DOM (bottom) → functions → IndexedDB object stores → PostgreSQL
 | `checkIfUserHasAnyEditPermission` | `hyperlitContainer/permissions` | — | — | — | — |
 | `handlePostOpenActions` | `hyperlitContainer/postOpen` | — | — | read/write | — |
 | `buildSelectionContext` | `hyperlitContainer/selectionContext` | `bibliography` | — | read/write | — |
+| `beginStackRestore` | `hyperlitContainer/stack` | — | — | — | — |
 | `clear` | `hyperlitContainer/stack` | — | — | read/write | — |
 | `createStackedContainerDOM` | `hyperlitContainer/stack` | — | — | read/write | — |
 | `dumpLayersForDiagnostics` | `hyperlitContainer/stack` | — | — | read | — |
@@ -1299,6 +1300,7 @@ Data moves DOM (bottom) → functions → IndexedDB object stores → PostgreSQL
 | `isStacked` | `hyperlitContainer/stack` | — | — | — | — |
 | `isStackPopPending` | `hyperlitContainer/stack` | — | — | — | — |
 | `isStackPopping` | `hyperlitContainer/stack` | — | — | — | — |
+| `isStackRestoreStale` | `hyperlitContainer/stack` | — | — | — | — |
 | `popLayer` | `hyperlitContainer/stack` | — | — | — | — |
 | `popTopLayer` | `hyperlitContainer/stack` | — | — | read | — |
 | `pushLayer` | `hyperlitContainer/stack` | — | — | — | — |
@@ -2001,6 +2003,7 @@ Data moves DOM (bottom) → functions → IndexedDB object stores → PostgreSQL
 | `BookToBookTransition.reuseShellForClientOnly` | `SPA/navigation/pathways/BookToBookTransition` | — | — | read/write | — |
 | `BookToBookTransition.updateUrl` | `SPA/navigation/pathways/BookToBookTransition` | — | — | — | — |
 | `BookToBookTransition.updateUrlWithStatePreservation` | `SPA/navigation/pathways/BookToBookTransition` | — | — | — | — |
+| `popstateEntryMovedOn` | `SPA/navigation/pathways/BookToBookTransition` | — | — | — | — |
 | `DifferentTemplateTransition.detectTargetStructure` | `SPA/navigation/pathways/DifferentTemplateTransition` | — | — | — | — |
 | `DifferentTemplateTransition.execute` | `SPA/navigation/pathways/DifferentTemplateTransition` | — | — | read | — |
 | `FreshPageLoader.initialize` | `SPA/navigation/pathways/FreshPageLoader` | — | — | — | — |

@@ -9,6 +9,7 @@
  */
 
 use App\Models\User;
+use Illuminate\Support\Facades\Cache;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Str;
 
@@ -223,6 +224,7 @@ test('an ingest stub is a citation identity, never a readable version (empty-boo
     // A REAL version alongside the stub: held again, stub still not listed.
     $real = $this->makeBook($owner, ['visibility' => 'public', 'title' => 'Dv Real Version']);
     dvDb()->table('library')->where('book', $real)->update(['canonical_source_id' => $c]);
+    Cache::flush(); // the graph build is cached; this asserts the BUILD, not freshness
     $resp = $this->getJson('/api/docuverse/data?layers=citation_auto')->assertOk();
     $node = collect($resp->json('nodes'))->firstWhere('id', $c);
     expect($node['kind'])->toBe('held');
@@ -459,4 +461,91 @@ test('the journal page route renders with the journal name and a way back', func
     } finally {
         dvDb()->table('journal_sources')->where('id', $journal->id)->delete();
     }
+});
+
+// ── Caching (the whole-graph build is ~19s on prod) ──
+
+test('the graph build is cached: a second request reuses it until it expires', function () {
+    $owner = $this->loginUser();
+    $a = $this->makeBook($owner, ['visibility' => 'public']);
+    $b = $this->makeBook($owner, ['visibility' => 'public']);
+    $c = $this->makeBook($owner, ['visibility' => 'public']);
+    dvSeedHypercite($a, ["/{$b}#hypercite_x"]);
+    auth()->guard('web')->logout();
+    $this->flushSession();
+
+    expect($this->getJson('/api/docuverse/data?layers=hypercite')->assertOk()->json('edges'))->toHaveCount(1);
+    expect(Cache::has('docuverse:graph:v1:public:hypercite'))->toBeTrue();
+
+    dvSeedHypercite($a, ["/{$c}#hypercite_y"]);
+    expect($this->getJson('/api/docuverse/data?layers=hypercite')->json('edges'))->toHaveCount(1);
+
+    Cache::flush();
+    expect($this->getJson('/api/docuverse/data?layers=hypercite')->json('edges'))->toHaveCount(2);
+});
+
+test('a viewer who owns nothing private shares the public entry', function () {
+    $owner = $this->loginUser();
+    $a = $this->makeBook($owner, ['visibility' => 'public']);
+    $b = $this->makeBook($owner, ['visibility' => 'public']);
+    dvSeedHypercite($a, ["/{$b}#hypercite_x"]);
+
+    expect($this->getJson('/api/docuverse/data?layers=hypercite')->json('edges'))->toHaveCount(1);
+    expect(Cache::has('docuverse:graph:v1:public:hypercite'))->toBeTrue();
+});
+
+test('an owner of a private book gets their own entry, and the shared one never carries it', function () {
+    $owner = $this->loginUser();
+    $a = $this->makeBook($owner, ['visibility' => 'public']);
+    $private = $this->makeBook($owner); // private by default
+    dvSeedHypercite($a, ["/{$private}#hypercite_x"]);
+
+    // A stranger builds the shared entry first…
+    $this->loginUser();
+    expect($this->getJson('/api/docuverse/data?layers=hypercite')->json('edges'))->toBe([]);
+
+    // …and the owner is NOT served it: their private link is still there.
+    $this->actingAs($owner);
+    expect($this->getJson('/api/docuverse/data?layers=hypercite')->json('edges'))->toHaveCount(1);
+
+    // The owner's request built a viewer entry, and the shared one still
+    // has no edge into the private book.
+    auth()->guard('web')->logout();
+    $this->flushSession();
+    expect($this->getJson('/api/docuverse/data?layers=hypercite')->json('edges'))->toBe([]);
+});
+
+test('the shared entry is built as a guest even when an owner\'s request triggers it', function () {
+    // Owner has a private book but only a PUBLIC-to-public link: drive the
+    // shared builder directly under the owner's RLS context and confirm the
+    // private book (visible to the owner) is absent from what it stores.
+    $owner = $this->loginUser();
+    $a = $this->makeBook($owner, ['visibility' => 'public']);
+    $b = $this->makeBook($owner, ['visibility' => 'public']);
+    $private = $this->makeBook($owner, ['title' => 'Dv Secret']);
+    dvSeedHypercite($a, ["/{$b}#hypercite_x"]);
+    dvSeedHypercite($a, ["/{$private}#hypercite_y"]);
+    $this->getJson('/api/docuverse/data?layers=hypercite')->assertOk(); // sets the owner's RLS context
+
+    $controller = app(\App\Http\Controllers\DocuverseController::class);
+    $asGuest = (new ReflectionMethod($controller, 'asGuest'));
+    $build = (new ReflectionMethod($controller, 'buildGraph'));
+    $graph = $asGuest->invoke($controller, fn () => $build->invoke($controller, ['hypercite']));
+
+    expect(array_keys($graph['nodes']))->not->toContain($private);
+    expect($graph['edges'])->toHaveCount(1);
+    // …and the caller's context is restored afterwards.
+    expect(collect($build->invoke($controller, ['hypercite'])['edges']))->toHaveCount(2);
+});
+
+test('focus visibility is checked live, never answered from the cached graph', function () {
+    $owner = $this->loginUser();
+    $a = $this->makeBook($owner, ['visibility' => 'public']);
+    $b = $this->makeBook($owner, ['visibility' => 'public']);
+    dvSeedHypercite($a, ["/{$b}#hypercite_x"]);
+    $this->getJson("/api/docuverse/data?focus={$a}")->assertOk();
+
+    dvDb()->table('library')->where('book', $a)->update(['visibility' => 'private']);
+    $this->loginUser();
+    $this->getJson("/api/docuverse/data?focus={$a}")->assertNotFound();
 });

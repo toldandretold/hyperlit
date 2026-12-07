@@ -473,6 +473,26 @@ it('does not read letter salutations, provenance lines or editors\' notes as pag
     expect(array_values(array_unique($leaks['letters'] ?? [])))->toBe(['© Vienna University of Technology ####.']);
 });
 
+it('does not read a transcript\'s speaker lines, a plain short sentence or a numbered Ibid as page chrome (marxists.org shelf)', function () {
+    // The Case of Leon Trotsky (the Dewey Commission hearings): "TROTSKY: Yes.", "GOLDMAN: When?" repeat
+    // down a transcript by nature; "That is all." is a sentence; "[12] Ibid., 34." is a citation behind
+    // its note number. Together most of the shelf's "page header/footer" findings (2026-12-07).
+    $session = fn (int $n) => [
+        lintNode("{$n}01", "<p id=\"{$n}01\">TROTSKY: Yes.</p>"),
+        lintNode("{$n}02", "<p id=\"{$n}02\">GOLDMAN: When was that?</p>"),
+        lintNode("{$n}03", "<p id=\"{$n}03\">GOLDMAN (reading): The resolution of the Fifteenth Congress, session {$n}.</p>"),
+        lintNode("{$n}04", "<p id=\"{$n}04\">That is all.</p>"),
+        lintNode("{$n}05", "<p id=\"{$n}05\">[12] Ibid., 34.</p>"),
+        lintNode("{$n}06", "<p id=\"{$n}06\">" . str_repeat(chr(87 + $n), 6) . " is a line of testimony of its own that repeats nowhere else in the hearings.</p>"),
+        // A real running head keeps firing beside them.
+        lintNode("{$n}08", "<p id=\"{$n}08\">© Vienna University of Technology 2003.</p>"),
+    ];
+    $lint = new ConversionLint;
+    $nodes = array_merge([lintNode('1', '<h1 id="1">Hearings</h1>')], ...array_map($session, range(10, 14)));
+    $leaks = $lint->chromeLeaks(['hearings' => $lint->lintBook($nodes)['chrome_candidates']]);
+    expect(array_values(array_unique($leaks['hearings'] ?? [])))->toBe(['© Vienna University of Technology ####.']);
+});
+
 it('reports what the converter found against the PDF: a wrong note, a far note, lost text', function () {
     $nodes = [
         lintNode('100', '<p>An opening paragraph that ends as it should.</p>'),

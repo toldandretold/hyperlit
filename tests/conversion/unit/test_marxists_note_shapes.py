@@ -322,3 +322,162 @@ def test_source_fidelity_reports_lost_text_a_lost_marker_and_a_wrong_note(tmp_pa
     assert [x['excerpt'][:20] for x in r['lost_text']] == ['The second paragraph', 'Stuttgart took place']
     assert [x['marker'] for x in r['wrong_note']] == ['[1]']          # Stuttgart's marker opens Copenhagen's note
     assert [x['marker'] for x in r['marker_lost']] == ['[2]']         # the Copenhagen sentence kept, its marker gone
+
+
+def test_angle_brackets_in_a_note_keep_their_words(tmp_path):
+    # Theories of Surplus-Value (MECW): Marx's own insertions are printed in <angle brackets>, escaped
+    # in the page as &lt;…&gt;. The note writer re-serialised loose text with str(), which UN-escapes
+    # it, so the next parse read "<As Opdyke calls … labour”.>" as a tag and the note shipped as
+    # "||486| |486||" (prod lint 2026-12-07: the shelf's one "marker opens the wrong footnote").
+    body = (
+        '<p>For Mr. <em>Opdyke</em>, a typical Yankee,<sup class="enote"><a href="#_ftn3" id="_ftnref3">*</a></sup>'
+        ' landed property or rent becomes the legal reflection of capital.</p>'
+        '<p>Body text with &lt;an insertion of Marx’s&gt; stays too.</p>'
+        '<hr/>'
+        '<p><a href="#_ftnref3" id="_ftn3">*</a> <span class="context">||486|</span> &lt;As Opdyke calls landed\n'
+        'property “the legalised reflection of the capital”, so “capital is the legalised\n'
+        'reflection of other people’s labour”.&gt; <span class="context">|486||</span></p>'
+    )
+    nodes, footnotes, _ = convert(tmp_path, [('Chapter', body)])
+    pairs = linked(nodes, footnotes)
+    assert len(pairs) == 1
+    assert 'As Opdyke calls landed property' in pairs[0][1]
+    assert 'other people’s labour' in pairs[0][1]
+    assert any('an insertion of Marx’s' in n for n in nodes)
+
+
+def test_editors_letter_notes_carry_on_past_z_as_doubled_letters(tmp_path):
+    # Theories of Surplus-Value, Part II: the editors' lettered notes run a…z and then aa, bb … zz
+    # (60 markers over three chapters). Single letters were linked; doubled ones stayed bare links
+    # and every one of their notes printed nowhere near its text (prod lint 2026-12-07).
+    body = (
+        '<p>It would be<a href="#_ftn27" id="_ftnref27">[z]</a> true, and it would'
+        '<a href="#_ftn28" id="_ftnref28">[aa]</a> be strictly true, he says.'
+        '<a href="#_ftn29" id="_ftnref29">[bb]</a></p>'
+        '<hr/>'
+        '<p><a href="#_ftnref27" id="_ftn27">[z]</a> The manuscript has “is”.—Ed.</p>'
+        '<p><a href="#_ftnref28" id="_ftn28">[aa]</a> The manuscript has “Then” instead of “it will be”.—Ed.</p>'
+        '<p><a href="#_ftnref29" id="_ftn29">[bb]</a> The manuscript has “his” instead of “of the”.—Ed.</p>'
+    )
+    # Through the stitcher's own page step, as a crawl does: it is what turns a reciprocal pair into
+    # a note marker before the EPUB is packed.
+    from bs4 import BeautifulSoup
+    page = BeautifulSoup(body, 'lxml').body
+    stats = __import__('collections').Counter()
+    stitch.normalise_reciprocal_notes(page, stats)
+    stitch.normalise_one_way_notes(page, stats)
+    nodes, footnotes, _ = convert(tmp_path, [('Chapter', page.decode_contents())])
+    pairs = linked(nodes, footnotes)
+    # A superscript the reader taps, printed bare: "aa", not "[aa]".
+    assert [m for m, _ in pairs] == ['z', 'aa', 'bb']
+    notes = [n for _, n in pairs]
+    assert len(notes) == 3
+    assert 'has “is”' in notes[0]
+    assert '“Then” instead of “it will be”' in notes[1]
+    assert '“his” instead of “of the”' in notes[2]
+    assert not any('[aa]' in t or '[bb]' in t for t in notes)
+
+
+def test_source_fidelity_reads_a_sidebar_note_as_a_note_not_as_its_paragraph(tmp_path):
+    # One Step Forward, Two Steps Back: MIA prints a long note INSIDE the paragraph, in a
+    # span.footnote-as-sidebar right after its marker, and the paragraph carries on after it; a
+    # "moved into the body" placeholder stands where the note was. The book keeps every word (the
+    # note is reprinted where it sits), but the check read the paragraph with the note inside it,
+    # so the words across the seam matched nothing: 60 "text missing" findings on two Lenin books
+    # (prod lint 2026-12-07), every one a false alarm.
+    r = _fidelity(tmp_path, [('Page',
+        '<p>Comrade Martov said half the Congress was prepared to overthrow the Programme Committee. Precisely.'
+        '<sup class="enote"><a href="p000.xhtml#p000-fw1" id="p000-bk1">[2]</a></sup>\n'
+        '<span class="footnote-as-sidebar">\n<sup class="endnote"><a href="p000.xhtml#p000-bk1" id="p000-fw1">[2]</a></sup>'
+        ' Martov added: “On this occasion much harm was done by Plekhanov’s witticism about asses.”\n</span>\n'
+        'The immediate cause of the conflict was indeed trifling, yet it did become a matter of principle.</p>'
+        '<p>The next paragraph carries on the argument about the voting at the Congress.</p>'
+        '<p class="information">Note: This footnote has been moved into the body of the document.</p>')])
+    assert r['checked']['notes'] == 1
+    assert not r['lost_text'], r['lost_text']
+    assert not r['marker_lost'] and not r['wrong_note']
+
+
+def test_a_stray_quote_in_the_notes_own_marker_does_not_unlink_it(tmp_path):
+    # One Step Forward, Two Steps Back p.14: `<sup class="endnote">"<a …>[2]</a></sup>` — a stray
+    # quote typed into the definition's marker. The pair is still a reciprocal pair; the marker
+    # stayed a bare "[2]" link instead (prod 2026-12-07).
+    nodes, footnotes, _ = convert(tmp_path, [('Chapter',
+        '<p>All the delegates declared that this did not mean the endorsement of the editorial board, but only of the trend,'
+        '<sup class="enote"><a href="p000.xhtml#p000-fw1" id="p000-bk1">[2]</a></sup> '
+        '<span class="footnote-as-sidebar"> <sup class="endnote">"<a href="p000.xhtml#p000-bk1" id="p000-fw1">[2]</a></sup>'
+        ' See Minutes, p. 140, Akimov’s speech on the election of the Central Organ.</span> '
+        'and not a single protest was raised against these declarations.</p>')])
+    pairs = linked(nodes, footnotes)
+    assert len(pairs) == 1                       # numbered book-wide, so it reads "1", not the page's "2"
+    assert 'Akimov’s speech on the election' in pairs[0][1]
+    assert '[2]' not in ''.join(nodes)            # no dead link left behind
+
+
+def test_square_brackets_in_a_reference_id_do_not_unlink_its_note(tmp_path):
+    # Dialectics of Nature p.18: `<a href="#p018-5" id="p018-[5]">[5]</a>`, its note linking back to
+    # `#p018-[5]`. A reciprocal pair like any other, left a bare link (prod 2026-12-07).
+    nodes, footnotes, _ = convert(tmp_path, [('Chapter',
+        '<p>Hegel treats the antagonism of mechanism and teleology as a long superseded standpoint.'
+        '<sup class="enote"><a href="p000.xhtml#p000-5" id="p000-[5]">[5]</a></sup> Hence Haeckel copied incorrectly.</p>'
+        '<p class="fst"><span class="term"><a href="p000.xhtml#p000-[5]" id="p000-5">5.</a></span> See Appendix II, p. 330.</p>')])
+    pairs = linked(nodes, footnotes)
+    assert len(pairs) == 1 and 'See Appendix II, p. 330' in pairs[0][1]
+    assert '[5]' not in ''.join(nodes)
+
+
+def test_one_note_printed_for_two_markers_serves_both(tmp_path):
+    # Dialectics of Nature p.7: `<p><a id="p007-3">3.</a>, <a id="p007-4">4.</a> See Appendix II, p. 334.</p>`
+    # — the editors print ONE note for two references. Marker 3 was linked; marker 4 stayed a bare link.
+    nodes, footnotes, _ = convert(tmp_path, [('Chapter',
+        '<p>Faraday says the action in both cases may, hereafter, prove to be the same."'
+        ' <sup class="enote"><a href="p000.xhtml#p000-3" id="p000-n3">[3]</a></sup></p>'
+        '<p>Its angry self is exhibited by every body when excited. (Philosophy of Nature, paragraph 324.)'
+        ' <sup class="enote"><a href="p000.xhtml#p000-4" id="p000-n4">[4]</a></sup></p>'
+        '<p class="fst"><a href="p000.xhtml#p000-n3" id="p000-3"><span class="term">3.</span></a>, '
+        '<a href="p000.xhtml#p000-n4" id="p000-4"><span class="term">4.</span></a> See Appendix II, p. 334.</p>')])
+    pairs = linked(nodes, footnotes)
+    assert len(pairs) == 2
+    assert all('See Appendix II, p. 334' in n for _, n in pairs)
+    assert '[3]' not in ''.join(nodes) and '[4]' not in ''.join(nodes)
+
+
+def test_one_note_for_two_markers_with_each_number_in_a_term_span(tmp_path):
+    # Dialectics of Nature p.18: the same shape with each number wrapped — `<span class="term"><a …>4.</a>
+    # </span>, <span class="term"><a href="#p018-[5]" …>5.</a></span> See Appendix 11, p. 330.` Marker 5
+    # vanished and note 4 read ", 5. See Appendix 11" (prod 2026-12-07).
+    nodes, footnotes, _ = convert(tmp_path, [('Chapter',
+        '<p>Treating it as a long superseded standpoint, in his History of Philosophy.'
+        '<sup class="enote"><a href="p000.xhtml#p000-4" id="p000-[4]">[4]</a></sup> Hence Haeckel copied incorrectly.</p>'
+        '<p>Otherwise treating it as a long superseded standpoint.<sup class="enote"><a href="p000.xhtml#p000-5" id="p000-[5]">[5]</a></sup>'
+        ' Hence he arrived at the beautiful result.</p>'
+        '<p class="fst"><span class="term"><a href="p000.xhtml#p000-[4]" id="p000-4">4.</a></span>,\n'
+        '<span class="term"><a href="p000.xhtml#p000-[5]" id="p000-5">5.</a></span> See Appendix 11, p. 330.</p>')])
+    pairs = linked(nodes, footnotes)
+    assert len(pairs) == 2
+    assert all(n.startswith('See Appendix 11, p. 330') for _, n in pairs), pairs
+
+
+def test_source_fidelity_ignores_a_note_marker_word_and_a_stray_doctype(tmp_path):
+    # Capital: MIA marks a note "[note]" — linked, and printed as the superscript "note", not as a word.
+    # The Case of Leon Trotsky: a `<!DOCTYPE HTML PUBLIC …>` stranded mid-sentence in a letter, which
+    # the book rightly drops. Both read as "text missing" (prod lint 2026-12-07).
+    r = _fidelity(tmp_path, [('Page',
+        '<p>The religious world is but the reflex of the real world.<sup class="enote">'
+        '<a href="p000.xhtml#p000-note" id="p000-noteb">[note]</a></sup> And for a society based upon commodities.</p>'
+        '<p>Agradecemos la invitación para nombrar una persona que en <!DOCTYPE HTML PUBLIC "-//W3C//DTD HTML 4.0 Transitional//EN">'
+        ' representación de nuestra Organización asista a las sesiones.</p>'
+        '<p><a href="p000.xhtml#p000-noteb" id="p000-note">[note]</a> Compare the fetishism of commodities.</p>')])
+    assert not r['lost_text'], r['lost_text']
+    assert not r['marker_lost'] and not r['wrong_note']
+
+
+def test_a_twice_escaped_entity_prints_as_its_character_and_a_typo_as_printed(tmp_path):
+    # Draper, Marx and the Economic-Jew Stereotype: "pp. 141&amp;ndash,142" in the page. The dash used
+    # to appear only because the note writer un-escaped text (the same accident that deleted Marx's
+    # <insertions>); it is now decoded on purpose. "&ndahs420" is a typo and stays as printed.
+    nodes, _, _ = convert(tmp_path, [('Chapter',
+        '<p>McLellan: Marx before Marxism (1970), pp. 141&amp;ndash,142; and pp. 419&amp;ndahs;420; AT&amp;T.</p>')])
+    body = ' '.join(nodes)
+    assert '141–,142' in body
+    assert '419&amp;ndahs;420' in body and 'AT&amp;T' in body

@@ -167,22 +167,26 @@ def extract_footnote_content(elem, old_id):
                         break
                     sibling_content.append(str(sibling))
                 elif str(sibling).strip():
-                    sibling_content.append(str(sibling).strip())
+                    # output_ready, not str(): str() of a text node UN-escapes it, and the next
+                    # parse reads "&lt;As Opdyke calls …&gt;" as a tag and drops the words.
+                    sibling_content.append(sibling.output_ready().strip())
             if sibling_content:
                 return ''.join(sibling_content)
 
     content_parts = []
     for child in elem.children:
-        if hasattr(child, 'name'):
+        # `child.name`, not hasattr: a text node HAS a `name` (None), so hasattr sent every loose
+        # run of text down the tag branch and through str(), which un-escapes it.
+        if getattr(child, 'name', None):
             if child.name == 'a':
                 if ('backlink' in child.get('class', []) or child.get('epub:type', '') == 'backlink'
                         or child.get('role', '') == 'doc-backlink'):
                     continue
             content_parts.append(str(child))
         else:
-            text = str(child).strip()
-            if text:
-                content_parts.append(text)
+            # Escaped (see above): Marx's <insertions> are text, and must stay text. Not stripped:
+            # the space between two runs ("Jahrbuch, <sup>2</sup> 1896") is part of the text.
+            content_parts.append(child.output_ready())
     content = ''.join(content_parts).strip()
     if not content:
         content = elem.decode_contents()

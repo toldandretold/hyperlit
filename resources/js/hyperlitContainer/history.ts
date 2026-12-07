@@ -11,7 +11,7 @@ import { handlePostOpenActions } from './postOpen';
 import { checkIfUserHasAnyEditPermission } from './permissions';
 import { prepareHyperlitContainer, animateHyperlitContainerOpen, hyperlitManager, getHyperlitEditMode } from './core.js';
 import { openDatabase } from '../indexedDB/index';
-import { getCurrentContainer } from './stack.js';
+import { getCurrentContainer, beginStackRestore, isStackRestoreStale } from './stack.js';
 import { verbose } from '../utilities/logger';
 
 /**
@@ -474,10 +474,26 @@ export async function restoreContainerStack(stack: any, opts: any = {}) {
 
   console.log(`📚 [${callsite}] restoreContainerStack START — ${stack.length} layers onto ${renderedBookId} (saved=${savedBookId || 'legacy/none'})`);
 
+  // Scope the restore to the history entry it started on: if a back/forward moves the browser to
+  // another book while we're still opening layers, every further history write is suppressed and
+  // we stop stacking (see beginStackRestore in stack.ts).
+  const endRestoreScope = beginStackRestore();
+  try {
+    return await restoreContainerStackLayers(stack, callsite);
+  } finally {
+    endRestoreScope();
+  }
+}
+
+async function restoreContainerStackLayers(stack: any, callsite: string): Promise<boolean> {
   // Layer 0: restore via existing path (opens base container + pushes layer 0)
   const restored: any = await restoreHyperlitContainerFromHistory(stack[0].contentMetadata);
   if (!restored) {
     console.log(`📚 [${callsite}] restoreContainerStack FAILED — layer 0 did not restore`);
+    return false;
+  }
+  if (isStackRestoreStale()) {
+    verbose.nav(`📚 [${callsite}] restoreContainerStack ABANDONED — the browser left this book mid-restore`, 'hyperlitContainer/history.ts');
     return false;
   }
 
@@ -506,6 +522,10 @@ export async function restoreContainerStack(stack: any, opts: any = {}) {
   for (let i = 1; i < stack.length; i++) {
     // Wait for sub-book content to load before stacking the next layer
     await new Promise((r: any) => setTimeout(r, 300));
+    if (isStackRestoreStale()) {
+      verbose.nav(`📚 [${callsite}] restoreContainerStack ABANDONED at layer ${i} — the browser left this book mid-restore`, 'hyperlitContainer/history.ts');
+      return false;
+    }
     const ok: any = await restoreStackedLayer(stack[i].contentMetadata);
     if (!ok) {
       console.warn(`📚 [${callsite}] restoreContainerStack stopped at layer ${i}`);

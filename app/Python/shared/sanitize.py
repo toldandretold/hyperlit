@@ -126,6 +126,6 @@ def get_element_html_content(element):
         return str(element)
     else:
         # For p, div, li, etc. - get inner HTML (children)
-        return ''.join(str(c) for c in element.children)
+        return element.decode_contents()
 
 
