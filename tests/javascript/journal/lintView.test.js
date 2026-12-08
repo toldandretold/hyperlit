@@ -1,6 +1,6 @@
 import { describe, it, expect } from 'vitest';
 import {
-  articleLint, detectorDeltas, detectorLabel, lintTotals, summarize, withNewFindings, worstFirst,
+  articleLint, byDetector, detectorDeltas, detectorsPresent, detectorLabel, lintTotals, summarize, withNewFindings, worstFirst,
 } from '../../../resources/js/workbenches/journalImport/lintView.ts';
 
 const found = (score, extra = {}) => ({
@@ -83,5 +83,42 @@ describe('journal-import conversion lint view', () => {
       ['c', found(2, { findings_total: 2 })],
     ]);
     expect(lintTotals(lint)).toEqual({ findings: 500, books: 2 });
+  });
+
+  describe('problem-type picker', () => {
+    const lint = new Map([
+      ['a1', found(9, { counts: { lost_text: 1, split_sentence: 4 } })],
+      ['b1', found(5, { counts: { lost_text: 3 } })],
+      ['b2', found(50, { counts: { lost_text: 9 } })],   // a losing sibling: not what b is judged by
+      ['c1', found(2, { counts: { split_sentence: 2 } })],
+      ['d1', found(0)],
+    ]);
+    const a = article(['a1', true]);
+    const b = article(['b1', true], ['b2']);
+    const c = article(['c1', true]);
+    const d = article(['d1', true]);
+
+    it('offers only the problem types present, worst kind first, counted on the judged lane', () => {
+      expect(detectorsPresent([a, b, c, d], lint)).toEqual([
+        { detector: 'lost_text', label: 'text missing from the book', articles: 2, findings: 4 },
+        { detector: 'split_sentence', label: 'split sentence', articles: 2, findings: 6 },
+      ]);
+    });
+
+    it('shows only articles with the chosen problem, most of it first', () => {
+      expect(byDetector([a, b, c, d], lint, 'lost_text')).toEqual([b, a]);
+      expect(byDetector([a, b, c, d], lint, 'split_sentence')).toEqual([a, c]);
+      expect(byDetector([a, b, c, d], lint, 'raw_marker')).toEqual([]);
+    });
+
+    it('breaks a tie on the overall score, then keeps the list order', () => {
+      const tie = new Map([
+        ['x', found(3, { counts: { lost_text: 1 } })],
+        ['y', found(8, { counts: { lost_text: 1 } })],
+        ['z', found(3, { counts: { lost_text: 1 } })],
+      ]);
+      const [x, y, z] = [article(['x', true]), article(['y', true]), article(['z', true])];
+      expect(byDetector([x, y, z], tie, 'lost_text')).toEqual([y, x, z]);
+    });
   });
 });

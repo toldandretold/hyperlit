@@ -18,7 +18,9 @@ import { hasMetadataDrift, isAttempted, isFailed, needsMetadataDecision } from '
 import {
   ensureSnapshot, initLintPanel, lintBadges, lintState, refreshLint, renderFindings,
 } from './lintPanel';
-import { withNewFindings, worstFirst, type LintFinding } from './lintView';
+import {
+  byDetector, detectorLabel, detectorsPresent, withNewFindings, worstFirst, type LintFinding,
+} from './lintView';
 import { downloadBundle as downloadCaseBundle } from '../shared/bundleDownload';
 import { drainResponse } from '../../utilities/drainResponse';
 import {
@@ -418,7 +420,13 @@ function renderArticles(): void {
   if (document.querySelector<HTMLInputElement>('#ji-only-new')?.checked) {
     rows = withNewFindings(rows, lintState());
   }
-  if (document.querySelector<HTMLInputElement>('#ji-only-problems')?.checked) {
+  // A chosen problem type outranks "problems first": it is the narrower question ("show me
+  // every book with lost text"), and the picker's counts are taken from the rows the other
+  // filters left, so they always match what choosing one will show.
+  const detector = paintProblemTypePicker(rows);
+  if (detector) {
+    rows = byDetector(rows, lintState(), detector);
+  } else if (document.querySelector<HTMLInputElement>('#ji-only-problems')?.checked) {
     rows = worstFirst(rows, lintState());
   }
 
@@ -431,6 +439,39 @@ function renderArticles(): void {
   for (const article of rows) {
     list.appendChild(buildArticle(article));
   }
+}
+
+/**
+ * Refill the "problem type" picker from the rows in view and return the chosen detector ('' for
+ * none). Rebuilt on every render because the lint arrives in instalments and moves during a
+ * drain; the current choice is kept as an option even when no row shows it any more, so the
+ * list reads "0 articles" rather than silently snapping back to everything.
+ */
+function paintProblemTypePicker(rows: Article[]): string {
+  const picker = document.querySelector<HTMLSelectElement>('#ji-problem-type');
+  if (!picker) return '';
+  const chosen = picker.value;
+  const present = detectorsPresent(rows, lintState());
+  picker.textContent = '';
+  const any = document.createElement('option');
+  any.value = '';
+  any.textContent = present.length ? 'any problem type' : 'no problems found';
+  picker.appendChild(any);
+  for (const p of present) {
+    const opt = document.createElement('option');
+    opt.value = p.detector;
+    opt.textContent = `${p.label} — ${p.articles} article${p.articles === 1 ? '' : 's'}`
+      + (p.findings !== p.articles ? ` (×${p.findings})` : '');
+    picker.appendChild(opt);
+  }
+  if (chosen && !present.some((p) => p.detector === chosen)) {
+    const opt = document.createElement('option');
+    opt.value = chosen;
+    opt.textContent = `${detectorLabel(chosen)} — 0 articles`;
+    picker.appendChild(opt);
+  }
+  picker.value = chosen;
+  return picker.value;
 }
 
 function buildArticle(article: Article): HTMLElement {
@@ -1395,6 +1436,7 @@ function wireDetailActions(): void {
   document.getElementById('ji-only-metadata')?.addEventListener('change', renderArticles);
   document.getElementById('ji-article-search')?.addEventListener('input', renderArticles);
   document.getElementById('ji-only-problems')?.addEventListener('change', renderArticles);
+  document.getElementById('ji-problem-type')?.addEventListener('change', renderArticles);
   document.getElementById('ji-only-new')?.addEventListener('change', renderArticles);
 }
 

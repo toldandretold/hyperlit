@@ -268,6 +268,61 @@ export function worstFirst<T extends LintableArticle>(
     .map((row) => row.article);
 }
 
+/** One problem type present in the list: how many articles carry it, and how many times. */
+export interface DetectorPresence {
+  detector: string;
+  label: string;
+  articles: number;
+  findings: number;
+}
+
+/**
+ * Every problem type the given articles show, worst kind first — the choices of the
+ * "problem type" picker. Counted on the lint each article is JUDGED by (articleLint), the same
+ * one `byDetector` ranks on, so a choice never promises articles the list then cannot show.
+ */
+export function detectorsPresent<T extends LintableArticle>(
+  articles: T[],
+  lint: ReadonlyMap<string, BookLint>,
+): DetectorPresence[] {
+  const tally = new Map<string, { articles: number; findings: number }>();
+  for (const article of articles) {
+    const found = articleLint(article, lint);
+    if (!found) continue;
+    for (const [detector, n] of Object.entries(found.counts)) {
+      if (!(n > 0)) continue;
+      const t = tally.get(detector) ?? { articles: 0, findings: 0 };
+      t.articles += 1;
+      t.findings += n;
+      tally.set(detector, t);
+    }
+  }
+  return ordered([...tally.keys()]).map((detector) => ({
+    detector,
+    label: detectorLabel(detector),
+    ...(tally.get(detector) as { articles: number; findings: number }),
+  }));
+}
+
+/**
+ * Only the articles showing one problem type, most of it first. Ties fall back to the overall
+ * score and then the list's own order, so the sort is stable like `worstFirst`.
+ */
+export function byDetector<T extends LintableArticle>(
+  articles: T[],
+  lint: ReadonlyMap<string, BookLint>,
+  detector: string,
+): T[] {
+  return articles
+    .map((article, index) => ({ article, index, found: articleLint(article, lint) }))
+    .map((row) => ({ ...row, n: row.found?.counts[detector] ?? 0 }))
+    .filter((row) => row.n > 0)
+    .sort((a, b) => (b.n - a.n)
+      || ((b.found?.score ?? 0) - (a.found?.score ?? 0))
+      || (a.index - b.index))
+    .map((row) => row.article);
+}
+
 /** Only the articles a reconvert made worse. */
 export function withNewFindings<T extends LintableArticle>(
   articles: T[],

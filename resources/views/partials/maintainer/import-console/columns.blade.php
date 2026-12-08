@@ -34,6 +34,14 @@
             <label class="ji-only-imported" title="Worst first, clean articles hidden — ranked by problems found in the stored conversion">
                 <input type="checkbox" id="ji-only-problems"> problems first
             </label>
+            {{-- Narrower than "problems first": every book showing ONE kind of problem, most of
+                 it first. Filled by main.ts from the lint (worst kind first, with counts), so it
+                 only ever offers problem types something in the list actually has. --}}
+            <label class="ji-only-imported" title="Only articles with this kind of problem, most of it first">
+                <select id="ji-problem-type" aria-label="Problem type">
+                    <option value="">any problem type</option>
+                </select>
+            </label>
         </div>
         {{-- Conversion lint, scope-wide. One line of totals, a snapshot button, and — once
              a snapshot exists — the before/after: which kinds of problem a reconvert removed

@@ -1072,6 +1072,22 @@ body.ji-detail {
   flex-wrap: wrap;
   gap: 4px 10px;
 }
+/* The problem-type picker's options are long ("note marker the source has and the book lacks —
+   3 articles"), so it takes its own line and never pushes the list wider than its column. */
+.ji-articles-head label:has(#ji-problem-type) {
+  flex: 1 1 100%;
+  min-width: 0;
+}
+#ji-problem-type {
+  width: 100%;
+  min-width: 0;
+  font: inherit;
+  color: var(--color-text);
+  background: transparent;
+  border: 1px solid color-mix(in srgb, var(--color-text) 20%, transparent);
+  border-radius: 4px;
+  padding: 2px 4px;
+}
 
 .ji-lint-bar {
   margin: 0 0 6px;
