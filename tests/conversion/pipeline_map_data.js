@@ -444,6 +444,11 @@ window.PIPELINE_MAP = {
           "name": "NavStripper"
         },
         {
+          "description": "Unwrap <sup> elements that hold whole sentences",
+          "file": "structuralNormalisation.py",
+          "name": "ProseSuperscriptUnwrapper"
+        },
+        {
           "description": "Unwrap Calibre's fake blockquote containers",
           "file": "structuralNormalisation.py",
           "name": "CalibreBlockquoteUnwrapper"

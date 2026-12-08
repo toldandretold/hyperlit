@@ -227,7 +227,8 @@ IMPORT ─ by file extension  (ProcessDocumentImportJob match)
 `conversion/fnids.py` (the ONE footnote-element-id generator — unique by construction) ·
 `conversion/assessment.py` (the decision trace → `assessment.json`) ·
 `conversion/pipeline_base.py` (`DocPass`) · `conversion/link_base.py` (`LinkRule`) ·
-`shared/mojibake.py` (UTF-8 read as cp1252 → repaired; the marxists.org stitcher and EPUB normaliser).
+`shared/mojibake.py` (UTF-8 read as cp1252 → repaired; the marxists.org stitcher and EPUB normaliser) ·
+`shared/site_furniture.py` (a stitched page's "Next chapter | Contents" lines — removed by the EPUB normaliser, skipped by the source-fidelity witness).
 
 ---
 

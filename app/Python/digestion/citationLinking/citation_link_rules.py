@@ -381,11 +381,22 @@ def _link_citations_in_text_node(ctx, text_node, pattern, open_delim, close_deli
                     _years = list(re.finditer(r'\d{4}[a-z]?', _sub))
                     if len(_years) > 1:
                         parts = re.split(r',\s*(?=[A-Z])', _sub)
+                        # A year-less part joins its neighbour; it is never dropped. Before the
+                        # first year it has no previous part to join, and it used to vanish: Lenin's
+                        # "(as was the case, for example, during the discussion of the slogan: a
+                        # Duma, or Cadet, Ministry, in 1906, or … in 1907)" lost everything before
+                        # "Ministry" from the book, linked to nothing.
+                        lead = []
                         for part in parts:
                             if re.search(r'\d{4}', part):
-                                refined.append(part.strip())
+                                refined.append(', '.join(lead + [part.strip()]))
+                                lead = []
                             elif refined:
                                 refined[-1] += ', ' + part.strip()
+                            else:
+                                lead.append(part.strip())
+                        if lead:
+                            refined.append(', '.join(lead))
                     else:
                         refined.append(_sub.strip())
                 sub_citations = refined

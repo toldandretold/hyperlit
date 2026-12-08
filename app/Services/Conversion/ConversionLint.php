@@ -72,7 +72,7 @@ class ConversionLint
      * Bump when a detector's behaviour changes: stored results (conversion_lint_results) carry
      * the version they were computed with and are recomputed when it moves.
      */
-    public const VERSION = 15;
+    public const VERSION = 16;
 
     /**
      * A finding's `cause`, when it is not the converter's doing: the source prints it this way.
@@ -349,7 +349,12 @@ class ConversionLint
                     || (preg_match('/^\[(\p{L}[\p{L}\s.-]{2,})\]\s+(\S+)/u', $text, $wm)
                         && (str_contains($node['html'], 'role="doc-footnote"')
                             || mb_strtolower(rtrim($wm[2], ':,.')) === mb_strtolower(trim($wm[1]))))) {
-                $add('word_marker', $node, 'marker “' . mb_substr($wm[1], 0, 40) . '” · ' . mb_substr($text, 0, 140));
+                // …but a roman numeral is a number ("[XIII]": Draper's own notes beside the editors'
+                // arabic ones), and "[note]" is how a page marks its single note (the reader
+                // renumbers both by position).
+                if (! preg_match('/^\s*(?:[ivxlc]{1,7}|note)\.?\s*$/iu', $wm[1])) {
+                    $add('word_marker', $node, 'marker “' . mb_substr($wm[1], 0, 40) . '” · ' . mb_substr($text, 0, 140));
+                }
             }
             if (preg_match_all('/<sup class="footnote-ref" fn-count-id="(\d{1,4})" id="([^"]+)"/', $node['html'], $nm, PREG_SET_ORDER)) {
                 foreach ($nm as $one) {
@@ -490,7 +495,10 @@ class ConversionLint
                     // its sentence, a manuscript page break transcribed as a paragraph break.
                     // The converter carried the source over; there is no join for it to have made.
                     $inSource = $source !== null
-                        && isset($source['blocks'][SourceWitness::opening(preg_replace('/^\s*<[^>]+>/', '', $node['html']) ?? '')]);
+                        // Every leading tag, not just the first: a quotation is stored as
+                        // `<blockquote><p>observe a day's fast…`, and keyed after the first tag
+                        // alone it was keyed on nothing (Connolly's Labour, Nationality and Religion).
+                        && isset($source['blocks'][SourceWitness::opening(preg_replace('/^(?:\s*<[^>]+>)+/', '', $node['html']) ?? '')]);
                     $add($tag === 'blockquote' ? 'fragment_blockquote' : 'split_sentence', $node,
                         '…' . mb_substr($prev['text'], -70) . ' ‖ ' . mb_substr($text, 0, 120),
                         $inSource ? self::CAUSE_SOURCE : null);

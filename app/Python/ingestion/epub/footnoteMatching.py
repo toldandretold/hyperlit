@@ -1566,7 +1566,7 @@ class StyledSuperscriptFootnoteDetector(AnchoredFootnoteScheme):
 _POINTED_DEF_BLOCKS = ('p', 'li', 'dd', 'blockquote', 'td', 'div')
 # "1*" too: Trotsky's and Draper's own notes on marxists.org are numbered 1*, 2*… beside the editors' 1, 2…
 # (The First Five Years of the Communist International, Marx and the Economic-Jew Stereotype).
-_POINTED_MARKER_RE = re.compile(r'^(?:\d{1,3}[a-z]?|\d{1,3}[*†‡]{1,3}|[*†‡§¶#]{1,6}\d{0,3}|[a-z]|(?:aa|bb|cc|dd|ee|ff|gg|hh|ii|jj|kk|ll|mm|nn|oo|pp|qq|rr|ss|tt|uu|vv|ww|xx|yy|zz))$', re.I)
+_POINTED_MARKER_RE = re.compile(r'^(?:note|\d{1,3}[a-z]?|\d{1,3}[*†‡]{1,3}|[*†‡§¶#]{1,6}\d{0,3}|[a-z]|(?:aa|bb|cc|dd|ee|ff|gg|hh|ii|jj|kk|ll|mm|nn|oo|pp|qq|rr|ss|tt|uu|vv|ww|xx|yy|zz))$', re.I)
 _POINTED_SYMBOL_RE = re.compile(r'^[*†‡§¶#]{1,6}$')
 # The marker a definition block opens with, then the note itself: "1. Text", "[1] Text", "(1) Text", "* Text".
 _POINTED_OPENING_RE = re.compile(r'^(?:[\[(]\s*){0,2}(\d{1,3}[*†‡]{1,3}|\d{1,3}[a-z]?|[*†‡§¶#]{1,6}\d{0,3}|[a-z]|(?:aa|bb|cc|dd|ee|ff|gg|hh|ii|jj|kk|ll|mm|nn|oo|pp|qq|rr|ss|tt|uu|vv|ww|xx|yy|zz))\s*[\])]?\.?\s+\S', re.I)
@@ -1759,7 +1759,7 @@ class HeuristicFootnoteDetector(EpubTransform):
         # Also matches bracketed numbers like [1], [2] (common in Marxists.org, Calibre EPUBs)
         # Examples: <a href="#fn1">*</a>, <a href="#note1">1</a>, <a href="#fn2">†</a>, <a href="#intro1">[1]</a>
         # "[*1]": a second, starred series beside the numbered one (The Poverty of Philosophy).
-        footnote_symbols = re.compile(r'^(?:\[?\d+\]|\[\d{1,3}[a-z]\]|\[(?:aa|bb|cc|dd|ee|ff|gg|hh|ii|jj|kk|ll|mm|nn|oo|pp|qq|rr|ss|tt|uu|vv|ww|xx|yy|zz)\]|\(\d+\)|\[?[*†‡]{1,3}\d{1,3}\]?|\[?\d{1,3}[*†‡]{1,3}\]?|[\[(]?[*†‡§¶#]{1,3}[\])]?|[a-zA-Z]{1,3}\.?)$')
+        footnote_symbols = re.compile(r'^(?:\[note\]|\[?\d+\]|\[\d{1,3}[a-z]\]|\[(?:aa|bb|cc|dd|ee|ff|gg|hh|ii|jj|kk|ll|mm|nn|oo|pp|qq|rr|ss|tt|uu|vv|ww|xx|yy|zz)\]|\(\d+\)|\[?[*†‡]{1,3}\d{1,3}\]?|\[?\d{1,3}[*†‡]{1,3}\]?|[\[(]?[*†‡§¶#]{1,3}[\])]?|[a-zA-Z]{1,3}\.?)$')
         # "[1*]": an AUTHOR's note series beside the editors' numbered one (Trotsky's The First Five
         # Years of the Communist International, Draper's Marx and the Economic-Jew Stereotype). A verse
         # number never carries a star, so a starred number is a marker even on a classed link
@@ -1957,7 +1957,14 @@ class HeuristicFootnoteDetector(EpubTransform):
                 unmarked = (stands_before and _POINTED_SYMBOL_RE.match(core)
                             and order.get(id(target), -1) > order.get(id(ref_el), 0)
                             and (not opening or len(opening.group(1)) == 1 and opening.group(1).isalpha()))
-                if not unmarked:
+                # `…rotten farce <a href="#p031-note">[note]</a>, Caussidière…` and, after the
+                # signature, `<p><a id="p031-note"></a><span class="term"><a href="#p031-cite">Note</a>
+                # </span>: Referring to Hegel…` (Letters of Marx and Engels): the marker is the WORD,
+                # and the note opens with the same word. Its backlink is vouched for below.
+                named = (core.lower() == 'note'
+                         and order.get(id(target), -1) > order.get(id(ref_el), 0)
+                         and re.match(r'^note\b', block.get_text(' ', strip=True), re.I))
+                if not unmarked and not named:
                     continue
             # When the opening marker is itself a link, it is the note's BACKLINK and returns to this
             # marker. A verse number is the same shape and is not: `<a class="StartVersenum"

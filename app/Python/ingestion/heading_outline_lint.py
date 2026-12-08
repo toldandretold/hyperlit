@@ -511,8 +511,19 @@ def nav_findings(md, nav):
             hits[idx] = k
             last = k
     top = min(d for d, _l, _s in nav)
+    # A label three or more top-level entries share names no division: the marxists.org stitcher
+    # labels each page by its first heading, and where every page opens with the author's name the
+    # nav reads "Vladimir Ilyich Lenin" ten times. Once that running head is dropped from the book,
+    # none of them may count as a missing division. (Only here: a sub-section shared under many
+    # parents — "Case Notes" under every case — is a real heading and still judged for its level.)
+    shared = {}
+    for d, label, _s in nav:
+        if d == top:
+            shared[_nav_label_norm(label)] = shared.get(_nav_label_norm(label), 0) + 1
     for idx, (d, label, src) in enumerate(nav):
         if d != top or idx in hits or _NAV_FRONT_MATTER_RE.match(label.strip()) or not _nav_label_norm(label):
+            continue
+        if shared.get(_nav_label_norm(label), 0) >= 3:
             continue
         # a grouping node ('Front Matter', 'Part One' as a bare container) opens the same file
         # its first child does and has no heading of its own

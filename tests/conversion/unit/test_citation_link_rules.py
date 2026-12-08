@@ -224,6 +224,25 @@ def test_parenthesized_linker_leaves_unmatched_as_plain_text(soup):
     assert ctx.citations_unlinked and ctx.citations_unlinked[0]['citation'] == 'Marcuse 2009'
 
 
+def test_names_before_the_first_year_of_a_multi_year_parenthesis_are_kept_and_linked(soup):
+    # "(Adorno, Frenkel-Brunswik, Levinson and Sanford 1950; Horkheimer and Adorno 2002)" (25cfb2ff):
+    # two years, so the group is re-split at ", <Capital>" — and every part before the first one
+    # holding a year was DROPPED, deleting "Adorno, Frenkel-Brunswik," from the book and leaving
+    # "Levinson and Sanford 1950", which keys to no entry. The same split cut "(as was the case, for
+    # example, … a Duma, or Cadet," out of Lenin's prose, where nothing was a citation at all.
+    s = soup('<body><p>Works of the Frankfurt School focused on ideology (Adorno, Frenkel-Brunswik, '
+             'Levinson and Sanford 1950; Horkheimer and Adorno 2002).</p>'
+             '<p>They disputed (as was the case, for example, during the slogan: a Duma, or Cadet, '
+             'Ministry, in 1906, or during the London Congress in 1907), and voted.</p></body>')
+    ctx = CitationLinkContext(s, {_key('Adorno, Frenkel-Brunswik, Levinson and Sanford 1950'): 'bib-adorno'})
+    ParenthesizedCitationLinker().apply(ctx)
+    flat = s.get_text()
+    assert '(Adorno, Frenkel-Brunswik, Levinson and Sanford 1950; Horkheimer and Adorno 2002)' in flat
+    assert '(as was the case, for example, during the slogan: a Duma, or Cadet, Ministry, in 1906' in flat
+    a = s.find('a', class_='in-text-citation')
+    assert a is not None and a['href'] == '#bib-adorno' and a.get_text() == '1950'
+
+
 def test_parenthesized_linker_skipped_when_gate_set(soup):
     s = soup('<body><p>(Marcuse 2009)</p></body>')
     ctx = CitationLinkContext(s, {_key('Marcuse 2009'): 'bib'})

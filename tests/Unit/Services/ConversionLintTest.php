@@ -564,6 +564,31 @@ it('flags a word used as a note marker, in the body or as a printed note label',
     expect(array_count_values(detectors($r))['word_marker'] ?? 0)->toBe(2);
 });
 
+it('does not call a roman-numeral note or a page\'s single [note] a word marker (marxists.org, 2026-12-08)', function () {
+    // Draper numbers his own notes I, II … XIV beside the editors' 1, 2 …; MIA marks a page's one note
+    // "[note]" (Letters of Marx and Engels). The reader renumbers both by position.
+    $r = (new ConversionLint)->lintBook([
+        lintNode('100', '<p>Engels explained to a feminist<sup class="footnote-ref" fn-count-id="[XIII]" id="FnX">[XIII]</sup>: equal wages.</p>'),
+        lintNode('200', '<p>The second time as rotten farce<sup class="footnote-ref" fn-count-id="[note]" id="FnN">[note]</sup>, Caussidière for Danton.</p>'),
+        lintNode('300', '<p role="doc-footnote">[XIV] Engels liked to quote Ernest Renan.</p>'),
+        lintNode('400', '<p>The breed of the Karageorgevitch<sup class="footnote-ref" fn-count-id="Karageorgevitch" id="FnK">[Karageorgevitch]</sup>es.</p>'),
+    ], ['FnX' => 'This was Gertrud Guillaume-Schack.', 'FnN' => 'Referring to Hegel.', 'FnK' => 'The ruling family of Serbia.']);
+    expect(array_count_values(detectors($r))['word_marker'] ?? 0)->toBe(1);       // only the name
+});
+
+it('attributes a quotation blockquote to the source when the source sets it as a block (connolly, labour, nationality and religion)', function () {
+    // Stored as `<blockquote><p>observe…`: keyed after the first tag alone, the opening was empty and
+    // the source's own display quotation was charged to the converter.
+    $nodes = [
+        lintNode('100', '<p id="100">Bishop Troy, the Catholic Bishop of Ossory, ordered the Catholics of his diocese to</p>'),
+        lintNode('200', '<blockquote id="200">' . "\n" . '<p>observe a day’s fast and to humble himself in prayer that they might avert the divine wrath.</p></blockquote>'),
+    ];
+    $source = witness('<p>…ordered the Catholics of his diocese to</p>' . "\n" . '<blockquote>' . "\n"
+        . '<p class="fst">observe a day’s fast and to humble himself in prayer that they might avert the divine wrath.</p></blockquote>');
+    $found = (new ConversionLint)->lintBook($nodes, null, $source)['findings'];
+    expect(ConversionLint::counts($found))->toBe(['fragment_blockquote@source' => 1]);
+});
+
 it('flags one number opening two different notes, not one note cited twice', function () {
     $r = (new ConversionLint)->lintBook([
         lintNode('100', '<p>the commercial stereotype.<sup class="footnote-ref" fn-count-id="23" id="FnA">23</sup> Lessing had been dead for sixty-two years.</p>'),

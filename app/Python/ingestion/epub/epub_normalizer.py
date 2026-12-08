@@ -84,10 +84,34 @@ import bleach
 from digestion.footnoteLinking.footnote_link_rules import link_epub_footnotes
 from ingestion.epub.styleProfiler import StyleProfiler, TocIndex, spine_id_prefix
 from shared.mojibake import repair_mojibake, repair_literal_entities
+from shared.site_furniture import is_nav_block
 
 # marxists.org's page footer, as a paragraph of its own: "Last updated on: 28.12.2006".
 # "Last updated on: 28.12.2006", "Last updated on 11 September 2020" — a date and nothing else.
 _LAST_UPDATED_RE = re.compile(r'^\s*last\s+updated(?:\s+on)?\s*:?\s*[\w.,\/ -]{0,24}\d{4}\s*\.?\s*$', re.I)
+
+def _page_blocks(content):
+    """A page's long blocks as comparison keys: words only, so whitespace and markup do not count."""
+    body = BeautifulSoup(content, 'html.parser')
+    out = []
+    for el in body.find_all(['p', 'h1', 'h2', 'h3', 'h4', 'h5', 'h6', 'blockquote', 'li', 'td']):
+        if el.find(['p', 'blockquote', 'li', 'table']):
+            continue
+        key = ' '.join(re.findall(r'\w+', el.get_text(' ', strip=True).lower()))
+        if len(key) >= 40:
+            out.append(key)
+    return out
+
+
+def _reprints_earlier_pages(content, seen_blocks):
+    """A page whose text an earlier page already printed: marxists.org ends the Results of the Direct
+    Production Process with Marx's "Unplaced Footnotes" AND publishes them as a page of their own,
+    and the stitcher took both. Records the page's blocks in `seen_blocks` when it is kept."""
+    blocks = _page_blocks(content)
+    if len(blocks) >= 5 and sum(1 for b in blocks if b in seen_blocks) * 10 >= len(blocks) * 8:
+        return True
+    seen_blocks.update(blocks)
+    return False
 
 
 # =============================================================================
@@ -189,6 +213,7 @@ def sanitize_html(html_string):
 from ingestion.epub.epub_base import EpubTransform  # noqa: E402,F401
 from ingestion.epub.structuralNormalisation import (  # noqa: E402,F401
     NavStripper,
+    ProseSuperscriptUnwrapper,
     CalibreBlockquoteUnwrapper,
     EmptyElementRemover,
     AriaHiddenOrnamentRemover,
@@ -246,6 +271,7 @@ from ingestion.epub.finalNormalisation import (  # noqa: E402,F401
 TRANSFORM_PIPELINE = [
     # Phase 1: Structural fixes (fix container abuse, unwrap fake elements)
     NavStripper(),                     # Drop page-list/landmarks machine-nav (else page anchors → false footnotes)
+    ProseSuperscriptUnwrapper(),       # A <sup> holding sentences is not a marker (MIA sets paragraphs raised)
     CalibreBlockquoteUnwrapper(),      # Unwrap <blockquote class="calibreN">
     CalibreSpanHeadingDetector(),      # Convert <span class="calibre5/8"> to headings
     SectionNumberHeadingDetector(),    # Bold section-numbered <blockquote>/<div> (1.1. Title) → headings
@@ -426,6 +452,7 @@ class EpubNormalizer:
         self.combined_soup = None
         self.debug_log = None
         self._source_pages = []   # (spine file, raw xhtml) as loaded — the source the fidelity check reads
+        self._page_starts = set()  # id() of each source page's first element in the combined soup
         self.results = {}  # Accumulated results from all transforms
         # The "universal key" for cooked EPUBs — populated by the loaders (CSS + toc.ncx collection),
         # consumed by style-driven detectors via set_style_context(). None/empty ⇒ those detectors no-op.
@@ -607,6 +634,48 @@ class EpubNormalizer:
                 p.decompose()
             if footers:
                 self._log(f"Removed {len(footers)} 'Last updated on' page footer(s)")
+            # Each chapter's "Next chapter | Contents" and "<Author> Internet Archive | Marxists
+            # Internet Archive" lines, which the stitcher's footer selectors do not catch when a
+            # page sets them as plain headings.
+            navs = [b for b in self.combined_soup.find_all(['p', 'h1', 'h2', 'h3', 'h4', 'h5', 'h6', 'div'])
+                    if not b.find(['p', 'h1', 'h2', 'h3', 'h4', 'h5', 'h6', 'div']) and is_nav_block(b)]
+            for b in navs:
+                b.decompose()
+            if navs:
+                self._log(f"Removed {len(navs)} page navigation line(s)")
+            # A contents page whose entries the stitcher unlinked: "Contents" followed by nothing but
+            # headings — Prefaces, Introduction, Part I: Philosophy … Notes, Cover pages (Anti-
+            # Dühring). Left in, every part was listed twice in the book's contents, the first time
+            # empty. The book's own outline is its contents.
+            stripped_toc = 0
+            for label in list(self.combined_soup.find_all(['h1', 'h2', 'h3', 'h4', 'h5', 'h6'])):
+                if label.parent is None or not re.match(r'^\s*(?:table of )?contents:?\s*$',
+                                                        label.get_text(' ', strip=True), re.I):
+                    continue
+                run = []
+                for sib in label.find_next_siblings():
+                    if id(sib) in self._page_starts:
+                        break       # the contents list ends with its page
+                    if sib.name in ('h1', 'h2', 'h3', 'h4', 'h5', 'h6') and not sib.find('a', href=True):
+                        run.append(sib)
+                        continue
+                    if not sib.get_text(strip=True) and not sib.find(['img', 'table']):
+                        continue
+                    break
+                if len(run) >= 3:
+                    for h in [label] + run:
+                        h.decompose()
+                    stripped_toc += 1
+            if stripped_toc:
+                self._log(f"Removed {stripped_toc} unlinked contents list(s) set as headings")
+            # A running head: each chapter page opening by reprinting the work's title or its author
+            # above its own heading — "Historical Role of Islam: An Essay on Islamic Culture" (Roy),
+            # "Vladimir Ilyich Lenin / What Is To Be Done? / BURNING QUESTIONS of our MOVEMENT"
+            # (Lenin). Stitched, the contents listed each of them once per chapter. A heading that
+            # opens most pages is kept where it first stands and dropped everywhere after.
+            dropped = self._drop_running_heads()
+            if dropped:
+                self._log(f"Removed {dropped} running-head heading(s) repeated at the top of each page")
 
         for transform in TRANSFORM_PIPELINE:
             if self._markers_after_structural is None and transform.name.endswith('FootnoteDetector'):
@@ -1051,6 +1120,7 @@ class EpubNormalizer:
         # Build global ID map: original_id -> prefixed_id
         global_id_map = {}
         loaded_files = set()
+        seen_blocks = set()       # every long block printed so far (see _reprints_earlier_pages)
 
         for idref in spine:
             if idref not in manifest:
@@ -1077,6 +1147,9 @@ class EpubNormalizer:
             try:
                 with open(file_path, 'r', encoding='utf-8') as f:
                     content = f.read()
+                if getattr(self, 'keep_notes', False) and _reprints_earlier_pages(content, seen_blocks):
+                    self._log(f"Skipping page already printed in full by an earlier page: {file_href}")
+                    continue
                 self._source_pages.append((file_href, content))
 
                 item_soup = BeautifulSoup(content, 'html.parser')
@@ -1127,8 +1200,12 @@ class EpubNormalizer:
                             final_path = os.path.relpath(os.path.join(opf_dir, img_path), self.source_root)
                             img['src'] = final_path
 
+                    first = True
                     for child in list(item_body.children):
                         if hasattr(child, 'name') and child.name:
+                            if first:
+                                self._page_starts.add(id(child))   # where one source page ends and the next begins
+                                first = False
                             body.append(child)
 
             except Exception as e:
@@ -1149,6 +1226,47 @@ class EpubNormalizer:
                 elif not href.startswith('#'):
                     # Has filename prefix (like "ch02.htm#n1") - strip and use fragment
                     a_tag['href'] = '#' + fragment
+
+    def _drop_running_heads(self):
+        """See the call site. Pages are told apart by `_page_starts`; a page's OPENING headings are the
+        ones before its first block of prose."""
+        heading_tags = ('h1', 'h2', 'h3', 'h4', 'h5', 'h6')
+        key = lambda h: re.sub(r'\W+', ' ', h.get_text(' ', strip=True)).strip().lower()
+        pages, current = [], None
+        for el in list(self.combined_soup.body.children if self.combined_soup.body else []):
+            if not getattr(el, 'name', None):
+                continue
+            if id(el) in self._page_starts or current is None:
+                current = {'open': True, 'heads': []}
+                pages.append(current)
+            if not current['open']:
+                continue
+            if el.name in heading_tags:
+                current['heads'].append(el)
+            elif el.get_text(strip=True) or el.find(['img', 'table']):
+                current['open'] = False
+        if len(pages) < 3:
+            return 0
+        seen_on = {}
+        for page in pages:
+            for k in {key(h) for h in page['heads'] if key(h)}:
+                seen_on[k] = seen_on.get(k, 0) + 1
+        running = {k for k, n in seen_on.items() if n >= 3 and n * 2 >= len(pages)}
+        dropped, kept = 0, set()
+        for page in pages:
+            # Only the run of repeated headings that OPENS the page: a label repeated under each
+            # page's own title ("Engels to Schlüter" / "Abstract", Letters of Marx and Engels) is a
+            # section of that page, not a running head.
+            for h in page['heads']:
+                k = key(h)
+                if k not in running:
+                    break
+                if k in kept:
+                    h.decompose()
+                    dropped += 1
+                else:
+                    kept.add(k)
+        return dropped
 
     def _load_from_epub_file(self):
         """Load EPUB content from a .epub file using EbookLib."""
@@ -1200,6 +1318,7 @@ class EpubNormalizer:
         self._log(f"Spine items: {len(spine_items)}")
 
         loaded_names = set()
+        seen_blocks = set()
         for item in spine_items:
             # Two manifest items naming one file are one chapter (see _load_from_directory).
             if item.get_name() in loaded_names:
@@ -1208,6 +1327,9 @@ class EpubNormalizer:
             loaded_names.add(item.get_name())
             try:
                 content = item.get_content().decode('utf-8')
+                if getattr(self, 'keep_notes', False) and _reprints_earlier_pages(content, seen_blocks):
+                    self._log(f"Skipping page already printed in full by an earlier page: {item.get_name()}")
+                    continue
                 self._source_pages.append((item.get_name(), content))
                 item_soup = BeautifulSoup(content, 'html.parser')
                 item_body = item_soup.body if item_soup.body else item_soup
@@ -1252,8 +1374,12 @@ class EpubNormalizer:
                             item_dir = os.path.dirname(item_name)
                             img['src'] = os.path.normpath(os.path.join(item_dir, src))
 
+                    first = True
                     for child in list(item_body.children):
                         if hasattr(child, 'name') and child.name:
+                            if first:
+                                self._page_starts.add(id(child))   # where one source page ends and the next begins
+                                first = False
                             body.append(child)
 
             except Exception as e:

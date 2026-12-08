@@ -27,6 +27,8 @@ import re
 
 from bs4 import BeautifulSoup, NavigableString, Tag
 
+from shared.site_furniture import is_nav_block
+
 WITNESS_FILE = 'source_witness.json'
 FIDELITY_FILE = 'source_fidelity.json'
 VERSION = 1
@@ -90,8 +92,17 @@ def _printed(node):
     return type(node) is NavigableString
 
 
+# A note citing another note: "Peretz (<a href="#n1">n1</a>)" (Draper). The book makes it a marker
+# that opens note 1, so on both sides it is a marker, not two letters of text.
+_CROSS_REF_RE = re.compile(r'^(?:ref\.?\s*)?(?:n|fn|note)\.?\s*\d{1,4}[a-z]?$', re.I)
+
+
 def _is_marker_el(el):
-    return isinstance(el, Tag) and el.name in ('sup', 'a') and bool(_MARKER_RE.match(el.get_text(strip=True) or ''))
+    if not isinstance(el, Tag) or el.name not in ('sup', 'a'):
+        return False
+    text = el.get_text(strip=True) or ''
+    return bool(_MARKER_RE.match(text)) or (
+        el.name == 'a' and (el.get('href') or '').count('#') == 1 and bool(_CROSS_REF_RE.match(text)))
 
 
 def _block_text(block):
@@ -131,6 +142,8 @@ def build_witness(pages):
         for el in _leaf_blocks(body):
             if 'updat' in (el.get('class') or []):
                 continue                    # the page footer the normaliser removes ("Last updated on…")
+            if is_nav_block(el):
+                continue                    # "Next chapter | Contents" — removed by the normaliser too
             text = _block_text(el)
             if _MOVED_NOTE_RE.match(text):
                 continue
@@ -323,6 +336,11 @@ def assess(output_dir):
         result['checked']['notes'] += 1
         want = fold(src['note'])
         candidates = index.get(key)
+        if not candidates and len(key) < 24:
+            # The witness keeps only the last stretch of text before a marker, and where that is
+            # mostly figures ("… = 2,640 Total: 8,690", Luxemburg) it folds to fewer than 24
+            # letters while the book's key is a full 24. Same words, so match on the shorter end.
+            candidates = [n for k, notes in index.items() if k.endswith(key) for n in notes] or None
         if not candidates:
             if key in folded_blob and len(result['marker_lost']) < MAX_FINDINGS:
                 result['marker_lost'].append({'page': src['page'], 'marker': src['marker'],

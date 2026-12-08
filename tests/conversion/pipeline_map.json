@@ -675,6 +675,10 @@
     "shared/mojibake.py": {
       "band": "shared",
       "role": "repair UTF-8 text read as cp1252 (marxists.org stitcher decode + EPUB normaliser)"
+    },
+    "shared/site_furniture.py": {
+      "band": "shared",
+      "role": "website navigation lines a stitched source carries (\"Next chapter | Contents\"): removed by the EPUB normaliser and skipped by the source-fidelity witness, one rule for both"
     }
   }
 }

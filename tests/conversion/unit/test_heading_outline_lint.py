@@ -155,6 +155,17 @@ def test_nav_checks_report_a_flat_outline_and_a_missing_division():
     assert len(f['nav_level']) == 2                  # Name / Authorship not below Genesis
 
 
+def test_a_nav_label_every_page_shares_is_not_a_section():
+    # Lenin's What Is To Be Done?, as stitched: the contents labels each page by its first heading,
+    # and every page opens with the author's name — "Vladimir Ilyich Lenin" ten times. Once that
+    # running head is dropped from the book, none of them may read as a missing division.
+    nav = [(1, 'What Is To Be Done?', 'p000.xhtml')] + [(1, 'Vladimir Ilyich Lenin', f'p00{i}.xhtml') for i in range(1, 6)]
+    nav += [(1, 'Afterword', 'p006.xhtml'), (1, 'Conclusion', 'p007.xhtml')]
+    md = '# What Is To Be Done?\n\n## Preface\n\n## I\n\np\n\n# Afterword\n\np\n\n# Conclusion'
+    assert L.nav_findings(md, nav)['nav_missing'] == []
+    assert L.nav_findings('# What Is To Be Done?\n\n# Afterword', nav)['nav_missing'] == ['Conclusion']
+
+
 def test_running_head_ignores_verse_ranges_and_chapter_labels():
     md = '\n\n'.join(['## 1.1–2: Salutation.', 'p', '## 1–2: Salutation.', 'p', '## 1.1–2: Salutation.'])
     assert not L.structure_findings(md)['running_head_repeat']

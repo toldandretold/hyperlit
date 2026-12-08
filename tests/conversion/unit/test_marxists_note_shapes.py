@@ -121,12 +121,17 @@ def test_a_glossary_of_names_stays_printed_with_working_name_links(tmp_path):
             '<strong>Obrenovich:</strong> Alternative ruling family of Serbia. '
             '(See <a href="p000.xhtml#p000-bkarageorge">Karageorgevitch</a>)</p>')
     nodes, footnotes, audit = convert(tmp_path, [('The War', body)])
-    assert len(footnotes) == 2 and not audit.get('unmatched_defs')
+    # Two notes, plus the second entry for note 1 that "(See Note 1)" now opens (2026-12-08: a note
+    # citing another note by number links it, instead of leaving the words dead).
+    assert len(footnotes) == 3 and not audit.get('unmatched_defs')
     assert [t[:20] for _m, t in linked(nodes, footnotes)] == ['In the words of Molt', 'The Stuttgart Confer']
     assert not dead_links(nodes)
     flat = text(' '.join(nodes))
     assert 'Moltke, Helmuth von' in flat and 'Milyukov, Paul' in flat
-    assert '(See Note 1)' in flat and '(See Karageorgevitch)' in flat
+    assert '(See Karageorgevitch)' in flat
+    two = next(f for f in footnotes if 'Stuttgart' in f['content'])
+    see = re.search(r'\(See Note\s*<sup class="footnote-ref" fn-count-id="[^"]+" id="([^"]+)"', two['content'])
+    assert see and 'In the words of' in next(f['content'] for f in footnotes if f['footnoteId'] == see.group(1))
     assert '[Karageorgevitch]' not in flat
 
 
@@ -481,3 +486,155 @@ def test_a_twice_escaped_entity_prints_as_its_character_and_a_typo_as_printed(tm
     body = ' '.join(nodes)
     assert '141–,142' in body
     assert '419&amp;ndahs;420' in body and 'AT&amp;T' in body
+
+
+# ---------------------------------------------------------------- the 2026-12-08 sample (lint v16)
+
+def test_a_marker_set_apart_from_its_words_keeps_them_apart(tmp_path):
+    # Lafargue, The Boulanger Question: "Laguerre <sup>[11]</sup>and others" — the space BEFORE the
+    # marker is dropped (it hugs its word), and with it the only space between "Laguerre" and "and".
+    # Draper, Out of Their Own Mouths: "Bolchevisme\n<sup><a>[9] </a></sup>Apr. 1" — the space inside.
+    nodes, footnotes, _ = convert(tmp_path, [('Page',
+        '<p>Laur of La France, Laguerre <sup class="enote"><a href="p000.xhtml#p000-n11" id="p000-f11">[11]</a></sup>'
+        'and others sang the praises of Boulanger. And the Cahiers du Bolchevisme\n<sup class="enote">'
+        '<a href="p000.xhtml#p000-n12" id="p000-f12">[12] </a></sup>Apr. 1, 1935, p. 402, agreed. Rochefort '
+        '<sup class="enote"><a href="p000.xhtml#p000-n13" id="p000-f13">[13]</a></sup>, Déroulède.</p>'
+        '<p class="information"><a href="p000.xhtml#p000-f11" id="p000-n11">11.</a> Former secretary to Louis Blanc.</p>'
+        '<p class="information"><a href="p000.xhtml#p000-f12" id="p000-n12">12.</a> The party monthly.</p>'
+        '<p class="information"><a href="p000.xhtml#p000-f13" id="p000-n13">13.</a> Henri Rochefort.</p>')])
+    body = next(n for n in nodes if 'Laguerre' in n)
+    plain = re.sub(r'<sup[^>]*>.*?</sup>', '', body)
+    assert 'Laguerre and others' in plain
+    assert 'Bolchevisme Apr. 1' in plain
+    assert 'Rochefort, Déroulède' in plain                    # punctuation still hugs the marker
+    assert len(linked(nodes, footnotes)) == 3
+
+
+def test_words_before_the_first_year_of_a_parenthesis_are_kept(tmp_path):
+    # Lenin, Disruption of Unity: "(as was the case, for example, during the discussion of the slogan:
+    # a Duma, or Cadet, Ministry, in 1906, or … in 1907)" — two years, so the citation scanner split it
+    # at ", Capital" and dropped every part before the first year: "(Ministry, in 1906, …".
+    nodes, _, _ = convert(tmp_path, [('Page',
+        '<p>They disputed among themselves in the united workers’ organisations (as was the case, for example, '
+        'during the discussion of the slogan: a Duma, or Cadet, Ministry, in 1906, or during the elections of '
+        'delegates to the London Congress in 1907), and questions were decided by a majority vote.</p>'
+        '<p>The younger generation of workers should know exactly whom they are dealing with, when individuals '
+        'come before them with claims that since 1908 have been refuted, and in 1912 again.</p>')])
+    assert '(as was the case, for example, during the discussion of the slogan: a Duma, or Cadet, Ministry, in 1906' in text(' '.join(nodes))
+
+
+def test_a_paragraph_set_inside_a_superscript_is_prose_and_its_own_marker_still_links(tmp_path):
+    # Lenin, Eighth Congress of the R.C.P.(B.): two body paragraphs wrapped in `<sup class="endnote">`.
+    # The whole paragraph became a "marker" numbered by its own text, and note [11] inside it lost its link.
+    nodes, footnotes, _ = convert(tmp_path, [('Page',
+        '<p><sup class="endnote">Theoretically, Comrade Bukharin understands this perfectly and says that the programme '
+        'must be concrete. If Marx said of manufacture that it was a superstructure on mass small production,'
+        '<sup class="enote"><a href="p000.xhtml#p000-fw11" id="p000-bk11"><sup class="endnote">[11]</sup></a></sup> '
+        'imperialism is a superstructure on the old capitalism.</sup></p>'
+        '<p class="endnote"><a href="p000.xhtml#p000-bk11" id="p000-fw11">[11]</a> See Karl Marx, Capital, Vol. 1, p. 368.</p>')])
+    body = next(n for n in nodes if 'Theoretically' in n)
+    assert 'fn-count-id="Theoretically' not in body
+    assert body.startswith('<p') and 'Theoretically, Comrade Bukharin' in text(body)
+    assert [t[:20] for _m, t in linked(nodes, footnotes)] == ['See Karl Marx, Capit']
+
+
+def test_a_note_marked_note_opens_its_note_without_the_label(tmp_path):
+    # Letters of Marx and Engels: "…rotten farce <a href="#p031-note">[note]</a>, Caussidière…" and,
+    # after the signature, `<a id="p031-note"></a><span class="term"><a href="#p031-cite">Note</a></span>:
+    # Referring to Hegel…`. It stayed a link to the back of the book.
+    nodes, footnotes, _ = convert(tmp_path, [('Letter',
+        '<p>Everything is re-enacted twice over, once as grand tragedy and the second time as rotten farce '
+        '<a href="p000.xhtml#p000-note" id="p000-cite">[note]</a>, Caussidière for Danton.</p>'
+        '<p class="sig">Your F. E.</p>'
+        '<p class="information"><a id="p000-note"></a><span class="term"><a href="p000.xhtml#p000-cite">Note</a></span>: '
+        'Referring to Hegel, Lectures on the Philosophy of History.</p>')])
+    got = linked(nodes, footnotes)
+    assert len(got) == 1 and got[0][1].startswith('Referring to Hegel')
+    farce = next(n for n in nodes if 'rotten farce' in n)
+    assert '<a href' not in farce                     # a marker now, not a link to the back of the book
+
+
+def test_roman_and_greek_lettered_note_labels_are_stripped(tmp_path):
+    # Draper, Marx and Engels on Women's Liberation: his own notes are roman beside the editors' arabic,
+    # and 9α was added after 9. Each note kept its label as a link back to an anchor the conversion had
+    # removed — tapping it jumped to the end of the book.
+    nodes, footnotes, _ = convert(tmp_path, [('Page',
+        '<p>Engels explained to a feminist <a href="p000.xhtml#p000-nm" id="p000-fm">[XIII]</a>: equal wages. '
+        'At bottom it was private interest. <a href="p000.xhtml#p000-n9a" id="p000-f9a">[9α]</a></p>'
+        '<p class="note"><a href="p000.xhtml#p000-fm" id="p000-nm">XIII.</a> This was Gertrud Guillaume-Schack.</p>'
+        '<p class="note"><a href="p000.xhtml#p000-f9a" id="p000-n9a">9α.</a> E: Cond. Wkg. Cl., 179-180.</p>')])
+    notes = [t for _m, t in linked(nodes, footnotes)]
+    assert notes == ['This was Gertrud Guillaume-Schack.', 'E: Cond. Wkg. Cl., 179-180.']
+    assert not any('href="#' in f['content'] for f in footnotes)
+
+
+def test_a_note_citing_another_note_by_number_opens_that_note(tmp_path):
+    # Draper, Israel's Arab Minority: "8. Peretz (<a href="#n1">n1</a>), v. II, p. 229." — note 1 cites
+    # the work in full. The link was deleted with its words: "Peretz (), v. II, p. 229".
+    r_nodes, footnotes, _ = convert(tmp_path, [('Page',
+        '<p>Land was seized under the absentee laws.<a href="p000.xhtml#p000-n1" id="p000-f1">[1]</a> '
+        'Much of it was confiscated.<a href="p000.xhtml#p000-n8" id="p000-f8">[8]</a></p>'
+        '<p class="note"><a href="p000.xhtml#p000-f1" id="p000-n1">1.</a> Don Peretz, Israel and the Palestine Arabs, Washington, 1958.</p>'
+        '<p class="note"><a href="p000.xhtml#p000-f8" id="p000-n8">8.</a> Peretz (<a href="p000.xhtml#p000-n1">n1</a>), v. II, p. 229.</p>')])
+    eight = next(f for f in footnotes if 'v. II, p. 229' in f['content'])
+    m = re.search(r'Peretz \(<sup class="footnote-ref" fn-count-id="[^"]+" id="([^"]+)"', eight['content'])
+    assert m, eight['content']
+    target = next(f for f in footnotes if f['footnoteId'] == m.group(1))
+    assert 'Don Peretz, Israel and the Palestine Arabs' in target['content']
+    r = json.loads((tmp_path / 'source_fidelity.json').read_text())
+    assert not r['wrong_note'] and not r['lost_text'] and not r['marker_lost']
+
+
+def test_page_navigation_lines_and_the_repeated_work_title_are_not_the_book(tmp_path):
+    # Roy, Historical Role of Islam: every chapter ends `<h4><a>Next chapter</a> | <a>Contents</a></h4>
+    # <h5><a>MN Roy Internet Archive</a> | <a>Marxists Internet Archive</a></h5>` and opens by
+    # reprinting the work's title as a heading — the contents listed each of them once per chapter.
+    title = '<h3>Historical Role of Islam:<br/>An Essay on Islamic Culture</h3>'
+    nav = ('<h4><a href="p00{n}.xhtml">Next chapter</a>\xa0|\xa0<a href="p000.xhtml">Contents</a></h4>'
+           '<h5><a href="https://www.marxists.org/archive/roy/index.htm">MN Roy Internet Archive</a>\xa0|\xa0'
+           '<a href="https://www.marxists.org/index.htm">Marxists Internet Archive</a></h5>')
+    pages = [(f'Chapter {i}', f'{title}<h2>Chapter {i}: Part {i}</h2><p>The phenomenal success of Islam, '
+                              f'chapter {i}, was primarily due to its revolutionary significance.</p>' + nav.format(n=i + 1))
+             for i in range(3)]
+    nodes, _, _ = convert(tmp_path, pages)
+    flat = text(' '.join(nodes))
+    assert 'Next chapter' not in flat and 'Internet Archive' not in flat
+    assert flat.count('An Essay on Islamic Culture') == 1
+    r = json.loads((tmp_path / 'source_fidelity.json').read_text())
+    assert not r['lost_text'], r['lost_text']
+
+
+def test_a_page_an_earlier_page_already_printed_is_stitched_once(tmp_path):
+    # Marx, Results of the Direct Production Process: the site ends the Results page with Marx's
+    # "Unplaced Footnotes" and also publishes them as a page of their own; both were stitched.
+    unplaced = ''.join(f'<p>Unplaced footnote number {i}: the real increase or reduction in the working '
+                       f'population during the ten-year period, item {i}.</p>' for i in range(6))
+    nodes, _, _ = convert(tmp_path, [('Results', '<h2>Results</h2><p>The direct production process is the '
+                                                 'unity of labour process and valorisation process.</p>' + unplaced),
+                                     ('Unplaced', '<h2>Unplaced Footnotes</h2>' + unplaced)])
+    assert text(' '.join(nodes)).count('Unplaced footnote number 3:') == 1
+
+
+def test_an_unlinked_contents_page_is_not_a_run_of_empty_headings(tmp_path):
+    # Anti-Dühring: the contents page's entries, unlinked, as headings — every part was listed twice in
+    # the book's contents, the first time with nothing under it ("Notes" with nothing under it).
+    nodes, _, _ = convert(tmp_path, [
+        ('Title', '<h1>Anti-Dühring</h1><p>Herr Eugen Dühring’s Revolution in Science, written in 1877.</p>'
+                  '<h3>Contents</h3><h4>Prefaces</h4><h4>Introduction</h4><h3>Part I: Philosophy</h3><h3>Notes</h3>'),
+        ('Prefaces', '<h3>Prefaces</h3><h1>I — London, June 11 1878</h1><p>The following work is by no means the '
+                     'fruit of any inner urge.</p>')])
+    heads = [text(n) for n in nodes if re.match(r'<h[1-6]', n)]
+    assert 'Contents' not in heads and 'Notes' not in heads and 'Part I: Philosophy' not in heads
+    assert 'I — London, June 11 1878' in heads and 'Prefaces' in heads
+
+
+def test_source_fidelity_matches_a_marker_whose_words_are_mostly_figures(tmp_path):
+    # Luxemburg, The Accumulation of Capital: "… = 1,760c + 880v = 2,640 Total: 8,690(1)" — the witness's
+    # stretch before the marker folds to under 24 letters, the book's key to 24, and they never met.
+    r = _fidelity(tmp_path, [('Page',
+        '<table><tr><td><p class="quoter">I. (4,400c + 440c) + (1,100v + 110v) = 4,840c + 1,210v = 6,050<br/>'
+        'II. (1,600c + 50c + 110c) + 800v + 25v + 55v) = 1,760c + 880v = 2,640<br/>'
+        'Total: 8,690<sup class="enote"><a href="p000.xhtml#p000-foot-1" id="p000-doc-1">(1)</a></sup></p></td></tr></table>'
+        '<p>This quotation is given at length since it shows very clearly how Marx effects accumulation.</p>'
+        '<p class="endnote"><a href="p000.xhtml#p000-doc-1" id="p000-foot-1">1.</a> Capital, vol.ii, pp.598-9.</p>')])
+    assert not r['marker_lost'] and not r['wrong_note'], r

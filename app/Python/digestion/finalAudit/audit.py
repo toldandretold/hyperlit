@@ -7,6 +7,7 @@ directly unit-testable: build a soup of footnote-ref <sup>s + a defs list, asser
 gaps/duplicates/unmatched counts.
 """
 
+import re
 from collections import Counter
 
 from digestion.citationLinking.citation_link_rules import looks_like_reading_list
@@ -46,6 +47,9 @@ def _audit_context(sup_elem, headings=None):
         heading_text = prev_heading.get_text()[:60].strip() if prev_heading else ''
     context_text = sup_elem.parent.get_text()[:120].strip() if sup_elem.parent else ''
     return section_id, heading_text, context_text
+
+
+_NESTED_REF_RE = re.compile(r'<sup class="footnote-ref"[^>]*\bid="([^"]+)"')
 
 
 def compute_footnote_audit(soup, footnote_defs):
@@ -161,6 +165,12 @@ def compute_footnote_audit(soup, footnote_defs):
         fn_id = sup.get('id', '')
         if fn_id:
             linked_fn_ids.add(fn_id)
+    # A note may be opened from inside ANOTHER note ("See above, p. 411, and note 307", the
+    # Grundrisse; "Peretz (n1)", Draper): its marker lives in the citing note's content, not the
+    # body, and the note it opens is linked all the same.
+    for fn in footnote_defs:
+        for m in _NESTED_REF_RE.finditer(fn.get('content') or ''):
+            linked_fn_ids.add(m.group(1))
 
     defined_fn_ids = set()
     for fn in footnote_defs:

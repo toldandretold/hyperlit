@@ -82,4 +82,5 @@ mojibake.py — Undo UTF-8 text that was read as cp1252 ("mojibake"): "Kolâ€�
 pipeline_base.py — Shared base for the ORCHESTRATION-stage pass registry
 refkeys.py — Citation reference-key generation + bibliography-entry detection
 sanitize.py — HTML sanitization + inner-HTML extraction
+site_furniture.py — Website furniture a stitched source carries that is not the work: navigation lines
 ```

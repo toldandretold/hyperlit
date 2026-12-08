@@ -55,7 +55,11 @@ class FootnoteLinkContext:
 _SYMBOL_MARKER = r'[\*†‡§¶#+]{1,8}'
 _LEADING_MARKER_RE = re.compile(r'^(?:[\[(]?\d+[a-zA-Z]?[\])]?\.?|[\[(][a-zA-Z]{1,3}[\])]\.?|[\*†‡§¶#a-zA-Z]{1,3}\.?|[\[(]?' + _SYMBOL_MARKER + r'[\])]?\.?'
                                 r'|[\[(]?[\*†‡]{1,3}\d{1,3}[\])]?\.?'      # "[*1]": a second, starred series
-                                r'|[\[(]?\d{1,3}[\*†‡]{1,3}[\])]?\.?)$')   # "1*.": an author's series beside the editors' (Trotsky, Draper)
+                                r'|[\[(]?\d{1,3}[\*†‡]{1,3}[\])]?\.?'   # "1*.": an author's series beside the editors' (Trotsky, Draper)
+                                # "XIII." / "9α.": Draper's own notes are roman beside the editors' arabic,
+                                # and a note added after 9 is 9α (Marx and Engels on Women's Liberation).
+                                # Left in, the label was a backlink to an anchor the conversion removed.
+                                r'|[\[(]?[ivxlcIVXLC]{1,7}[\])]?\.?|[\[(]?\d{1,3}[α-ω][\])]?\.?)$')
 # Inline wrappers a publisher puts AROUND that link (marxists.org: <span class="info"><a …>1.</a></span>).
 _MARKER_WRAPPERS = ('span', 'b', 'strong', 'small', 'font')
 # The number printed BOLD with no link at all — `<a id="n5"></a><strong>5.</strong> The German…`
@@ -80,7 +84,15 @@ def _marker_core(elem):
         elem = children[0]
     if elem is None or elem.name not in ('a', 'sup'):
         return None
-    return elem if _LEADING_MARKER_RE.match(elem.get_text().strip()) else None
+    text = elem.get_text().strip()
+    if _LEADING_MARKER_RE.match(text):
+        return elem
+    # The note's label is the WORD its marker printed — "[note]" in the text, `<a href="#p031-cite">
+    # Note</a>: Referring to Hegel…` opening the note (Letters of Marx and Engels). Only as a BACKLINK:
+    # a note may well open with the plain word "Note".
+    if elem.name == 'a' and (elem.get('href') or '').startswith('#') and text.lower() == 'note':
+        return elem
+    return None
 
 
 def _is_bold_number(elem):
@@ -137,7 +149,8 @@ def strip_leading_footnote_number(content):
             first_elem.decompose()
             if next_sib and isinstance(next_sib, NavigableString):
                 text = str(next_sib)
-                next_sib.replace_with(re.sub(r'^[\.\s]+', '', text))
+                # "Note: Referring…" — a word label is followed by a colon, a number by a dot.
+                next_sib.replace_with(re.sub(r'^\s*:\s*|^[\.\s]+', '', text))
             return True
         return False
 
@@ -202,10 +215,17 @@ def convert_noteref_element(elem, new_id, fn_count, soup) -> bool:
     phantom conversion that orphans the definition)."""
     if elem.parent is None:
         return False
+    # The marker hugs the word it follows ("Rochefort¹"), so the space before it goes. But the
+    # source's space may have been the only thing parting the two WORDS — "Laguerre [11]and",
+    # "Bolchevisme [9] Apr." — and dropping it printed "Laguerre¹¹and" and left "Laguerreand" in
+    # every plain-text use of the paragraph (search, audio, the source check). Where the source set
+    # the marker apart from its words, the space is kept on the far side instead.
+    spaced = bool(re.search(r'\s$', elem.get_text() or ''))
     prev = elem.previous_sibling
     if prev and isinstance(prev, NavigableString):
         stripped = prev.rstrip()
         if stripped != prev:
+            spaced = True
             prev.replace_with(NavigableString(stripped))
     if elem.name == 'sup':
         elem.clear()
@@ -213,6 +233,8 @@ def convert_noteref_element(elem, new_id, fn_count, soup) -> bool:
         elem['id'] = new_id
         elem['class'] = 'footnote-ref'
         elem.string = str(fn_count)
+        if spaced:
+            _space_after_marker(elem)
         return True
     elif elem.name == 'a':
         new_sup = soup.new_tag('sup')
@@ -221,8 +243,18 @@ def convert_noteref_element(elem, new_id, fn_count, soup) -> bool:
         new_sup['class'] = 'footnote-ref'
         new_sup.string = str(fn_count)
         elem.replace_with(new_sup)
+        if spaced:
+            _space_after_marker(new_sup)
         return True
     return False
+
+
+def _space_after_marker(sup):
+    """Put a space between a converted marker and a WORD glued to its far side. Punctuation and
+    text that already starts with a space are left alone ("Rochefort¹, Déroulède")."""
+    nxt = sup.next_sibling
+    if isinstance(nxt, NavigableString) and type(nxt) is NavigableString and re.match(r'\w', str(nxt)):
+        nxt.replace_with(NavigableString(' ' + str(nxt)))
 
 
 def _new_fn_id():
@@ -411,6 +443,56 @@ class NoterefConverter(LinkRule):
                     mapping['content'] = extract_footnote_content(host, old_id)
 
 
+# A note citing ANOTHER note by number, as a link: "Peretz (<a href="#n1">n1</a>), v. II, p. 229" —
+# note 1 is where the work is cited in full (Draper's Israel's Arab Minority, 37 of them). The text is
+# a reference, not a marker shape, so no detector took it, and the stray-link pass deleted it with its
+# words: "Peretz (), v. II, p. 229".
+_CROSS_REF_RE = re.compile(r'^(?:ref\.?\s*)?(?:n|fn|note)\.?\s*\d{1,4}[a-z]?$', re.I)
+
+
+class CrossReferenceLinker(LinkRule):
+    name = 'cross_reference_link'
+    description = ("Turn a link that cites another note by number (\"n1\", \"note 7\") into a marker that "
+                   "opens that note, instead of a dead link the stray-link pass would delete.")
+
+    def apply(self, ctx, log=None):
+        hosts = {id(fn['element']): fn['element'] for fn in ctx.all_footnotes if fn.get('element') is not None}
+        touched, linked = [], 0
+        for a_tag in list(ctx.soup.find_all('a', href=True)):
+            href = a_tag.get('href', '')
+            if not href.startswith('#') or a_tag.parent is None:
+                continue
+            target_id = href[1:]
+            if target_id not in ctx.id_mapping:
+                target_id = ctx.id_aliases.get(target_id, target_id)
+            mapping = ctx.id_mapping.get(target_id)
+            if mapping is None or not _CROSS_REF_RE.match(a_tag.get_text(strip=True)):
+                continue
+            host = next((anc for anc in a_tag.parents if id(anc) in hosts), None)
+            if host is not None and mapping.get('element') is host:
+                continue                    # the note's own label pointing at itself
+            # "(See Note 40)" keeps its word: the reader then sees "See Note ⁴⁰" with the book's own
+            # number for that note. "n1" is shorthand for the number alone.
+            word = re.match(r'^\s*(note)\b', a_tag.get_text(), re.I)
+            if word:
+                a_tag.insert_before(NavigableString(word.group(1) + ' '))
+            new_id = _new_fn_id()
+            ctx.used_ref_ids.add(new_id)
+            if convert_noteref_element(a_tag, new_id, mapping.get('display_marker', mapping['count']), ctx.soup):
+                mapping.setdefault('_duplicate_entries', []).append(new_id)
+                ctx.linked_targets.add(target_id)
+                linked += 1
+                if host is not None:
+                    touched.append(host)
+        # A citing note's content was extracted before its cross-reference became a marker.
+        for host in touched:
+            for old_id, mapping in ctx.id_mapping.items():
+                if mapping.get('element') is host:
+                    mapping['content'] = extract_footnote_content(host, old_id)
+        if linked:
+            log(f"  Linked {linked} cross-reference(s) to other notes")
+
+
 class LinkingStatsRecorder(LinkRule):
     name = 'linking_stats'
     description = "Record detected-vs-linked-vs-orphaned — the signal that routes a fixer to the LINKER."
@@ -555,6 +637,7 @@ FOOTNOTE_LINK_RULES = [
     ReverseRefMapping(),
     IdMappingBuilder(),
     NoterefConverter(),
+    CrossReferenceLinker(),
     LinkingStatsRecorder(),
     FootnotesJsonBuilder(),
     DefinitionElementRemover(),

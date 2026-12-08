@@ -49,6 +49,40 @@ class NavStripper(EpubTransform):
         return {'navs_removed': removed, 'anchors_removed': anchors}
 
 
+class ProseSuperscriptUnwrapper(EpubTransform):
+    """Unwrap a <sup> that holds PROSE. A superscript is a marker, an ordinal or an exponent — a few
+    characters. marxists.org's transcription of Lenin's Eighth Congress report sets two whole body
+    paragraphs inside `<sup class="endnote">`; the footnote detectors read the class, so one paragraph
+    became a "marker" whose number was the paragraph itself, and the real note [11] nested inside it
+    lost its link. Runs before the detectors, so they only ever see real superscripts; markers
+    nested inside the prose (short sups of their own) are left alone."""
+
+    name = "ProseSuperscriptUnwrapper"
+    description = "Unwrap <sup> elements that hold whole sentences"
+    plain = ('Unwraps a superscript that holds sentences rather than a marker — a transcription that set '
+             'whole paragraphs raised. Left in, the footnote detectors take the paragraph for a note marker.')
+
+    MIN_WORDS = 8
+    MIN_CHARS = 60
+
+    def _is_prose(self, sup):
+        text = sup.get_text(' ', strip=True)
+        return len(text) >= self.MIN_CHARS and len(re.findall(r'[^\W\d_]{2,}', text)) >= self.MIN_WORDS
+
+    def detect(self, soup) -> bool:
+        return any(self._is_prose(s) for s in soup.find_all('sup'))
+
+    def transform(self, soup, log) -> dict:
+        unwrapped = 0
+        for sup in list(soup.find_all('sup')):
+            if sup.parent is not None and self._is_prose(sup):
+                sup.unwrap()
+                unwrapped += 1
+        if unwrapped:
+            log(f"  Unwrapped {unwrapped} superscript(s) holding prose — not note markers")
+        return {'prose_sups_unwrapped': unwrapped}
+
+
 class CalibreBlockquoteUnwrapper(EpubTransform):
     """
     Fixes Calibre's misuse of <blockquote> as a layout container.
