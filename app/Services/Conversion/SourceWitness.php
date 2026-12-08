@@ -25,7 +25,7 @@ class SourceWitness
     private const BLOCKS = 'p|li|h[1-6]|blockquote|dd|dt|td|th|div|pre|caption|figcaption';
 
     /**
-     * @return array{blocks: array<string, true>, headings: list<string>, bare_sups: array<string, true>}|null
+     * @return array{blocks: array<string, string>, headings: list<string>, bare_sups: array<string, true>}|null
      *         null when the book has no born-digital source on disk
      */
     public static function for(string $book): ?array
@@ -43,7 +43,7 @@ class SourceWitness
         return $out;
     }
 
-    /** @param array{blocks: array<string, true>, headings: list<string>, bare_sups: array<string, true>} $out */
+    /** @param array{blocks: array<string, string>, headings: list<string>, bare_sups: array<string, true>} $out */
     public static function read(string $html, array &$out): void
     {
         // Every block's opening words. A paragraph of the converted book that opens the same way
@@ -52,7 +52,12 @@ class SourceWitness
             foreach ($m[0] as [$tag, $at]) {
                 $opening = self::opening(substr($html, $at + strlen($tag), 600));
                 if (strlen($opening) >= 8) {
-                    $out['blocks'][$opening] = true;
+                    // The block's styling class, kept so a block the source starts mid-sentence can
+                    // say WHICH style did it ("" when unstyled; never null, so isset() still works).
+                    $class = preg_match('/\bclass="([^"]*)"/i', $tag, $cm) ? trim($cm[1]) : '';
+                    if (($out['blocks'][$opening] ?? '') === '' || $out['blocks'][$opening] === true) {
+                        $out['blocks'][$opening] = $class;
+                    }
                 }
             }
         }

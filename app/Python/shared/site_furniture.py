@@ -25,6 +25,8 @@ def is_nav_block(block):
     outside = ''.join(t for t in block.find_all(string=True) if not t.find_parent('a'))
     if re.sub(r'[\s|·•/\-–—\[\]()]+', '', outside):
         return False
-    if any((a.get('href') or '').startswith('#') for a in links):
+    # A link the normaliser pointed at another PAGE of the book (`data-page-link`) is still the
+    # page's "Next chapter", not a contents line of the work.
+    if any((a.get('href') or '').startswith('#') and not a.get('data-page-link') for a in links):
         return False
     return any(_NAV_LINK_TEXT_RE.match(a.get_text(' ', strip=True) or '') for a in links)

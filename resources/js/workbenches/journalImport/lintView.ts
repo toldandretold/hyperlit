@@ -141,6 +141,10 @@ export const DETECTOR_LABELS: Record<string, { label: string; hint: string }> = 
     label: 'split sentence',
     hint: 'A paragraph that starts lower-case right after one that stopped mid-sentence — one paragraph cut in two, usually at a page break.',
   },
+  unmapped_source_style: {
+    label: 'source style we do not carry over',
+    hint: 'The source starts a block mid-sentence and styles it with a class the converter ignores, such as p.quotex. On marxists.org a displayed quotation is marked only by a class (p.quoteb), so an unknown one reads as a sentence cut in two. Tell the converter what the class means.',
+  },
   orphan_definition: {
     label: 'footnote nobody points to',
     hint: 'A footnote definition with no marker in the text — the marker was lost.',

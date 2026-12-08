@@ -1150,6 +1150,9 @@ class NavDepthHeadingLeveler(EpubTransform):
             opening_by_prefix = {}
             for h in heads:
                 ids = ([h['id']] if h.get('id') else []) + [e.get('id') for e in h.find_all(id=True)]
+                # Not the landing anchor the normaliser adds for a link to the page (`…page-top`):
+                # it is no evidence of which file a heading came from that the source gave.
+                ids = [i for i in ids if not i.endswith('page-top')]
                 for hid in ids:
                     pre = next((p for p in prefixes if hid.startswith(p)), None)
                     if pre:

@@ -90,6 +90,26 @@ from shared.site_furniture import is_nav_block
 # "Last updated on: 28.12.2006", "Last updated on 11 September 2020" — a date and nothing else.
 _LAST_UPDATED_RE = re.compile(r'^\s*last\s+updated(?:\s+on)?\s*:?\s*[\w.,\/ -]{0,24}\d{4}\s*\.?\s*$', re.I)
 
+def _decompose_keeping_ids(el):
+    """Remove furniture but keep every id it carried that something LINKS to: a page's first element
+    is where a link to that page lands (`_link_to_page`), and it is often exactly the running head or
+    nav line being removed. The id moves onto the next element (a bare anchor between blocks would be
+    an empty node of its own); only when that one already has an id does an empty anchor stand in."""
+    root = el
+    while root.parent is not None:
+        root = root.parent
+    linked = {a['href'][1:] for a in root.find_all('a', href=True) if a['href'].startswith('#')}
+    ids = [i for i in ([el['id']] if el.get('id') else []) + [d['id'] for d in el.find_all(id=True)]
+           if i in linked]
+    nxt = el.find_next_sibling(True)
+    for i in ids:
+        if nxt is not None and not nxt.get('id'):
+            nxt['id'] = i
+        else:
+            el.insert_before(BeautifulSoup('', 'html.parser').new_tag('a', id=i))
+    el.decompose()
+
+
 def _page_blocks(content):
     """A page's long blocks as comparison keys: words only, so whitespace and markup do not count."""
     body = BeautifulSoup(content, 'html.parser')
@@ -453,6 +473,7 @@ class EpubNormalizer:
         self.debug_log = None
         self._source_pages = []   # (spine file, raw xhtml) as loaded — the source the fidelity check reads
         self._page_starts = set()  # id() of each source page's first element in the combined soup
+        self._page_first = {}      # page file name -> (its first element, id prefix): where a link to the page lands
         self.results = {}  # Accumulated results from all transforms
         # The "universal key" for cooked EPUBs — populated by the loaders (CSS + toc.ncx collection),
         # consumed by style-driven detectors via set_style_context(). None/empty ⇒ those detectors no-op.
@@ -631,16 +652,24 @@ class EpubNormalizer:
                        if 'updat' in (p.get('class') or [])
                        or _LAST_UPDATED_RE.match(p.get_text(' ', strip=True))]
             for p in footers:
-                p.decompose()
+                _decompose_keeping_ids(p)
             if footers:
                 self._log(f"Removed {len(footers)} 'Last updated on' page footer(s)")
+            # Quotations. marxists.org sets a displayed quotation as `<p class="quoteb">` / "quote" /
+            # "quotec" / "quoted" and indents it in its own stylesheet, which the stitched EPUB does
+            # not carry — so a quotation that completes its lead-in sentence ("Morgan concluded that
+            # the family ⏎ is the creature of the social system…", Draper) read as a sentence cut in
+            # two, in the book and in the source pane alike.
+            quoted = self._wrap_quote_runs()
+            if quoted:
+                self._log(f"Set {quoted} marxists.org quotation paragraph(s) as blockquotes")
             # Each chapter's "Next chapter | Contents" and "<Author> Internet Archive | Marxists
             # Internet Archive" lines, which the stitcher's footer selectors do not catch when a
             # page sets them as plain headings.
             navs = [b for b in self.combined_soup.find_all(['p', 'h1', 'h2', 'h3', 'h4', 'h5', 'h6', 'div'])
                     if not b.find(['p', 'h1', 'h2', 'h3', 'h4', 'h5', 'h6', 'div']) and is_nav_block(b)]
             for b in navs:
-                b.decompose()
+                _decompose_keeping_ids(b)
             if navs:
                 self._log(f"Removed {len(navs)} page navigation line(s)")
             # A contents page whose entries the stitcher unlinked: "Contents" followed by nothing but
@@ -664,7 +693,7 @@ class EpubNormalizer:
                     break
                 if len(run) >= 3:
                     for h in [label] + run:
-                        h.decompose()
+                        _decompose_keeping_ids(h)
                     stripped_toc += 1
             if stripped_toc:
                 self._log(f"Removed {stripped_toc} unlinked contents list(s) set as headings")
@@ -1200,12 +1229,18 @@ class EpubNormalizer:
                             final_path = os.path.relpath(os.path.join(opf_dir, img_path), self.source_root)
                             img['src'] = final_path
 
+                    page_name = file_href
                     first = True
                     for child in list(item_body.children):
                         if hasattr(child, 'name') and child.name:
                             if first:
                                 self._page_starts.add(id(child))   # where one source page ends and the next begins
                                 first = False
+                            # Where a link to this page lands: its first element that PRINTS something.
+                            # A leading `<br/>` or `<hr/>` is dropped when the book is cut into nodes,
+                            # and the id with it (the Communist Manifesto's pages open with `<br/>`).
+                            if child.name not in ('br', 'hr') and (child.get_text(strip=True) or child.find('img')):
+                                self._page_first.setdefault(os.path.basename(unquote(page_name)), (child, file_prefix))
                             body.append(child)
 
             except Exception as e:
@@ -1226,6 +1261,44 @@ class EpubNormalizer:
                 elif not href.startswith('#'):
                     # Has filename prefix (like "ch02.htm#n1") - strip and use fragment
                     a_tag['href'] = '#' + fragment
+            else:
+                self._link_to_page(a_tag)
+
+    def _link_to_page(self, a_tag):
+        """A link to a whole PAGE of the book (`<a href="p027.xhtml">[See Appendix II…]</a>`, Trotsky's
+        History of the Russian Revolution) lands on that page's first element. It used to be
+        unwrapped as dead once the pages were combined — and with it went the id it carried, which
+        the appendix's own "(to the chapter Re-arming the Party)" link points back at."""
+        href = a_tag.get('href', '')
+        if not href or href.startswith(('http://', 'https://', 'mailto:', 'data:')) or ':' in href.split('/')[0]:
+            return
+        hit = self._page_first.get(os.path.basename(unquote(href)))
+        if hit is None:
+            return
+        first, prefix = hit
+        # The landing spot is an empty anchor INSIDE the element, not an id ON it: an id on a page's
+        # opening heading changes how the contents file is matched to it (the German Ideology's "IV"
+        # dropped a level). An empty anchor opening a heading is a shape every detector already skips.
+        target = first.get('id')
+        if not target:
+            target = prefix + 'page-top'
+            if not first.find('a', id=target):
+                first.insert(0, BeautifulSoup('', 'html.parser').new_tag('a', id=target))
+        a_tag['href'] = '#' + target
+        a_tag['data-page-link'] = '1'
+
+    _QUOTE_CLASSES = {'quote', 'quoteb', 'quotec', 'quoted'}
+
+    def _wrap_quote_runs(self):
+        """Set each quote-class paragraph as a <blockquote>. One blockquote PER paragraph, not per run:
+        a blockquote is one node, and a quotation running to many paragraphs would become one huge
+        node instead of one per paragraph as it is now. A paragraph already in a blockquote stays."""
+        wrapped = 0
+        for p in self.combined_soup.find_all('p'):
+            if (self._QUOTE_CLASSES & set(p.get('class') or [])) and not p.find_parent('blockquote'):
+                p.wrap(self.combined_soup.new_tag('blockquote'))
+                wrapped += 1
+        return wrapped
 
     def _drop_running_heads(self):
         """See the call site. Pages are told apart by `_page_starts`; a page's OPENING headings are the
@@ -1262,7 +1335,7 @@ class EpubNormalizer:
                 if k not in running:
                     break
                 if k in kept:
-                    h.decompose()
+                    _decompose_keeping_ids(h)
                     dropped += 1
                 else:
                     kept.add(k)
@@ -1374,12 +1447,18 @@ class EpubNormalizer:
                             item_dir = os.path.dirname(item_name)
                             img['src'] = os.path.normpath(os.path.join(item_dir, src))
 
+                    page_name = item_name
                     first = True
                     for child in list(item_body.children):
                         if hasattr(child, 'name') and child.name:
                             if first:
                                 self._page_starts.add(id(child))   # where one source page ends and the next begins
                                 first = False
+                            # Where a link to this page lands: its first element that PRINTS something.
+                            # A leading `<br/>` or `<hr/>` is dropped when the book is cut into nodes,
+                            # and the id with it (the Communist Manifesto's pages open with `<br/>`).
+                            if child.name not in ('br', 'hr') and (child.get_text(strip=True) or child.find('img')):
+                                self._page_first.setdefault(os.path.basename(unquote(page_name)), (child, file_prefix))
                             body.append(child)
 
             except Exception as e:
@@ -1394,6 +1473,8 @@ class EpubNormalizer:
                     a_tag['href'] = '#' + global_id_map[fragment]
                 elif not href.startswith('#'):
                     a_tag['href'] = '#' + fragment
+            else:
+                self._link_to_page(a_tag)
 
 
 # =============================================================================

@@ -638,3 +638,168 @@ def test_source_fidelity_matches_a_marker_whose_words_are_mostly_figures(tmp_pat
         '<p>This quotation is given at length since it shows very clearly how Marx effects accumulation.</p>'
         '<p class="endnote"><a href="p000.xhtml#p000-doc-1" id="p000-foot-1">1.</a> Capital, vol.ii, pp.598-9.</p>')])
     assert not r['marker_lost'] and not r['wrong_note'], r
+
+
+# ---------------------------------------------------------------- the 2026-12-08 second sample
+
+def test_a_bracketed_letter_link_is_a_marker(tmp_path):
+    # Engels' Debates on the Law on Thefts of Wood: `…le remède même." <a href="#p000-na">[a]</a>` and
+    # `<p><a id="p000-na"></a><span class="term">a</span> "There are two kinds of corruption…"`. A
+    # bracketed single letter was not a marker shape, so all nine editors' notes stayed links.
+    nodes, footnotes, _ = convert(tmp_path, [('Page',
+        '<p>"Il y a deux genres de corruption," says Montesquieu. <a href="p000.xhtml#p000-na">[a]</a></p>'
+        '<p>People are put in separate boxes <a href="p000.xhtml#p000-nb">[b]</a>, and the noble are sawn.</p>'
+        '<h3>Notes</h3>'
+        '<p class="fst"><a id="p000-na"></a><span class="term">a</span> "There are two kinds of corruption," says Montesquieu.</p>'
+        '<p class="fst"><a id="p000-nb"></a><span class="term">b</span> A pun on the German word Kasten.</p>')])
+    assert [t[:24] for _m, t in linked(nodes, footnotes)] == ['"There are two kinds of ', 'A pun on the German word']
+    assert not dead_links(nodes)
+    r = json.loads((tmp_path / 'source_fidelity.json').read_text())
+    assert r['checked']['notes'] == 2                     # fold("[a]") was '' — letter notes were never checked
+
+
+def test_a_backlink_landing_on_an_empty_anchor_still_vouches_for_its_note(tmp_path):
+    # James, State Capitalism and World Revolution: `[<a href="#n1">1</a>]<a id="r1"></a>` — the note's
+    # backlink lands on the empty anchor BESIDE the marker; and its label is `<span class="term"><a
+    # id="n1"></a><a href="#r1">1</a>.</span>`, full stop inside. Engels' Origin of the Family: the
+    # backlink lands on an empty anchor at the top of the page. Both stayed links.
+    nodes, footnotes, _ = convert(tmp_path, [('Page',
+        '<a id="p000-top"></a><h2>Preface</h2>'
+        '<p>Marx’s essential critique of Hegel. [<a href="p000.xhtml#p000-n1">1</a>]<a id="p000-r1"></a> Only the proletariat.</p>'
+        '<p>Morgan’s Ancient Society <span class="note"><a href="p000.xhtml#p000-1"><sup class="enote">[2]</sup></a></span> received the same treatment.</p>'
+        '<h3>Notes</h3>'
+        '<p class="information"><span class="term"><a id="p000-n1"></a><a href="p000.xhtml#p000-r1">1</a>.</span> Cf. "Critique of the Hegelian Dialectic".</p>'
+        '<a id="p000-1"></a><p class="fst"><strong><a href="p000.xhtml#p000-top">[2]</a></strong> Ancient Society, or Researches in the Lines of Human Progress.</p>')])
+    notes = [t for _m, t in linked(nodes, footnotes)]
+    assert notes == ['Cf. "Critique of the Hegelian Dialectic".', 'Ancient Society, or Researches in the Lines of Human Progress.']
+    assert not dead_links(nodes)
+    r = json.loads((tmp_path / 'source_fidelity.json').read_text())
+    assert r['checked']['notes'] >= 1 and not r['wrong_note'] and not r['marker_lost']
+
+
+def test_a_star_pointing_at_a_note_that_opens_with_the_word_note(tmp_path):
+    # A Contribution to the Critique of Political Economy: `…alienated labor<a href="#p009-note"><b>*</b></a>.`
+    # and `<p class="information"><a href="#p009-9a" id="p009-note"><span class="info">Note:</span></a>
+    # MECW has…`. The star stayed a link to the back of the book.
+    nodes, footnotes, _ = convert(tmp_path, [('Page',
+        '<p>He fails to recognize in money the direct embodiment of this alienated labor<a href="p000.xhtml#p000-note"><b>*</b></a>. He therefore fails.</p>'
+        '<h3>Note</h3>'
+        '<p class="information"><a href="p000.xhtml#p000-9a" id="p000-note"><span class="info">Note:</span></a> MECW has “he is bound to mistake money”.</p>')])
+    got = linked(nodes, footnotes)
+    assert len(got) == 1 and got[0][1].startswith('MECW has')
+    assert not dead_links(nodes)
+
+
+def test_a_marker_pointing_at_another_marker_and_an_anchor_closing_the_previous_note(tmp_path):
+    # Left-Wing Communism: the second "[30]" links `#p008-b30` — the FIRST [30]'s id, not the note; and
+    # note 32 ends `…p. 395). <a id="p008-f33"></a></p>`, the address of note 33 printed in the next
+    # paragraph. Marker [33] opened note 32's text: a wrong link.
+    nodes, footnotes, _ = convert(tmp_path, [('Page',
+        '<p>The political flair necessary for the speedy solution of complex problems.<sup class="enote">'
+        '<a href="p000.xhtml#p000-id30" id="p000-b30">[30]</a></sup></p>'
+        '<p>“What childish innocence it is!” (Frederick Engels, “Programme of the Blanquist Communards”,'
+        '<sup class="endnote"><a href="p000.xhtml#p000-b30">[30]</a></sup> from the German newspaper).</p>'
+        '<p>We were together with them at Zimmerwald and Kienthal,<sup class="endnote"><a href="p000.xhtml#p000-f33">[33]</a></sup> and issued joint manifestos.</p>'
+        '<p class="endnote"><sup class="enote"><a href="p000.xhtml#p000-b30" id="p000-id30">[30]</a></sup> See Marx/Engels, Werke, Bd. 18, S.533.</p>'
+        '<p class="endnote">Lenin is referring to Engels’s letter to Sorge of November 29, 1886 (Selected Correspondence, p. 395). <a id="p000-f33"></a></p>'
+        '<p class="endnote"><sup class="endnote"><a href="p000.xhtml#p000-b33">[33]</a></sup> The reference is to the conferences in Zimmerwald and Kienthal.</p>')])
+    got = [t[:24] for _m, t in linked(nodes, footnotes)]
+    assert got == ['See Marx/Engels, Werke, ', 'See Marx/Engels, Werke, ', 'The reference is to the ']
+
+
+def test_a_return_backlink_is_dropped_from_its_note(tmp_path):
+    # Lafargue, Public Services: every note ends "[<a href="#p000-f1">RETURN</a>]" — a link to the
+    # marker's old id, dead once the marker is converted.
+    nodes, footnotes, _ = convert(tmp_path, [('Page',
+        '<p>Since the Opéra-Comique disaster,<sup class="enote"><a href="p000.xhtml#p000-fn1" id="p000-f1">[1]</a></sup> '
+        'the City Council did nothing at all about the lighting.</p><h2>Notes</h2>'
+        '<p class="information"><a id="p000-fn1">1.</a> On 25 May 1887 the Opera House burnt down. [<a href="p000.xhtml#p000-f1">RETURN</a>]</p>')])
+    assert [t for _m, t in linked(nodes, footnotes)] == ['On 25 May 1887 the Opera House burnt down.']
+    assert 'RETURN' not in ' '.join(nodes) and not dead_links(nodes)
+    r = json.loads((tmp_path / 'source_fidelity.json').read_text())
+    assert not r['lost_text'], r['lost_text']
+
+
+def test_a_reference_list_in_the_notes_class_is_not_notes_and_its_citations_keep_their_years(tmp_path):
+    # Luxemburg, Marxist Theory and the Proletariat: `<h2>References</h2><p class="endnote"><a
+    # id="Engels1886">Engels, Friedrich. 1886. …</a></p>`, cited "Engels (<a href="#Engels1886">1886</a>)".
+    # Taken as notes, the uncited entry was an orphan and the citation's year was deleted: "Engels ()".
+    nodes, footnotes, audit = convert(tmp_path, [('Page',
+        '<p>In his Feuerbach, Engels (<a href="p000.xhtml#p000-Engels1886">1886</a>) formulated the essence of philosophy.</p>'
+        '<h2>References</h2>'
+        '<p class="endnote"><a id="p000-Engels1887">Engels, Friedrich. 1887/88. Anti-Dühring. London: Lawrence &amp; Wishart.</a></p>'
+        '<p class="endnote"><a id="p000-Engels1886">Engels, Friedrich. 1886. Ludwig Feuerbach and the End of Classical German Philosophy.</a></p>')])
+    assert re.search(r'Engels \(<a class="in-text-citation" href="#engels1886">1886</a>\) formulated', ' '.join(nodes))
+    assert not footnotes and not audit.get('unmatched_defs')
+
+
+def test_a_link_to_another_page_lands_on_it_and_its_spot_survives(tmp_path):
+    # Trotsky, The History of the Russian Revolution: chapter 16's `<a href="p001.xhtml" id="app2">[See
+    # Appendix II…]</a>`, and the appendix heading's "(to the chapter <a href="p000.xhtml#app2">Re-arming
+    # the Party</a>)". A page link was unwrapped as dead, and its id with it — both ends went dead.
+    nodes, _, _ = convert(tmp_path, [
+        ('Re-arming the Party', '<h1>Chapter 16: Re-arming the Party</h1><p>The April theses of Lenin were condemned as '
+                                'Trotskyist. <a href="p001.xhtml" id="p000-app2">[See Appendix II for more]</a></p>'),
+        ('Appendix II', '<h1>Appendix II (to the chapter <a href="p000.xhtml#p000-app2">Re-arming the Party</a>)</h1>'
+                        '<p>In a New York daily paper, Novy Mir, the author of this book attempted an analysis.</p>')])
+    flat = ' '.join(nodes)
+    assert not dead_links(nodes)
+    assert re.search(r'<a href="#[^"]+"[^>]*>\[See Appendix II', flat)
+    assert re.search(r'<a href="#[^"]*app2"><?[^>]*>?Re-arming', flat) or 'href="#p000_p000-app2"' in flat
+
+
+def test_a_note_ends_at_the_next_notes_anchor_even_when_that_note_is_cited_from_below(tmp_path):
+    # Left-Wing Communism: `<a id="p005-18"></a><p>[18] Horner, Karl—Anton Pannekoek.</p><a id="p005-19">
+    # </a><p>[19] Kommunistische Arbeiterzeitung…</p>`, note 19 cited only from inside Lenin's own note
+    # *2 further down. Its anchor was dropped as a backlink target, and note 18 swallowed note 19.
+    nodes, footnotes, _ = convert(tmp_path, [('Page',
+        '<p>Such are Laufenberg, Horner<sup class="endnote"><a href="p000.xhtml#p000-18">[18]</a></sup> and Karl '
+        'Erler,<sup class="endnote"><a href="p000.xhtml#p000-id2" id="p000-b2">[*2]</a></sup> in Germany.</p>'
+        '<a id="p000-18"></a><p class="endnote"><sup class="endnote"><a href="p000.xhtml#p000-18.1">[18]</a></sup> Horner, Karl—Anton Pannekoek.</p>'
+        '<a id="p000-19"></a><p class="endnote"><sup class="endnote"><a href="p000.xhtml#p000-f19">[19]</a></sup> Kommunistische Arbeiterzeitung—organ of the anarcho-syndicalists.</p>'
+        '<a id="p000-id2"></a><p class="endnote"><sup class="endnote"><a href="p000.xhtml#p000-b2">[*2]</a></sup> Karl Erler, '
+        '“The Dissolution of the Party”, Kommunistische Arbeiterzeitung,<sup class="endnote"><a href="p000.xhtml#p000-19" id="p000-f19">[19]</a></sup> Hamburg.</p>')])
+    eighteen = next(f for f in footnotes if 'Pannekoek' in f['content'])
+    assert 'Arbeiterzeitung' not in eighteen['content']
+
+
+def test_a_word_cross_reference_to_a_note_opens_it_and_keeps_its_word(tmp_path):
+    # Draper, Israel's Arab Minority: "Kirk (see <a href="#nb">fn.</a> on p. 90)" and "(See <a
+    # href="#nb">footnote</a> on p. 90)" — dead links in the note popups.
+    nodes, footnotes, _ = convert(tmp_path, [('Page',
+        '<p>Wait till they could return to a conquered land. <sup class="enote"><a href="p000.xhtml#p000-nb" id="p000-fb">[b]</a></sup> '
+        'Others were expelled.<sup class="enote"><a href="p000.xhtml#p000-ng" id="p000-fg">[g]</a></sup></p>'
+        '<p class="note"><a href="p000.xhtml#p000-fb" id="p000-nb">b.</a> For quotes purporting to show this, see the pamphlet.</p>'
+        '<p class="note"><a href="p000.xhtml#p000-fg" id="p000-ng">g.</a> Kirk (see <a href="p000.xhtml#p000-nb">fn.</a> on p. 90) adds that expulsions took place.</p>')])
+    g = next(f for f in footnotes if 'Kirk' in f['content'])
+    m = re.search(r'see fn\.\s*<sup class="footnote-ref" fn-count-id="[^"]+" id="([^"]+)"', g['content'])
+    assert m, g['content']
+    assert 'For quotes purporting' in next(f['content'] for f in footnotes if f['footnoteId'] == m.group(1))
+    assert not dead_links(nodes + [f['content'] for f in footnotes])
+    r = json.loads((tmp_path / 'source_fidelity.json').read_text())
+    assert not r['lost_text'] and not r['wrong_note'], r
+
+
+def test_a_link_to_a_page_that_opens_with_a_break_lands_on_its_first_words(tmp_path):
+    # The Communist Manifesto's pages open with `<br/>`: given the landing id, it vanished with the
+    # break when the book was cut into nodes, and every link to the page went dead.
+    nodes, _, _ = convert(tmp_path, [
+        ('Prefaces', '<h1>Prefaces</h1><p>The Manifesto was published as the platform of the Communist '
+                     'League. <a href="p001.xhtml">Read the Manifesto</a></p>'),
+        ('Manifesto', '<br/><h1>Manifesto of the Communist Party</h1><p>A spectre is haunting Europe — the spectre of communism.</p>')])
+    assert not dead_links(nodes)
+    assert re.search(r'<a href="#[^"]+"[^>]*>Read the Manifesto</a>', ' '.join(nodes))
+
+
+def test_a_marxists_org_quotation_paragraph_is_a_blockquote(tmp_path):
+    # Draper, Marx and Engels on Women's Liberation: "Morgan concluded that the family" then
+    # `<p class="quoteb">is the creature of the social system…</p>`. The site indents quotations from
+    # its own stylesheet, which the stitched page lacks, so the quotation read as a sentence cut in two.
+    nodes, _, _ = convert(tmp_path, [('Page',
+        '<p>In this book the chapter on The Family closes with the words of Morgan. Morgan concluded that the family</p>'
+        '<p class="quoteb">is the creature of the social system, and will reflect its culture.</p>'
+        '<p class="quote">A second paragraph of the same quotation, quoted at length here.</p>'
+        '<p>So the family and sexual relations will change.</p>')])
+    quotes = [n for n in nodes if n.startswith('<blockquote')]
+    assert len(quotes) == 2 and 'creature of the social system' in quotes[0]
+    assert not any(n.startswith('<p') and 'creature of the social' in n for n in nodes)

@@ -589,6 +589,50 @@ it('attributes a quotation blockquote to the source when the source sets it as a
     expect(ConversionLint::counts($found))->toBe(['fragment_blockquote@source' => 1]);
 });
 
+it('does not read a printed note\'s empty id anchor as its marker still being a link (the communist manifesto)', function () {
+    // "[A] A reference to the movement…": the book's label for editors' note A, an empty anchor the
+    // source left, then the English word "A". Only a real link (an href) repeating the label is the slip.
+    $r = (new ConversionLint)->lintBook([
+        lintNode('100', '<p role="doc-footnote">[A] <a id="p004_p004-197"> </a>' . "\n" . 'A reference to the movement for a reform of the electoral law.</p>'),
+        lintNode('200', '<p role="doc-footnote">[B] <a href="#p004_p004-eb2">B</a> In the manuscript: the word is struck out.</p>'),
+    ]);
+    expect(array_count_values(detectors($r))['note_keeps_marker'] ?? 0)->toBe(1);      // only the linked one
+});
+
+it('does not call a note opened only from inside another note an orphan (left-wing communism, note 19)', function () {
+    $r = (new ConversionLint)->lintBook([
+        lintNode('100', '<p>Such are Horner and Karl Erler,<sup class="footnote-ref" fn-count-id="[*2]" id="FnStar2">[*2]</sup> in Germany.</p>'),
+    ], [
+        'FnStar2' => '<a fn-count-id="[*2]" id="FnStar2"></a><p>Karl Erler, Kommunistische Arbeiterzeitung,<sup class="footnote-ref" fn-count-id="[19]" id="Fn19">[19]</sup> Hamburg.</p>',
+        'Fn19' => '<a fn-count-id="[19]" id="Fn19"></a><p>Kommunistische Arbeiterzeitung—organ of the anarcho-syndicalists.</p>',
+        'FnLost' => '<a fn-count-id="[20]" id="FnLost"></a><p>A note nothing opens at all.</p>',
+    ]);
+    $orphans = array_values(array_filter($r['findings'], fn ($f) => $f['detector'] === 'orphan_definition'));
+    expect($orphans)->toHaveCount(1);
+    expect($orphans[0]['excerpt'])->toContain('nothing opens');
+});
+
+it('names a source style it does not carry over when the source starts a block mid-sentence with it (p.quoteb, draper)', function () {
+    // Before p.quoteb was mapped to a blockquote, Draper's quotation read as a sentence cut in two and
+    // was filed under "as the source prints it" — unseen. An unmapped class must surface by NAME.
+    $nodes = [
+        lintNode('100', '<p id="100">In this book the chapter closes with the words of Morgan. Morgan concluded that the family</p>'),
+        lintNode('200', '<p id="200">is the creature of the social system, and will reflect its culture and its requirements.</p>'),
+    ];
+    $styled = witness('<p>…Morgan concluded that the family</p>' . "\n" . '<p class="quotex">is the creature of the social system, and will reflect its culture and its requirements.</p>');
+    $found = (new ConversionLint)->lintBook($nodes, null, $styled)['findings'];
+    $style = array_values(array_filter($found, fn ($f) => $f['detector'] === 'unmapped_source_style'));
+    expect($style)->toHaveCount(1);
+    expect($style[0]['excerpt'])->toContain('p.quotex');
+
+    // An ordinary paragraph class ("fst") and an unstyled block are plain layout: nothing to name.
+    foreach (['<p class="fst">', '<p>'] as $open) {
+        $plain = witness('<p>…Morgan concluded that the family</p>' . "\n" . $open . 'is the creature of the social system, and will reflect its culture and its requirements.</p>');
+        $found = (new ConversionLint)->lintBook($nodes, null, $plain)['findings'];
+        expect(array_column($found, 'detector'))->not->toContain('unmapped_source_style');
+    }
+});
+
 it('flags one number opening two different notes, not one note cited twice', function () {
     $r = (new ConversionLint)->lintBook([
         lintNode('100', '<p>the commercial stereotype.<sup class="footnote-ref" fn-count-id="23" id="FnA">23</sup> Lessing had been dead for sixty-two years.</p>'),

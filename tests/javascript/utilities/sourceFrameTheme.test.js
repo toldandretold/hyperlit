@@ -65,3 +65,16 @@ describe('skinnableContentType', () => {
     expect(skinnableContentType('')).toBeNull();
   });
 });
+
+describe('applySourceFrameTheme', () => {
+  it('indents marxists.org quotation paragraphs, which a stitched page carries without the site stylesheet', async () => {
+    const { applySourceFrameTheme } = await import('../../../resources/js/utilities/sourceFrameTheme');
+    const frame = document.createElement('iframe');
+    document.body.appendChild(frame);
+    frame.contentDocument.body.innerHTML = '<p>Morgan concluded that the family</p><p class="quoteb">is the creature of the social system</p>';
+    expect(applySourceFrameTheme(frame)).toBe(true);
+    const css = frame.contentDocument.getElementById('hyperlit-source-theme').textContent;
+    expect(css).toMatch(/p\.quote, p\.quoteb, p\.quotec, p\.quoted \{[^}]*margin-left/);
+    frame.remove();
+  });
+});

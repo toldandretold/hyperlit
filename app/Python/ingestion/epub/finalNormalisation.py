@@ -77,6 +77,12 @@ class HeadingNormalizer(EpubTransform):
         return {'total_headings': len(headings), 'changes': changes}
 
 
+def _keep_id(soup, a_tag):
+    """Leave an unwrapped link's id behind as an empty anchor."""
+    if a_tag.get('id'):
+        a_tag.insert_before(soup.new_tag('a', id=a_tag['id']))
+
+
 class DeadInternalLinkUnwrapper(EpubTransform):
     """
     Removes dead internal navigation links while preserving external links.
@@ -126,7 +132,10 @@ class DeadInternalLinkUnwrapper(EpubTransform):
                     kept_valid += 1
                     continue
 
-                # Unwrap dead link (keep text content)
+                # Unwrap dead link (keep text content) — and the id it carried, which something
+                # else may link to (Trotsky's appendix links back to the chapter's own "[See
+                # Appendix II]" link).
+                _keep_id(soup, a_tag)
                 a_tag.unwrap()
                 removed += 1
                 continue
@@ -134,6 +143,7 @@ class DeadInternalLinkUnwrapper(EpubTransform):
             # Remove relative file links (e.g., chapter03.html, notes.html)
             # These are dead after EPUB files are combined
             if href.endswith(('.html', '.xhtml', '.htm')) or '.html#' in href or '.xhtml#' in href:
+                _keep_id(soup, a_tag)
                 a_tag.unwrap()
                 removed += 1
                 continue

@@ -31,6 +31,7 @@ namespace App\Services\Conversion;
  * Detector vocabulary (stable keys — snapshots compare by them):
  *   fragment_blockquote  blockquote that opens lower-case after an unfinished sentence (7fa30289)
  *   split_sentence       paragraph that opens lower-case after an unfinished sentence
+ *   unmapped_source_style a mid-sentence block the source sets in a class we do not carry over (p.quoteb was one)
  *   body_footnote_twin   body paragraph "N text…" whose text IS footnote N (7fa30289 note 7)
  *   orphan_definition    a footnote definition no marker in the body points at
  *   orphan_unrecoverable …and whose marker the PDF's text layer does not carry either (the
@@ -82,12 +83,20 @@ class ConversionLint
      * still listed, for the record, and never scored.
      */
     public const CAUSE_SOURCE = 'source';
+
+    /**
+     * Source block classes that mean an ordinary paragraph, so a mid-sentence block carrying one is
+     * plain layout, not a style we failed to carry over. marxists.org: `fst` is a section's first
+     * paragraph, `information` / `context` are the page's header and editors' lines.
+     */
+    public const PLAIN_SOURCE_CLASSES = ['fst', 'information', 'context', 'txt', 'text', 'body', 'para', 'noindent', 'calibre'];
     public const SOURCE_SUFFIX = '@source';
 
     public const WEIGHTS = [
         'body_footnote_twin'  => 4,
         'fragment_blockquote' => 3,
         'split_sentence'      => 2,
+        'unmapped_source_style' => 2,
         'orphan_definition'   => 2,
         // Reported, never scored: the PDF's own text carries no marker for the note either,
         // so there is nothing a converter fix could link it to.
@@ -369,7 +378,11 @@ class ConversionLint
             // "[1] 1 January 1917 …" is ordinary prose.
             if ($tag === 'p' && preg_match('/^\[([^\]\s]{1,6})\]\s+(\S{1,6})\s/u', $text, $m)
                     && ($m[2] === $m[1] || (preg_match('/^[*†‡§¶#+]{2,}$/u', $m[2]) && preg_match('/^[*†‡§¶#+]+$/u', $m[1])))
-                    && (preg_match('/^[*†‡§¶#+]+$/u', $m[2]) || preg_match('/^<p[^>]*>\s*\[[^\]]+\]\s*<a\b/u', $node['html']))) {
+                    // "Still a link" means a link with an href: the empty id anchor a printed note
+                    // keeps (`[A] <a id="p004-197"> </a>A reference to…`, the Manifesto) is not one,
+                    // and there the repeated "A" is the English word.
+                    && (preg_match('/^[*†‡§¶#+]+$/u', $m[2])
+                        || preg_match('/^<p[^>]*>\s*\[[^\]]+\]\s*(?:<a\b(?![^>]*\bhref=)[^>]*>\s*<\/a>\s*)*<a\b[^>]*\bhref=/u', $node['html']))) {
                 $add('note_keeps_marker', $node);
             } elseif ($tag === 'p' && $this->keepsBacklinkNumber($node['html'])) {
                 $add('note_keeps_marker', $node);
@@ -494,20 +507,41 @@ class ConversionLint
                     // The source itself starts a new block here — a display quotation set inside
                     // its sentence, a manuscript page break transcribed as a paragraph break.
                     // The converter carried the source over; there is no join for it to have made.
-                    $inSource = $source !== null
-                        // Every leading tag, not just the first: a quotation is stored as
-                        // `<blockquote><p>observe a day's fast…`, and keyed after the first tag
-                        // alone it was keyed on nothing (Connolly's Labour, Nationality and Religion).
-                        && isset($source['blocks'][SourceWitness::opening(preg_replace('/^(?:\s*<[^>]+>)+/', '', $node['html']) ?? '')]);
+                    // Every leading tag, not just the first: a quotation is stored as
+                    // `<blockquote><p>observe a day's fast…`, and keyed after the first tag
+                    // alone it was keyed on nothing (Connolly's Labour, Nationality and Religion).
+                    $openingKey = SourceWitness::opening(preg_replace('/^(?:\s*<[^>]+>)+/', '', $node['html']) ?? '');
+                    $inSource = $source !== null && isset($source['blocks'][$openingKey]);
                     $add($tag === 'blockquote' ? 'fragment_blockquote' : 'split_sentence', $node,
                         '…' . mb_substr($prev['text'], -70) . ' ‖ ' . mb_substr($text, 0, 120),
                         $inSource ? self::CAUSE_SOURCE : null);
+                    // …and when the source set that mid-sentence block in a STYLE the converter does
+                    // not carry over, say which. marxists.org marks a displayed quotation only by a
+                    // class (`p.quoteb`) indented from its own stylesheet; before that class was
+                    // mapped, Draper's "Morgan concluded that the family ⏎ is the creature of…" read
+                    // as a sentence cut in two and was filed as the source's layout, unseen. A new
+                    // such class surfaces here, by name, instead of hiding in "as the source prints it".
+                    $srcClass = $inSource && is_string($source['blocks'][$openingKey]) ? $source['blocks'][$openingKey] : '';
+                    $unmapped = array_values(array_diff(preg_split('/\s+/', strtolower($srcClass)) ?: [], self::PLAIN_SOURCE_CLASSES, ['']));
+                    if ($tag !== 'blockquote' && $unmapped !== []) {
+                        $add('unmapped_source_style', $node,
+                            'the source styles this block p.' . implode('.', $unmapped) . ' · …' . mb_substr($prev['text'], -50) . ' ‖ ' . mb_substr($text, 0, 90));
+                    }
                 }
             }
         }
 
+        // A note opened from inside ANOTHER note is linked too: Left-Wing Communism's note 19 is cited
+        // only from Lenin's own note *2, and "Peretz (n1)" (Draper) opens note 1 from note 8. The
+        // marker lives in the citing note's content, not in the body.
+        $nestedIds = [];
+        foreach ($footnotes ?? [] as $content) {
+            if (preg_match_all('/<sup class="footnote-ref"[^>]*\bid="([^"]+)"/', (string) $content, $nm)) {
+                $nestedIds += array_flip($nm[1]);
+            }
+        }
         foreach ($defs as $id => $defText) {
-            if (!isset($markerIds[$id])) {
+            if (!isset($markerIds[$id]) && !isset($nestedIds[$id])) {
                 $head = self::verdictHead($defText);
                 $unrecoverable = $head !== '' && ($unlinkedVerdicts[$head] ?? null) === 'no_marker_in_layer';
                 $finding = ['detector' => $unrecoverable ? 'orphan_unrecoverable' : 'orphan_definition',

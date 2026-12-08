@@ -64,6 +64,14 @@ function buildCss(): string {
       border: 1px solid ${faint} !important;
     }
     hr { border-color: ${faint} !important; }
+    /* marxists.org's displayed quotations: the site indents them from its own stylesheet, which a
+       stitched page does not carry, so a quotation that finishes its lead-in sentence read as a
+       sentence cut in two (Draper, "Morgan concluded that the family ⏎ is the creature of…"). */
+    p.quote, p.quoteb, p.quotec, p.quoted {
+      margin-left: 2.5em !important;
+      margin-right: 2.5em !important;
+      font-size: 0.95em !important;
+    }
     /* Images and figures keep their own colours — they ARE the fetched content. */
     img, svg, video, canvas { background: transparent !important; }
   `;

@@ -94,15 +94,26 @@ def _printed(node):
 
 # A note citing another note: "Peretz (<a href="#n1">n1</a>)" (Draper). The book makes it a marker
 # that opens note 1, so on both sides it is a marker, not two letters of text.
+# Numbered only: a word-only one ("see <a>fn.</a> on p. 90") keeps its word in the book.
 _CROSS_REF_RE = re.compile(r'^(?:ref\.?\s*)?(?:n|fn|note)\.?\s*\d{1,4}[a-z]?$', re.I)
+
+
+# A note's way back printed as a word ("[RETURN]", Lafargue): the converter drops it, as it does a
+# numbered backlink.
+_BACKLINK_WORD_RE = re.compile(r'^(?:return|back|top|back to text|return to text|↩|↑|\^)$', re.I)
 
 
 def _is_marker_el(el):
     if not isinstance(el, Tag) or el.name not in ('sup', 'a'):
         return False
     text = el.get_text(strip=True) or ''
+    in_page = el.name == 'a' and (el.get('href') or '').count('#') == 1
+    # "see <a>fn.</a> on p. 90" (Draper): an unbracketed "fn." or "note" link is the WORD, which the
+    # book keeps beside the marker it becomes — not two letters of a marker.
+    if el.name == 'a' and re.match(r'^(?:fn|note)\.?$', text, re.I):
+        return False
     return bool(_MARKER_RE.match(text)) or (
-        el.name == 'a' and (el.get('href') or '').count('#') == 1 and bool(_CROSS_REF_RE.match(text)))
+        in_page and (bool(_CROSS_REF_RE.match(text)) or bool(_BACKLINK_WORD_RE.match(text))))
 
 
 def _block_text(block):
@@ -147,6 +158,9 @@ def build_witness(pages):
             text = _block_text(el)
             if _MOVED_NOTE_RE.match(text):
                 continue
+            # A note's printed label, "Note." / "Note:" — the converter takes it off the note it
+            # labels (the Civil War in France's "Note. Throughout this document…").
+            text = re.sub(r'^\s*note\s*[.:]\s*', '', text, flags=re.I)
             if len(words(text)) >= 4:
                 # Cut long blocks at a word boundary: a cut word ("humil") is a word the book cannot have.
                 blocks.append(text if len(text) <= 4000 else text[:4000].rsplit(' ', 1)[0])
@@ -180,7 +194,13 @@ def _source_notes(body, page):
             continue
         back = a.get('id') and block.find('a', href=re.compile('#' + re.escape(a['id']) + '$'))
         opening = fold(block.get_text(' ', strip=True))[:8]
-        if not back and not opening.startswith(fold(label) or '\0'):
+        # The label's own letters: fold() strips a bracketed marker as noise, so fold("[a]") is ''
+        # and no note marked [a] (Engels' Debates on the Law on Thefts of Wood) was ever checked.
+        # Digits too: a note that opens "1. Cf. …" with no backlink to the marker (James's State
+        # Capitalism and World Revolution) is matched by its number.
+        bare = re.sub(r'[\W_]+', '', label.lower())
+        raw_opening = re.sub(r'[\W_]+', '', block.get_text(' ', strip=True).lower())[:8]
+        if not back and not (opening.startswith(bare or '\0') or raw_opening.startswith(bare or '\0')):
             continue
         host = a.find_parent(_BLOCKS)
         if host is None:

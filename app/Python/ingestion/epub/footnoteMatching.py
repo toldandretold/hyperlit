@@ -147,6 +147,20 @@ def _drop_printed_brackets(a_tag):
             nxt.replace_with(NavigableString(n[:lead] + n.lstrip()[1:]))
 
 
+_REFERENCE_SECTION_RE = re.compile(r'^(?:references|bibliography|works cited|literature cited|sources|reference list)\s*:?$', re.I)
+
+
+def _text_after_in(block, target) -> bool:
+    """Does `block` print anything after `target`?"""
+    seen = False
+    for node in block.descendants:
+        if node is target:
+            seen = True
+        elif seen and isinstance(node, NavigableString) and node.strip() and target not in node.parents:
+            return True
+    return False
+
+
 def _text_before_in(block, target) -> bool:
     """Does `block` print anything before `target`?"""
     for node in block.descendants:
@@ -278,6 +292,14 @@ class ClassPatternFootnoteDetector(EpubTransform):
                 # present, else fall back to the element's own id.
                 child_anchor_ids = [a.get('id', '') for a in elem.find_all('a', id=True)
                                     if a.get('id', '')]
+                # A REFERENCE LIST styled with the notes' class: Luxemburg's Marxist Theory and the
+                # Proletariat prints `<h2>References</h2><p class="endnote"><a id="Engels1886">Engels,
+                # Friedrich. 1886. Ludwig Feuerbach…</a></p>`, cited in the body as "Engels (<a
+                # href="#Engels1886">1886</a>)". Taken as notes, the uncited entry was an orphan and
+                # the citation's year was deleted as a stray link.
+                section = elem.find_previous(['h1', 'h2', 'h3', 'h4', 'h5', 'h6'])
+                if section is not None and _REFERENCE_SECTION_RE.match(section.get_text(' ', strip=True)):
+                    continue
                 if child_anchor_ids and _is_glossary_entry(child_anchor_ids, inbound):
                     log(f"    Skipping glossary entry <{elem.name} class=\"{' '.join(elem.get('class', []))}\">"
                         f" (reached only by name links, e.g. id={child_anchor_ids[0]})")
@@ -294,8 +316,15 @@ class ClassPatternFootnoteDetector(EpubTransform):
                 # holding only such a marker became a note of its own that nothing cites (three
                 # orphans). The address is an anchor with no link of its own, or the one that OPENS
                 # the block; a block whose every anchor is a mid-text link registers nothing.
+                # …and an EMPTY anchor that closes the block, prose before it and nothing after, is the
+                # NEXT note's address: Left-Wing Communism ends note 32 with `…p. 395). <a id="p008-f33">
+                # </a></p>` and prints note 33 in the following paragraph. Registered here, marker [33]
+                # opened note 32's text. Pattern 7 of the heuristic detector takes that anchor as one
+                # standing before its note.
                 addresses = [a.get('id') for a in elem.find_all('a', id=True)
-                             if a.get('id') and (not a.get('href') or not _text_before_in(elem, a))]
+                             if a.get('id') and (not a.get('href') or not _text_before_in(elem, a))
+                             and not (not a.get('href') and not a.get_text(strip=True)
+                                      and _text_before_in(elem, a) and not _text_after_in(elem, a))]
                 if child_anchor_ids and not addresses:
                     continue
                 child_anchor_ids = addresses
@@ -1406,11 +1435,22 @@ class AnchoredFootnoteScheme(EpubTransform):
     def _collect_content(self, el, linked):
         if self.definition == 'empty-anchor' and self._is_inline_in_prose(el):
             return []                                          # not this scheme's shape — never restructure it
+        # The next note's anchor ends this one even when its marker is not one of OURS: Left-Wing
+        # Communism's note 19 is cited only from inside Lenin's own note *2, further down, so its
+        # anchor was dropped as a backlink target — and note 18 swallowed note 19 whole.
+        root = el
+        while root.parent is not None:
+            root = root.parent
+        if getattr(self, '_targets_of', None) is not root:
+            self._targets_of = root
+            self._all_targets = {a['href'].split('#', 1)[1] for a in root.find_all('a', href=True)
+                                 if '#' in a['href']}
         sibs = []
         for sib in el.find_next_siblings():
             if sib.name in _HEADINGS:
                 break
-            if self.boundary == 'heading-or-anchor' and self._is_empty_anchor(sib) and sib.get('id') in linked:
+            if (self.boundary == 'heading-or-anchor' and self._is_empty_anchor(sib)
+                    and (sib.get('id') in linked or sib.get('id') in self._all_targets)):
                 break                                          # the next footnote's anchor
             sibs.append(sib)
         return sibs
@@ -1759,7 +1799,7 @@ class HeuristicFootnoteDetector(EpubTransform):
         # Also matches bracketed numbers like [1], [2] (common in Marxists.org, Calibre EPUBs)
         # Examples: <a href="#fn1">*</a>, <a href="#note1">1</a>, <a href="#fn2">†</a>, <a href="#intro1">[1]</a>
         # "[*1]": a second, starred series beside the numbered one (The Poverty of Philosophy).
-        footnote_symbols = re.compile(r'^(?:\[note\]|\[?\d+\]|\[\d{1,3}[a-z]\]|\[(?:aa|bb|cc|dd|ee|ff|gg|hh|ii|jj|kk|ll|mm|nn|oo|pp|qq|rr|ss|tt|uu|vv|ww|xx|yy|zz)\]|\(\d+\)|\[?[*†‡]{1,3}\d{1,3}\]?|\[?\d{1,3}[*†‡]{1,3}\]?|[\[(]?[*†‡§¶#]{1,3}[\])]?|[a-zA-Z]{1,3}\.?)$')
+        footnote_symbols = re.compile(r'^(?:\[note\]|\[[a-zA-Z]\]|\[?\d+\]|\[\d{1,3}[a-z]\]|\[(?:aa|bb|cc|dd|ee|ff|gg|hh|ii|jj|kk|ll|mm|nn|oo|pp|qq|rr|ss|tt|uu|vv|ww|xx|yy|zz)\]|\(\d+\)|\[?[*†‡]{1,3}\d{1,3}\]?|\[?\d{1,3}[*†‡]{1,3}\]?|[\[(]?[*†‡§¶#]{1,3}[\])]?|[a-zA-Z]{1,3}\.?)$')
         # "[1*]": an AUTHOR's note series beside the editors' numbered one (Trotsky's The First Five
         # Years of the Communist International, Draper's Marx and the Economic-Jew Stereotype). A verse
         # number never carries a star, so a starred number is a marker even on a classed link
@@ -1946,6 +1986,7 @@ class HeuristicFootnoteDetector(EpubTransform):
             elif before:
                 continue
             opening = _POINTED_OPENING_RE.match(block.get_text(' ', strip=True))
+            named = False
             if not opening or _marker_core(opening.group(1)).lower() != core.lower():
                 # `…the death of Brown<a href="#p001-note"><b>*</b></a>, and…` then, after the letter's
                 # signature, `<a id="p001-note"></a><p class="information">BROWN, JOHN (1800-59).
@@ -1961,7 +2002,10 @@ class HeuristicFootnoteDetector(EpubTransform):
                 # signature, `<p><a id="p031-note"></a><span class="term"><a href="#p031-cite">Note</a>
                 # </span>: Referring to Hegel…` (Letters of Marx and Engels): the marker is the WORD,
                 # and the note opens with the same word. Its backlink is vouched for below.
-                named = (core.lower() == 'note'
+                # The same with a star: `…alienated labor<a href="#p009-note"><b>*</b></a>.` and the
+                # note opening `<a href="#p009-9a" id="p009-note"><span class="info">Note:</span></a>
+                # MECW has…` (A Contribution to the Critique of Political Economy).
+                named = ((core.lower() == 'note' or _POINTED_SYMBOL_RE.match(core))
                          and order.get(id(target), -1) > order.get(id(ref_el), 0)
                          and re.match(r'^note\b', block.get_text(' ', strip=True), re.I))
                 if not unmarked and not named:
@@ -1979,7 +2023,15 @@ class HeuristicFootnoteDetector(EpubTransform):
             if opener is not None:
                 back = by_id.get(self._extract_target_id(opener.get('href', '')) or '')
                 ref_link = ref_el if ref_el.name == 'a' else (ref_el.find('a') or ref_el)
-                if back is not None and back is not ref_link and back is not ref_el:
+                # A backlink that lands on an EMPTY anchor names a spot, not another link: the one
+                # beside the marker (`[<a href="#n1">1</a>]<a id="r1"></a>`, James's State Capitalism
+                # and World Revolution) or the top of the page (Engels' Origin of the Family). Only a
+                # backlink to some OTHER link — a verse number's outline entry — says "not this note".
+                bare_back = (back is not None and back.name == 'a' and not back.get('href')
+                             and not back.get_text(strip=True))
+                # …and a note labelled with the WORD "Note" is no verse, whatever its backlink says:
+                # the Critique of Political Economy's "Note:" links note 9's marker, a copying slip.
+                if back is not None and back is not ref_link and back is not ref_el and not bare_back and not named:
                     continue
             _drop_unlinked_opening_marker(block, core)
             if nr.get('bracketed'):
