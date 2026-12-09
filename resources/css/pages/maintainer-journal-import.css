@@ -1113,6 +1113,17 @@ body.ji-detail {
 #ji-lint-summary {
   flex: 1 1 100%;
 }
+.ji-lint-download-status {
+  flex: 1 1 100%;
+  font-size: 0.7rem;
+  color: var(--color-text-faint, #888);
+}
+.ji-lint-download-status[hidden] {
+  display: none;
+}
+.ji-lint-download-status.ji-lint-download-error {
+  color: var(--color-error, #c0392b);
+}
 .ji-lint-bar button {
   flex: 0 0 auto;
   font-size: 0.7rem;

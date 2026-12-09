@@ -28,7 +28,6 @@ import {
   DETECTOR_LABELS, detectorDeltas, detectorLabel, lintTotals, summarize,
   type BookLint, type LintCompare, type LintFinding, type LintVerdict,
 } from './lintView';
-import { downloadUrl } from '../shared/downloadUrl';
 
 interface LintPayload {
   pending: number;
@@ -92,6 +91,133 @@ export function lintComplete(): boolean {
   return loaded && pending === 0;
 }
 
+// ── Case-archive downloads ─────────────────────────────────────────────────
+
+/**
+ * Buttons whose archive is being built right now. The buttons used to fire a hidden download
+ * link at a request that built the whole archive (one book:export per lane, minutes), so the page
+ * showed nothing while it ran and nothing when Cloudflare cut it off at 100s. While a button is
+ * in here, paint() leaves its label alone (the panel repaints on every poll and would wipe the
+ * progress).
+ */
+const busyDownloads = new Set<string>();
+
+function downloadStatus(text: string, isError = false): void {
+  const el = node<HTMLElement>('ji-lint-download-status');
+  if (!el) return;
+  el.textContent = text;
+  el.hidden = text === '';
+  el.classList.toggle('ji-lint-download-error', isError);
+}
+
+function filenameFrom(resp: Response, fallback: string): string {
+  const cd = resp.headers.get('Content-Disposition') ?? '';
+  const star = /filename\*=(?:UTF-8'')?([^;]+)/i.exec(cd);
+  if (star) {
+    try { return decodeURIComponent((star[1] ?? "").trim().replace(/^"|"$/g, '')); } catch { /* fall through */ }
+  }
+  const plain = /filename="?([^";]+)"?/i.exec(cd);
+  return plain?.[1] ? plain[1].trim() : fallback;
+}
+
+/** Why the archive did not arrive, in words a maintainer can act on. */
+async function downloadFailure(resp: Response): Promise<string> {
+  const body = await resp.text();
+  try {
+    const json = JSON.parse(body) as { message?: string };
+    if (json.message) return json.message;
+  } catch { /* not JSON — an HTML error page from nginx or Cloudflare */ }
+  if (resp.status === 524 || resp.status === 504 || resp.status === 502) {
+    return `the server did not answer in time (HTTP ${resp.status}) — press again; a build already running is picked back up`;
+  }
+  return `the download failed (HTTP ${resp.status})`;
+}
+
+interface CasesBuildState {
+  state: string;
+  seconds?: number;
+  done?: number;
+  total?: number;
+}
+
+/** Ask every few seconds while the server builds; give up after the job's own timeout. */
+const CASES_POLL_MS = 3000;
+const CASES_GIVE_UP_MS = 65 * 60 * 1000;
+
+function saveBlob(blob: Blob, name: string): void {
+  const href = URL.createObjectURL(blob);
+  const a = document.createElement('a');
+  a.href = href;
+  a.download = name;
+  a.rel = 'noopener';
+  a.hidden = true;
+  document.body.appendChild(a);
+  a.click();
+  a.remove();
+  window.setTimeout(() => URL.revokeObjectURL(href), 60_000);
+}
+
+/**
+ * Start (or join) the server's build of a cases archive, show its progress on the button, and
+ * save the file when it is ready. The endpoint answers 202 + progress while building and the
+ * file once done (LintCasesArchive) — so nothing here ever waits on one long request.
+ */
+async function downloadArchive(buttonId: string, url: string): Promise<void> {
+  const button = node<HTMLButtonElement>(buttonId);
+  if (!button || busyDownloads.has(buttonId)) return;
+  const label = button.textContent ?? '';
+  busyDownloads.add(buttonId);
+  button.disabled = true;
+  const started = Date.now();
+  let lanes = '';
+  const tick = (): void => {
+    const s = Math.round((Date.now() - started) / 1000);
+    button.textContent = `building… ${lanes}${s}s`;
+  };
+  tick();
+  const timer = window.setInterval(tick, 1000);
+  downloadStatus('building the archive on the server — one export per lane, this can take a few minutes. You can leave this page open and keep working.');
+  try {
+    for (;;) {
+      const resp = await fetch(url, { credentials: 'include', headers: { Accept: 'application/x-tar, application/json' } });
+      if (resp.status === 202) {
+        const progress = await resp.json() as CasesBuildState;
+        if (progress.total) {
+          lanes = `${progress.done ?? 0}/${progress.total} lanes · `;
+          downloadStatus(`building the archive on the server — ${progress.done ?? 0} of ${progress.total} lanes exported…`);
+        }
+        if (Date.now() - started > CASES_GIVE_UP_MS) {
+          downloadStatus('✗ the build has run for over an hour without finishing — check the archive-export worker on the server', true);
+          return;
+        }
+        await new Promise((resolve) => window.setTimeout(resolve, CASES_POLL_MS));
+        continue;
+      }
+      if (!resp.ok) {
+        const why = await downloadFailure(resp);
+        log.error('lint cases download failed', { url, status: resp.status, why });
+        downloadStatus(`✗ ${why}`, true);
+        return;
+      }
+      const blob = await resp.blob();
+      const name = filenameFrom(resp, 'lint-cases.tar');
+      saveBlob(blob, name);
+      const mb = (blob.size / 1_048_576).toFixed(1);
+      downloadStatus(`✓ downloaded ${name} (${mb} MB, ${Math.round((Date.now() - started) / 1000)}s) — check your Downloads folder`);
+      return;
+    }
+  } catch (err) {
+    log.error('lint cases download failed', { url, err });
+    downloadStatus(`✗ lost contact with the server (${err instanceof Error ? err.message : String(err)}) — press again to pick the build back up`, true);
+  } finally {
+    window.clearInterval(timer);
+    busyDownloads.delete(buttonId);
+    button.disabled = false;
+    button.textContent = label;
+    options?.onChange();
+  }
+}
+
 export function initLintPanel(opts: LintPanelOptions): void {
   options = opts;
   if (!present()) return;
@@ -105,16 +231,11 @@ export function initLintPanel(opts: LintPanelOptions): void {
   });
   node<HTMLButtonElement>('ji-lint-cases')?.addEventListener('click', () => {
     if (!options) return;
-    options.setStatus('building the cases archive…');
-    // A plain navigation: the response is an attachment, so the page stays where it is.
-    downloadUrl(`${options.apiBase()}/lint/cases`);
-    window.setTimeout(() => options?.setStatus(''), 6000);
+    void downloadArchive('ji-lint-cases', `${options.apiBase()}/lint/cases`);
   });
   node<HTMLButtonElement>('ji-lint-sample')?.addEventListener('click', () => {
     if (!options) return;
-    options.setStatus('building the sample archive — this can take a minute…');
-    downloadUrl(`${options.apiBase()}/lint/cases?sample=1`);
-    window.setTimeout(() => options?.setStatus(''), 15000);
+    void downloadArchive('ji-lint-sample', `${options.apiBase()}/lint/cases?sample=1`);
   });
   node<HTMLButtonElement>('ji-lint-clear')?.addEventListener('click', () => { void clearSnapshot(); });
   node<HTMLButtonElement>('ji-findings-toggle')?.addEventListener('click', () => {
@@ -249,13 +370,13 @@ function paintBar(): void {
   }
 
   const cases = node<HTMLButtonElement>('ji-lint-cases');
-  if (cases) {
+  if (cases && !busyDownloads.has('ji-lint-cases')) {
     cases.hidden = reviewed === 0;
     cases.textContent = `⤓ reviewed cases (${reviewed})`;
   }
 
   const sampleButton = node<HTMLButtonElement>('ji-lint-sample');
-  if (sampleButton) sampleButton.hidden = pending > 0 || total === 0;
+  if (sampleButton && !busyDownloads.has('ji-lint-sample')) sampleButton.hidden = pending > 0 || total === 0;
 
   paintCompare();
 }

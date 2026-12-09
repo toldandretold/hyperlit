@@ -2,15 +2,13 @@
 
 namespace App\Http\Controllers\Maintainer\Concerns;
 
-use App\Console\Commands\BookExport;
+use App\Jobs\BuildLintCasesJob;
 use App\Models\ConversionFlag;
 use App\Services\Conversion\ConversionLint;
 use App\Services\Conversion\ConversionLintReport;
+use App\Services\Conversion\LintCasesArchive;
 use Illuminate\Http\Request;
-use Illuminate\Support\Facades\Artisan;
-use Illuminate\Support\Facades\File;
 use Illuminate\Support\Str;
-use Symfony\Component\Process\Process;
 
 /**
  * The conversion-lint endpoints of an import console — "search this journal / shelf for problems"
@@ -123,156 +121,52 @@ trait ServesConversionLint
     }
 
     /**
-     * GET …/{key}/lint/cases — the cases worth taking to a dev machine.
+     * GET …/{key}/lint/cases — the cases worth taking to a dev machine (see LintCasesArchive for
+     * which lanes, and why the archive is built in a queued job rather than here).
      *
-     * NOT every lane with a confirmed problem: a converter fix is per KIND of defect, and a bundle
-     * is the whole PDF plus its OCR, so a corpus's worth would be hundreds of megabytes of the
-     * same bug. One example lane per confirmed kind — the lane with the most confirmed findings of
-     * that kind — plus `lint-review.json`, which lists EVERY verdict (the confirmed ones the fix
-     * should clear, and the false alarms, which are evidence for tightening a detector).
-     * One outer tar of ordinary book:export bundles; `book:import-cases --downloads` unpacks it.
+     * One URL, polled: the first call starts the build and answers 202 with its progress, later
+     * calls report on it, and the call after it finishes gets the file. A second press while a
+     * build runs JOINS it rather than starting another. With the sync queue driver (tests) the
+     * first call builds and answers with the file directly.
+     *
+     * `?sample=1` lets the lint pick the lanes; `&kinds=a,b&per=N` narrows a sample.
      */
-    public function lintCases(Request $request, string $key, ConversionLintReport $report)
+    public function lintCases(Request $request, string $key, LintCasesArchive $archive)
     {
         $scope = $this->consoleScope($key);
         if (! $scope) {
             return $this->scopeNotFound();
         }
 
-        $books = $scope->lintableBooks();
-        $rows = $report->reviewRows(array_keys($books));
-        $sample = $request->boolean('sample');
-        if ($rows === [] && ! $sample) {
-            return response()->json(['message' => 'Nothing reviewed yet — confirm or dismiss a problem first.'], 422);
+        $options = [
+            'sample' => $request->boolean('sample'),
+            'kinds'  => array_values(array_filter(array_map('trim', explode(',', (string) $request->query('kinds', ''))))),
+            'per'    => $request->has('per') ? (int) $request->query('per') : null,
+        ];
+        $buildKey = $archive->key($scope, $options);
+
+        $state = $archive->status($buildKey);
+        if ($state['state'] === LintCasesArchive::NONE) {
+            if ($refusal = $archive->refusal($scope, $options['sample'])) {
+                return response()->json(['message' => $refusal[1]], $refusal[0]);
+            }
+            $archive->markBuilding($buildKey);
+            BuildLintCasesJob::dispatch($scope, $options, $buildKey);
+            $state = $archive->status($buildKey);   // the sync driver has already run it
         }
 
-        // detector => book => confirmed count; the busiest lane is that kind's example.
-        $tally = [];
-        foreach ($rows as $row) {
-            if ($row['verdict'] === ConversionLintReport::VERDICT_REAL) {
-                $tally[$row['detector']][$row['book']] = ($tally[$row['detector']][$row['book']] ?? 0) + 1;
-            }
+        if ($state['state'] === LintCasesArchive::READY) {
+            $archive->forget($buildKey);
+
+            return response()->download($state['path'], $state['filename'])->deleteFileAfterSend(true);
         }
-        $examples = [];   // book => kinds it stands for
-        foreach ($tally as $detector => $perBook) {
-            arsort($perBook);
-            // Prefer a lane already chosen for another kind when it ties for the lead — fewer bundles.
-            $best = array_key_first($perBook);
-            foreach ($perBook as $book => $n) {
-                if ($n === $perBook[$best] && isset($examples[$book])) {
-                    $best = $book;
-                    break;
-                }
-            }
-            $examples[$best][] = $detector;
+        if ($state['state'] === LintCasesArchive::FAILED) {
+            $archive->forget($buildKey);   // the next press starts afresh
+
+            return response()->json(['message' => $state['error'] ?? 'The build failed — see logs.'], 500);
         }
 
-        // ?sample=1 — nobody has reviewed anything (or not every kind): take examples straight
-        // from the lint. One lane per kind, and for a kind the last reconvert made WORSE the two
-        // lanes with the most NEW findings of it, because those are the regression to diagnose.
-        $sampled = [];
-        $sampledFindings = [];
-        if ($sample) {
-            $result = $report->forBooks($books);
-            if ($result['pending'] > 0) {
-                return response()->json(['message' => "Still checking this {$scope->noun()} for problems — try again in a moment."], 409);
-            }
-            $compare = $report->compareWithSnapshot($scope->id, $books, $result);
-            $perKind = [];   // detector => book => [new, all]
-            foreach ($result['books'] as $book => $b) {
-                $newKeys = array_flip($compare['new'][$book] ?? []);
-                foreach ($b['findings'] as $f) {
-                    $perKind[$f['detector']][$book] ??= [0, 0];
-                    $perKind[$f['detector']][$book][0] += isset($newKeys[$f['key']]) ? 1 : 0;
-                    $perKind[$f['detector']][$book][1] += 1;
-                }
-            }
-            // ?kinds=wrong_note_link,lost_text&per=8 — a sample of chosen kinds only, and up to
-            // `per` lanes of each: for a kind where every finding is its own case (a marker
-            // opening the wrong note) one example lane says nothing about the other seven.
-            $onlyKinds = array_values(array_filter(array_map('trim', explode(',', (string) $request->query('kinds', '')))));
-            $perKindLanes = max(1, min(12, (int) $request->query('per', 0)));
-            foreach ($perKind as $detector => $perBook) {
-                if ($onlyKinds !== [] && ! in_array($detector, $onlyKinds, true)) {
-                    continue;
-                }
-                uasort($perBook, fn ($x, $y) => [$y[0], $y[1]] <=> [$x[0], $x[1]]);
-                $top = array_key_first($perBook);
-                if ($request->has('per')) {
-                    $take = array_keys(array_slice($perBook, 0, $perKindLanes, true));
-                } else {
-                    $take = $perBook[$top][0] > 0
-                        ? array_keys(array_filter(array_slice($perBook, 0, 2, true), fn ($n) => $n[0] > 0))
-                        : [$top];
-                }
-                foreach ($take as $book) {
-                    $sampled[$book][] = $detector;
-                }
-            }
-            foreach ($sampled as $book => $kinds) {
-                $newKeys = array_flip($compare['new'][$book] ?? []);
-                foreach ($result['books'][$book]['findings'] as $f) {
-                    if (in_array($f['detector'], $kinds, true)) {
-                        $sampledFindings[] = ['book' => $book, 'detector' => $f['detector'],
-                            'startLine' => $f['startLine'], 'excerpt' => $f['excerpt'],
-                            'is_new' => isset($newKeys[$f['key']])];
-                    }
-                }
-            }
-        }
-
-        $dir = storage_path('app/book-exports/lint-cases-' . Str::random(12));
-        File::ensureDirectoryExists($dir);
-        $members = ['lint-review.json'];
-        $failed = [];
-        foreach (array_unique(array_merge(array_keys($examples), array_keys($sampled))) as $book) {
-            $out = "{$dir}/{$book}.tar.gz";
-            $exit = Artisan::call('book:export', [
-                'book' => $book, '--out' => $out, '--origin' => $scope->origin(),
-                // A lint finding is about what the CONVERTER did with a fetch that was fine.
-                // Left to auto-detect, every harvested article exports as a `harvest`
-                // (acquisition) case: import-cases then prints "the fetch was wrong", captures
-                // no regression fixture, and reconvert-queue suggests retracting the book.
-                '--kind' => BookExport::KIND_CONVERSION,
-            ]);
-            if ($exit === 0 && is_file($out)) {
-                $members[] = "{$book}.tar.gz";
-            } else {
-                $failed[] = $book;
-            }
-        }
-
-        $verdict = fn (string $v) => array_values(array_map(
-            fn ($r) => ['book' => $r['book'], 'detector' => $r['detector'], 'startLine' => $r['start_line'], 'excerpt' => $r['excerpt']],
-            array_filter($rows, fn ($r) => $r['verdict'] === $v)));
-        file_put_contents("{$dir}/lint-review.json", json_encode([
-            // `journal` is the key the file has always carried; for a shelf it holds the shelf's
-            // name, and `scope` says which of the two it is.
-            'journal'       => $scope->label,
-            'slug'          => $scope->slug,
-            'scope'         => $scope->kind,
-            'exported_at'   => now()->toIso8601String(),
-            'lint_version'  => ConversionLint::VERSION,
-            'examples'      => $examples,
-            // Unreviewed lanes picked by the lint itself (?sample=1) and what it found in them.
-            'sampled'          => $sampled,
-            'sampled_findings' => $sampledFindings,
-            'export_failed' => $failed,
-            'confirmed'     => $verdict(ConversionLintReport::VERDICT_REAL),
-            'false_alarms'  => $verdict(ConversionLintReport::VERDICT_FALSE_ALARM),
-            // Real and visible, but the source's own error — nothing here for a converter fix.
-            'source_faults' => $verdict(ConversionLintReport::VERDICT_SOURCE),
-        ], JSON_PRETTY_PRINT | JSON_UNESCAPED_UNICODE | JSON_INVALID_UTF8_SUBSTITUTE));
-
-        $outer = "{$dir}.tar";
-        $tar = new Process(array_merge(['tar', '-cf', $outer, '-C', $dir], $members));
-        $tar->run();
-        File::deleteDirectory($dir);
-        if (! $tar->isSuccessful() || ! is_file($outer)) {
-            return response()->json(['message' => 'Could not build the cases archive — see logs.'], 500);
-        }
-
-        return response()->download($outer, "lint-cases-{$scope->slug}.tar")->deleteFileAfterSend(true);
+        return response()->json($state, 202);
     }
 
     /**

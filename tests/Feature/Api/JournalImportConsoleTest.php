@@ -1617,6 +1617,27 @@ test('a sample cases download needs no review: it picks a lane per kind of probl
         ->and($review['sampled_findings'][0]['excerpt'])->toContain('domain names');
 });
 
+test('a cases archive is built in a queued job: the request answers with progress, and a second press joins the build', function () {
+    // The archive used to be built inside the request: minutes for a large shelf, cut at 100s by
+    // Cloudflare, nothing shown — and every press started another full build (prod 2026-12-09).
+    \Illuminate\Support\Facades\Queue::fake();
+    $this->loginUser(['is_admin' => true]);
+    $journal = jconSeedJournal();
+    $a = jconSeedArticle($journal->id, [], [['foundation_source' => 'canonical_pdf_vacuum', 'timestamp' => 1000]]);
+    jconSeedNodes($a['books']['canonical_pdf_vacuum'], jconBrokenNodes());
+    $this->getJson("/api/maintainer/journal-import/{$journal->slug}/lint")->assertOk();
+
+    $url = "/api/maintainer/journal-import/{$journal->slug}/lint/cases?sample=1";
+    $this->getJson($url)->assertStatus(202)->assertJsonPath('state', 'building');
+    $this->getJson($url)->assertStatus(202)->assertJsonPath('state', 'building');
+    \Illuminate\Support\Facades\Queue::assertPushedOn('archive-export', \App\Jobs\BuildLintCasesJob::class);
+    \Illuminate\Support\Facades\Queue::assertPushed(\App\Jobs\BuildLintCasesJob::class, 1);
+
+    // a different choice of lanes is a different archive, built separately
+    $this->getJson($url . '&kinds=split_sentence&per=3')->assertStatus(202);
+    \Illuminate\Support\Facades\Queue::assertPushed(\App\Jobs\BuildLintCasesJob::class, 2);
+});
+
 test('a sample can be narrowed to chosen kinds, with several lanes of each', function () {
     $this->loginUser(['is_admin' => true]);
     $journal = jconSeedJournal();
