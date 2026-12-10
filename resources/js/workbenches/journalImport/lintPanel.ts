@@ -141,7 +141,7 @@ interface CasesBuildState {
 }
 
 /** Ask every few seconds while the server builds; give up after the job's own timeout. */
-const CASES_POLL_MS = 3000;
+const CASES_POLL_MS = 5000;
 const CASES_GIVE_UP_MS = 65 * 60 * 1000;
 
 function saveBlob(blob: Blob, name: string): void {
@@ -191,6 +191,13 @@ async function downloadArchive(buttonId: string, url: string): Promise<void> {
           return;
         }
         await new Promise((resolve) => window.setTimeout(resolve, CASES_POLL_MS));
+        continue;
+      }
+      // Rate-limited mid-poll: the build is still running on the server, so wait and ask again
+      // rather than reporting a failure that is only about how often we asked.
+      if (resp.status === 429 && Date.now() - started < CASES_GIVE_UP_MS) {
+        await drainResponse(resp);
+        await new Promise((resolve) => window.setTimeout(resolve, 20_000));
         continue;
       }
       if (!resp.ok) {

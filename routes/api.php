@@ -839,7 +839,7 @@ Route::middleware(['auth:sanctum', 'admin'])->group(function () {
         ->where('slug', '[a-z0-9-]+');
     Route::get('/maintainer/journal-import/{slug}/lint/cases', [\App\Http\Controllers\Maintainer\JournalImportController::class, 'lintCases'])
         ->where('slug', '[a-z0-9-]+')
-        ->middleware('throttle:6,1,maintainer-lint-cases');
+        ->middleware('throttle:60,1,maintainer-lint-cases');
     // Choose which imported lane is THE version (pointer + listing + shelf membership).
     // Article-scoped actions (import a lane / reconvert it from the stored page / re-fetch it) +
     // their status poll. Queued: see JournalImportActionJob.
@@ -885,7 +885,7 @@ Route::middleware(['auth:sanctum', 'admin'])->group(function () {
         ->where('id', '[0-9a-f-]{36}');
     Route::get('/maintainer/shelf-import/{id}/lint/cases', [\App\Http\Controllers\Maintainer\ShelfImportController::class, 'lintCases'])
         ->where('id', '[0-9a-f-]{36}')
-        ->middleware('throttle:6,1,maintainer-shelf-lint-cases');
+        ->middleware('throttle:60,1,maintainer-shelf-lint-cases');
     // Archive page record (archive_sources): give this shelf a public /a/{slug}
     // page — slug + display name + hand-written about copy + the certified ★.
     // Synchronous one-row writes, following the journal certify precedent.

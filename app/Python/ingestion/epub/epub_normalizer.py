@@ -270,6 +270,7 @@ from ingestion.epub.footnoteMatching import (  # noqa: E402,F401
     StyledSuperscriptFootnoteDetector,
     HeuristicFootnoteDetector,
     FootnoteConverter,
+    _TABLE_NOTE_LABEL_RE,                  # "is this text a note label" (1, a, iv, *)
 )
 from ingestion.epub.bibliographyDetection import (  # noqa: E402,F401
     BibliographyDetector,
@@ -540,6 +541,8 @@ class EpubNormalizer:
                 self._log("\n--- Converting Footnotes ---")
                 self._progress(35, "epub_footnotes", "Detecting footnotes")
                 self._convert_footnotes()
+                for el in self.combined_soup.find_all(attrs={'data-page-start': True}):
+                    del el['data-page-start']
                 fn_count = len(self.results.get('footnotes_json', []))
                 self._progress(35, "epub_footnotes", f"Detected {fn_count} footnotes")
 
@@ -663,6 +666,25 @@ class EpubNormalizer:
             quoted = self._wrap_quote_runs()
             if quoted:
                 self._log(f"Set {quoted} marxists.org quotation paragraph(s) as blockquotes")
+            # A note set INSIDE a heading: `<h5>Theses adopted by the Eighth Congress … in March 1919<br/>
+            # <span class="inote">[Included in Volume I, which covers 1918, because … – L.T.]</span></h5>`
+            # (Trotsky's Military Writings). The heading became a 250-character "title" in the outline;
+            # the note is a paragraph under it.
+            lifted = self._lift_heading_notes()
+            if lifted:
+                self._log(f"Moved {lifted} note(s) set inside a heading to a paragraph under it")
+            # A heading whose words ARE the link to a note: `<h2><a href="#n1">Debates on the Law on
+            # Thefts of Wood</a></h2>` (Proceedings of the Sixth Rhine Province Assembly). No marker
+            # detector reads a title as a marker, so note 1 was the one note with no popup.
+            titled = self._mark_heading_note_links()
+            if titled:
+                self._log(f"Gave {titled} heading(s) linked to a note the note's marker")
+            # A section break typeset as a heading: `<h4>* * *</h4>` — and in Kautsky's Prospects of
+            # the Russian Revolution, `<h4>* * * <h3>Notes</h3></h4>`. In the outline it is a heading
+            # with no words; it is a divider.
+            rules = self._demote_rule_headings()
+            if rules:
+                self._log(f"Set {rules} section-break heading(s) ('* * *') as dividers")
             # Each chapter's "Next chapter | Contents" and "<Author> Internet Archive | Marxists
             # Internet Archive" lines, which the stitcher's footer selectors do not catch when a
             # page sets them as plain headings.
@@ -1235,6 +1257,8 @@ class EpubNormalizer:
                         if hasattr(child, 'name') and child.name:
                             if first:
                                 self._page_starts.add(id(child))   # where one source page ends and the next begins
+                                if getattr(self, 'keep_notes', False):
+                                    child['data-page-start'] = '1'    # read by the note detector; removed after it
                                 first = False
                             # Where a link to this page lands: its first element that PRINTS something.
                             # A leading `<br/>` or `<hr/>` is dropped when the book is cut into nodes,
@@ -1299,6 +1323,93 @@ class EpubNormalizer:
                 p.wrap(self.combined_soup.new_tag('blockquote'))
                 wrapped += 1
         return wrapped
+
+    def _lift_heading_notes(self):
+        """Move each `span.inote` out of a heading into a paragraph right after it, with the `<br/>`s
+        that set it on its own line. A heading that would be left with no words keeps its note."""
+        lifted = 0
+        for h in self.combined_soup.find_all(['h1', 'h2', 'h3', 'h4', 'h5', 'h6']):
+            notes = [s for s in h.find_all('span', class_='inote')]
+            if not notes:
+                continue
+            rest = h.get_text(' ', strip=True)
+            for note in notes:
+                rest = rest.replace(note.get_text(' ', strip=True), '', 1)
+            if not re.search(r'\w', rest):
+                continue
+            anchor = h
+            for note in notes:
+                for side in ('previous_sibling', 'next_sibling'):
+                    sib = getattr(note, side)
+                    while sib is not None and isinstance(sib, NavigableString) and not sib.strip():
+                        sib = getattr(sib, side)
+                    if getattr(sib, 'name', None) == 'br':
+                        sib.decompose()
+                para = self.combined_soup.new_tag('p', attrs={'class': 'inote'})
+                para.append(note.extract())
+                anchor.insert_after(para)
+                anchor = para
+                lifted += 1
+        return lifted
+
+    def _mark_heading_note_links(self):
+        """A link inside a heading whose text is WORDS and whose target is a printed note (an anchor
+        followed by the note's `span.term` label) is unwrapped, and the note's own marker — `[1]`, `[a]`,
+        as the page prints its markers — is set after it, as a link to the note. A link whose text is
+        already a marker is left to the marker detectors."""
+        marked = 0
+        for h in self.combined_soup.find_all(['h1', 'h2', 'h3', 'h4', 'h5', 'h6']):
+            for a in list(h.find_all('a', href=True)):
+                href = a['href']
+                if '#' not in href or href.startswith(('http://', 'https://')):
+                    continue
+                words = a.get_text(' ', strip=True)
+                if not re.search(r'[^\W\d]{2}', words) or _TABLE_NOTE_LABEL_RE.match(words):
+                    continue
+                target = self.combined_soup.find(id=href.split('#', 1)[1])
+                if target is None:
+                    continue
+                term = target.find_next_sibling('span', class_='term') if target.name == 'a' else None
+                label = term.get_text(strip=True) if term else ''
+                if not label or not _TABLE_NOTE_LABEL_RE.match(label):
+                    continue
+                marker = self.combined_soup.new_tag('a', href=href)
+                marker.string = f'[{label}]'
+                a.insert_after(marker)
+                a.insert_after(' ')
+                a.unwrap()
+                marked += 1
+        return marked
+
+    _RULE_TEXT_RE = re.compile(r'^[\s*·•.⁂_—–\-~=]+$')
+
+    def _demote_rule_headings(self):
+        """A heading whose OWN text is only rule characters becomes `<p class="asterism">`; any heading
+        or block nested inside it (malformed source) is kept, after it."""
+        demoted = 0
+        blocks = ['h1', 'h2', 'h3', 'h4', 'h5', 'h6', 'p', 'div', 'blockquote', 'ul', 'ol', 'table']
+        for h in list(self.combined_soup.find_all(['h1', 'h2', 'h3', 'h4', 'h5', 'h6'])):
+            if h.parent is None:
+                continue
+            nested = [c for c in h.find_all(blocks, recursive=False)]
+            own = ''.join(str(t) for t in h.find_all(string=True, recursive=True)
+                          if not any(n in t.parents for n in nested))
+            if not own.strip() or not self._RULE_TEXT_RE.match(own):
+                continue
+            para = self.combined_soup.new_tag('p', attrs={'class': 'asterism'})
+            para.string = re.sub(r'\s+', ' ', own).strip()
+            anchor = para
+            h.insert_before(para)
+            for n in nested:
+                anchor.insert_after(n.extract())
+                anchor = n
+            # Keep any id something links to — as an EMPTY anchor: its text is already the divider
+            # (Dialectics of Nature: `<a id="p010-art">* * *</a>` printed the asterism twice).
+            for a in h.find_all('a', id=True):
+                para.insert(0, self.combined_soup.new_tag('a', id=a['id']))
+            h.decompose()
+            demoted += 1
+        return demoted
 
     def _drop_running_heads(self):
         """See the call site. Pages are told apart by `_page_starts`; a page's OPENING headings are the
@@ -1453,6 +1564,8 @@ class EpubNormalizer:
                         if hasattr(child, 'name') and child.name:
                             if first:
                                 self._page_starts.add(id(child))   # where one source page ends and the next begins
+                                if getattr(self, 'keep_notes', False):
+                                    child['data-page-start'] = '1'    # read by the note detector; removed after it
                                 first = False
                             # Where a link to this page lands: its first element that PRINTS something.
                             # A leading `<br/>` or `<hr/>` is dropped when the book is cut into nodes,

@@ -73,7 +73,7 @@ class ConversionLint
      * Bump when a detector's behaviour changes: stored results (conversion_lint_results) carry
      * the version they were computed with and are recomputed when it moves.
      */
-    public const VERSION = 16;
+    public const VERSION = 17;
 
     /**
      * A finding's `cause`, when it is not the converter's doing: the source prints it this way.
@@ -90,6 +90,8 @@ class ConversionLint
      * paragraph, `information` / `context` are the page's header and editors' lines.
      */
     public const PLAIN_SOURCE_CLASSES = ['fst', 'information', 'context', 'txt', 'text', 'body', 'para', 'noindent', 'calibre'];
+    /** Source classes marking a displayed quotation (marxists.org), which keep-notes mode sets as a blockquote. */
+    public const QUOTE_SOURCE_CLASSES = ['quoteb', 'quote', 'quotec', 'quoted'];
     public const SOURCE_SUFFIX = '@source';
 
     public const WEIGHTS = [
@@ -186,6 +188,7 @@ class ConversionLint
         $source = $evidence['source'] ?? null;
         $body = [];
         $defs = [];           // fn id => definition text
+        $defHtml = [];        // fn id => definition HTML (footnotes-table lanes)
         $defLines = [];       // fn id => startLine of its stored definition node, where one has an anchor
         $defNodes = [];       // startLine => text of every node in the stored definitions section
         $anchorIds = [];      // every id / name any node's content carries: what an in-page link can land on
@@ -264,6 +267,7 @@ class ConversionLint
 
         if ($footnotes !== null) {
             $defs = array_map(fn ($c) => $this->text((string) $c), $footnotes);
+            $defHtml = array_map(fn ($c) => (string) $c, $footnotes);
         }
 
         $findings = [];
@@ -344,7 +348,10 @@ class ConversionLint
                 $add('raw_marker', $node);
             }
 
-            if (($lost = $this->lostLinkText($text)) !== null) {
+            // Read with each marker shown as its number: a note citing another note keeps its
+            // marker where the link was ("Peretz (ref.¹)"), and stripped it reads "Peretz ()" — the
+            // very hole this detector looks for.
+            if (($lost = $this->lostLinkText($this->textKeepingMarkers($node['html']))) !== null) {
                 $add('lost_link_text', $node, $lost);
             }
 
@@ -512,6 +519,15 @@ class ConversionLint
                     // alone it was keyed on nothing (Connolly's Labour, Nationality and Religion).
                     $openingKey = SourceWitness::opening(preg_replace('/^(?:\s*<[^>]+>)+/', '', $node['html']) ?? '');
                     $inSource = $source !== null && isset($source['blocks'][$openingKey]);
+                    $srcClasses = $inSource && is_string($source['blocks'][$openingKey])
+                        ? (preg_split('/\s+/', strtolower($source['blocks'][$openingKey])) ?: []) : [];
+                    // A quotation the SOURCE marks as one (p.quoteb …) that completes its lead-in
+                    // ("Morgan concluded that the family ⏎ is the creature of…") is a real blockquote
+                    // — the converter set it so on purpose. Listed, every one read as a false
+                    // blockquote and was checked by hand only to be real (63 on the 2026-12-09 reconvert).
+                    if ($tag === 'blockquote' && array_intersect($srcClasses, self::QUOTE_SOURCE_CLASSES) !== []) {
+                        continue;     // the last check in this loop
+                    }
                     $add($tag === 'blockquote' ? 'fragment_blockquote' : 'split_sentence', $node,
                         '…' . mb_substr($prev['text'], -70) . ' ‖ ' . mb_substr($text, 0, 120),
                         $inSource ? self::CAUSE_SOURCE : null);
@@ -572,6 +588,14 @@ class ConversionLint
         // (a note whose source marker "[23]" was kept beside the book's own numbering — Draper's
         // Marx and the Economic-Jew Stereotype). The same note cited twice shares one id and is fine.
         foreach ($numberIds as $number => $byId) {
+            // A note cited from several places is emitted once PER MARKER — each marker gets its
+            // own footnote row with the same text (FootnotesJsonBuilder's duplicate entries; every
+            // "See note 9" inside another note is one). Same text = same note, whatever the id.
+            $distinct = [];
+            foreach ($byId as $id => $node) {
+                $distinct[isset($defs[$id]) ? 'text:' . $this->norm($defs[$id], 400) : 'id:' . $id] ??= $node;
+            }
+            $byId = $distinct;
             if (count($byId) > 1) {
                 $second = array_values($byId)[1];
                 $add('duplicate_note_number', $second, "note number {$number} opens " . count($byId) . ' different notes · ' . mb_substr($second['text'], 0, 140));
@@ -579,7 +603,8 @@ class ConversionLint
         }
         // Lost words inside a note are lost too: "(See )" where the note said "(See Note 40)".
         foreach ($defs as $id => $defText) {
-            if (isset($markerIds[$id]) && ($lost = $this->lostLinkText($defText)) !== null) {
+            $readable = isset($defHtml[$id]) ? $this->textKeepingMarkers($defHtml[$id]) : $defText;
+            if (isset($markerIds[$id]) && ($lost = $this->lostLinkText($readable)) !== null) {
                 $add('lost_link_text', $markerIds[$id], 'in the note: ' . $lost);
             }
         }
@@ -1306,6 +1331,14 @@ class ConversionLint
     private function text(string $html): string
     {
         $html = preg_replace('/<sup class="footnote-ref".*?<\/sup>/s', '', $html);
+        return trim(preg_replace('/\s+/u', ' ',
+            html_entity_decode(strip_tags($html), ENT_QUOTES | ENT_HTML5, 'UTF-8')));
+    }
+
+    /** Like text(), but each footnote marker stays, as its number: "Peretz (ref. 1)", not "Peretz ()". */
+    private function textKeepingMarkers(string $html): string
+    {
+        $html = preg_replace('/<sup class="footnote-ref"[^>]*>(.*?)<\/sup>/s', ' $1', $html);
         return trim(preg_replace('/\s+/u', ' ',
             html_entity_decode(strip_tags($html), ENT_QUOTES | ENT_HTML5, 'UTF-8')));
     }

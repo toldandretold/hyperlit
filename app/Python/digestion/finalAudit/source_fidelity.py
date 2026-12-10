@@ -116,13 +116,34 @@ def _is_marker_el(el):
         in_page and (bool(_CROSS_REF_RE.match(text)) or bool(_BACKLINK_WORD_RE.match(text))))
 
 
+# The word a cross-reference keeps in the book — CrossReferenceLinker's own rule
+# (footnote_link_rules.py): a link reading "note 13" / "Footnote 4" / "fn. 3" becomes "note" + marker.
+_CROSS_REF_WORD_RE = re.compile(r'^\s*(footnote|note|fn\.)\s*\d', re.I)
+
+
+def _cross_ref_word(el):
+    if el.name != 'a' or (el.get('href') or '').count('#') != 1:
+        return None
+    m = _CROSS_REF_WORD_RE.match(el.get_text() or '')
+    return m.group(1) if m else None
+
+
 def _block_text(block):
     """A block's printed words with note markers removed, and a drop capital joined to its word
     (`<span class="cap">T</span>he` / `T<span>HE</span>` — one word, not "T he")."""
     parts = []
+    worded = set()
     for node in block.descendants:
         if _printed(node):
-            if any(_is_marker_el(p) or _is_sidebar(p) for p in node.parents if p is not block and isinstance(p, Tag)):
+            hidden = [p for p in node.parents if p is not block and isinstance(p, Tag) and (_is_marker_el(p) or _is_sidebar(p))]
+            if hidden:
+                # "See <a href="#n13">note 13</a>": the converter keeps the WORD beside the marker it
+                # makes ("See note¹³"), so the source keeps it too — dropped whole, the book read as
+                # carrying a word the source lacks: lost text and a wrong note on every such line.
+                word = _cross_ref_word(hidden[-1])
+                if word and id(hidden[-1]) not in worded:
+                    worded.add(id(hidden[-1]))
+                    parts.append(f' {word} ')
                 continue
             parts.append(str(node))
     text = ''.join(parts)

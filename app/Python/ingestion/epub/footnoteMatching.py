@@ -639,6 +639,10 @@ class BlindNotesFootnoteDetector(EpubTransform):
         return {'footnotes': footnotes, 'noterefs': noterefs}
 
 
+# A note table's first cell: the note's number or symbol, bracketed or not ("12", "[a]", "*3", "iv.").
+_TABLE_NOTE_LABEL_RE = re.compile(r'^[\[(]?\s*(?:\d{1,4}[a-z]?|[a-z]{1,2}|(?=[ivxlc])c{0,3}(?:xc|xl|l?x{0,3})(?:ix|iv|v?i{0,3})|[*†‡§¶#]{1,4}\d{0,3})\s*[\])]?\.?$', re.I)
+
+
 class TableFootnoteDetector(EpubTransform):
     """
     Detects footnotes in table-based layouts.
@@ -702,6 +706,13 @@ class TableFootnoteDetector(EpubTransform):
                 # neighbour ('Author²') as the definition orphans the real note (Grundrisse's
                 # Chronology of the Works of Marx and Engels).
                 if first_td.get_text(strip=True) != anchor.get_text(strip=True):
+                    continue
+                # …and that number is a MARKER: "12", "[a]", "*3" — never a chapter title. A
+                # contents table has the same shape (a linked entry, then its page number), and
+                # once links between pages became in-book `#…-page-top` anchors its rows passed the
+                # backlink test below: every Lenin contents page's page numbers ("327", "329"…)
+                # became orphan notes (2026-12-09 reconvert, 45 of them in four books).
+                if not _TABLE_NOTE_LABEL_RE.match(anchor.get_text(strip=True)):
                     continue
 
                 # Verify it has a backlink (typical footnote pattern)
@@ -1635,6 +1646,52 @@ def _drop_unlinked_opening_marker(block, core):
         return
 
 
+_CONTINUATION_MAX = 4
+_ENDS_LIKE_PROSE_RE = re.compile(r'[.!?…;:][\s"\'”’)\]]*$')
+
+
+def _opens_a_note(el, targeted):
+    """`el` is where another note begins: it is, or opens with, an element some link points at."""
+    if el.get('id') in targeted or (el.name == 'a' and el.get('name') in targeted):
+        return True
+    for t in el.find_all(True):
+        if t.get('id') in targeted or (t.name == 'a' and t.get('name') in targeted):
+            return not _text_before(el, t)
+    return False
+
+
+def _note_continuation(block, targeted):
+    """The paragraphs that carry a note on past its first one. Taken only when they are SANDWICHED:
+    the run ends where the next note begins. A run that ends at a heading, at the next source page
+    (`data-page-start`, set by the normaliser for stitched books) or at the end of its container may
+    be the text that follows the notes, and is left out — the last note of a page is never extended.
+    Each paragraph must be prose with no link target of its own, and the run is short."""
+    if block.name not in ('p', 'blockquote'):
+        return []
+    run = []
+    for sib in block.next_siblings:
+        if isinstance(sib, NavigableString):
+            if str(sib).strip():
+                return []
+            continue
+        if sib.name == 'br':
+            continue
+        if sib.has_attr('data-page-start') or sib.find(attrs={'data-page-start': True}):
+            return []
+        if _opens_a_note(sib, targeted):
+            return run
+        words = sib.get_text(' ', strip=True)
+        if _POINTED_OPENING_RE.match(words):
+            return run      # "12. [Translator advised this note should be removed.]" — a note of its own, unlinked
+        if (sib.name not in ('p', 'blockquote') or not words or len(run) >= _CONTINUATION_MAX
+                or not _ENDS_LIKE_PROSE_RE.search(words)       # "NOTEBOOK II: The Chapter on Money (continuation)"
+                or any(_marker_core(a.get_text()) and _POINTED_MARKER_RE.match(_marker_core(a.get_text()))
+                       for a in sib.find_all('a', href=True) if '#' in a['href'])):
+            return []       # a heading set as a paragraph, or body text carrying markers of its own
+        run.append(sib)
+    return []
+
+
 def _text_before(block, target):
     """Whatever prose `block` prints before `target` — empty when the anchor opens the block."""
     seen = []
@@ -1919,6 +1976,7 @@ class HeuristicFootnoteDetector(EpubTransform):
         # test, a cross-reference lands mid-paragraph or on a block that opens with prose, and a
         # definition's own backlink points backward.
         order = None
+        targeted = None
         for nr in list(noterefs):
             target_id = nr.get('target_id')
             if not target_id or target_id in seen_fn_ids:
@@ -2037,6 +2095,19 @@ class HeuristicFootnoteDetector(EpubTransform):
             if nr.get('bracketed'):
                 _drop_printed_brackets(nr['element'])     # "[<a>176</a>]" reads as the marker alone
             seen_fn_ids.add(target_id)
+            # A note that runs to more than one paragraph: Engels/Marx 1842's note 1 continues
+            # "Excerpts from the speeches by the deputies … are cited from Sitzungs-Protokolle…" in a
+            # paragraph of its own, which the popup left out.
+            if targeted is None:
+                targeted = {a['href'].split('#', 1)[1] for a in soup.find_all('a', href=True) if '#' in a['href']}
+            more = _note_continuation(block, targeted)
+            if more:
+                wrapper = soup.new_tag('div')
+                block.insert_before(wrapper)
+                wrapper.append(block.extract())
+                for para in more:
+                    wrapper.append(para.extract())
+                block = wrapper
             footnotes.append({
                 'id': target_id,
                 'element': block,

@@ -803,3 +803,124 @@ def test_a_marxists_org_quotation_paragraph_is_a_blockquote(tmp_path):
     quotes = [n for n in nodes if n.startswith('<blockquote')]
     assert len(quotes) == 2 and 'creature of the social system' in quotes[0]
     assert not any(n.startswith('<p') and 'creature of the social' in n for n in nodes)
+
+
+def test_a_note_citing_another_note_reads_clean_against_its_source(tmp_path):
+    """Trotsky's War and the International: note 2 reads "4th August 1914: See <a>note 1</a>." The
+    converter keeps the word beside the marker it makes ("See note¹"); the witness dropped the link
+    whole ("See ."), so every such note read as lost text AND as a marker opening the wrong note
+    (2026-12-09 reconvert: lost text 7 → 18, wrong note 0 → 1, all of them this shape)."""
+    r = _fidelity(tmp_path, [('Page',
+        '<p>The French Revolutionary Wars established the nation-state in Europe.<a href="#n1" id="r1">[1]</a> '
+        'Until August 1914 the Habsburgs claimed a liberating mission in the Balkans.<a href="#n2" id="r2">[2]</a></p>'
+        '<p id="n1"><a href="#r1">1.</a> Revolutions and wars: the French Revolutionary Wars of 1789 to 1815.</p>'
+        '<p id="n2"><a href="#r2">2.</a> 4th August 1914: See <a href="#n1">note 1</a>. On June 28, 1914 a Bosnian '
+        'student assassinated the Archduke at Sarajevo.</p>')])
+    assert r['checked']['notes'] == 2
+    assert not r['lost_text'], r['lost_text']
+    assert not r['wrong_note'], r['wrong_note']
+
+
+def test_a_contents_table_is_not_a_table_of_notes(tmp_path):
+    """Lenin's contents pages are a table: a linked chapter title, then its page number (or the cover
+    image, rowspan). Once links between pages became in-book page-top anchors, each row passed the
+    note-table test — "327" and the cover became orphan notes (2026-12-09: 45 orphans, one lost image)."""
+    nodes, footnotes, _audit = convert(tmp_path, [
+        ('Contents', '<table class="t2h-toc">'
+                     '<tr><td><span class="toc"><a href="p001.xhtml" id="p000-01">Famine Is Approaching</a></span></td>'
+                     '<td>327</td></tr>'
+                     '<tr><td><span class="toc"><a href="p002.xhtml" id="p000-02">Complete Government Inactivity</a></span></td>'
+                     '<td>329</td></tr></table>'),
+        ('Famine Is Approaching', '<p>Russia is threatened with an inevitable catastrophe. The railways are incredibly disrupted.</p>'),
+        ('Complete Government Inactivity', '<p>Everybody says this. Everybody admits it. Everybody has decided it is so.</p>'),
+    ])
+    assert footnotes == [], footnotes
+    contents = next(n for n in nodes if 'Famine Is Approaching' in n and '<table' in n)
+    assert '327' in contents and '329' in contents
+
+
+def test_a_real_table_of_notes_still_links(tmp_path):
+    """The control: a note table (number cell with a backlink, then the note) is still read as notes."""
+    nodes, footnotes, _audit = convert(tmp_path, [('Page',
+        '<p>Joyce wrote of the city in exhaustive detail.<a href="#fn1" id="r1">1</a></p>'
+        '<table class="note"><tr><td><a href="#r1" id="fn1">1</a></td>'
+        '<td><p>James Joyce, Ulysses, Shakespeare and Company, Paris, 1922.</p></td></tr></table>')])
+    assert [t[:11] for _m, t in linked(nodes, footnotes)] == ['James Joyce']
+
+
+def test_a_note_set_inside_a_heading_becomes_a_paragraph_under_it(tmp_path):
+    """Trotsky's Military Writings: `<h5>Theses adopted … in March 1919<br/><span class="inote">[Included
+    in Volume I … – L.T.]</span></h5>` made a 250-character heading (confirmed on the workbench, 2026-12-09)."""
+    nodes, _footnotes, _audit = convert(tmp_path, [('Our Policy',
+        '<h2>OUR POLICY IN CREATING THE ARMY</h2>'
+        '<h5>Theses adopted by the Eighth Congress of the Russian Communist Party in March 1919<br/>'
+        '<span class="inote">[Included in Volume I, which covers 1918, because they generalize the experience of '
+        'that year. – <em>L.T.</em>]</span><br/></h5>'
+        '<p>The old Social-Democratic program called for the establishment of a militia of the whole people.</p>'
+        # a heading that is NOTHING but a note keeps it: lifting it would leave an empty heading
+        '<h4><span class="inote">[Section omitted by the editors]</span></h4>'
+        '<p>The Red Army was built on the ruins of the old army, which had collapsed entirely by then.</p>')])
+    heading = next(n for n in nodes if 'Theses adopted' in n)
+    assert heading.startswith('<h') and 'Included in Volume I' not in heading
+    note = nodes[nodes.index(heading) + 1]
+    assert note.startswith('<p') and 'Included in Volume I' in text(note)
+    assert any(n.startswith('<h') and 'Section omitted' in n for n in nodes)
+
+
+def test_a_section_break_set_as_a_heading_is_a_divider_printed_once(tmp_path):
+    """`<h4>* * *</h4>` is a divider, not a heading with no words (Kautsky's Prospects of the Russian
+    Revolution, whose source even nests `<h3>Notes</h3>` inside it). Inside a linked anchor
+    (`<h3><a id="art">* * *</a></h3>`, Dialectics of Nature) it must print ONCE and keep its id."""
+    nodes, _footnotes, _audit = convert(tmp_path, [('Page',
+        '<p>The peasant is the unknown variable in the equation of the Russian Revolution, and we cannot yet solve it.</p>'
+        '<h3><a id="art">* * *</a></h3>'
+        '<p>Come what may, we hope that the essential rights and freedoms of democracy will be preserved for all.</p>')])
+    dividers = [n for n in nodes if '* * *' in n]
+    assert len(dividers) == 1 and dividers[0].startswith('<p'), dividers
+    assert text(dividers[0]).count('*') == 3
+    assert 'art' in dividers[0]                       # the id something may link to survives
+    assert not any(n.startswith('<h') and not text(n).strip('* ') for n in nodes)
+
+
+def test_a_heading_linked_to_a_note_gets_its_marker_and_letter_notes_keep_their_letters(tmp_path):
+    """Engels/Marx 1842, Proceedings of the Sixth Rhine Province Assembly: the article's title IS the link
+    to note 1 (`<h2><a href="#n1">Debates on the Law on Thefts of Wood</a></h2>`), so note 1 was the one
+    note in the book with no popup. The title keeps its words and gains the `[1]` marker; the editor's
+    lettered notes keep their letters and the MECW notes keep their printed numbers."""
+    nodes, footnotes, audit = convert(tmp_path, [('Article',
+        '<h1>Proceedings of the Sixth Rhine Province Assembly.</h1>'
+        '<h2><a href="p000.xhtml#p000-n1">Debates on the Law on Thefts of Wood</a></h2>'
+        '<p>So far we have described two big political dramatic actions of the Assembly, '
+        '<a href="p000.xhtml#p000-n2">[2]</a> its confusions over freedom of the press. '
+        'There are two kinds of corruption. <a href="p000.xhtml#p000-na">[a]</a></p>'
+        '<p>The Assembly then debated the law on the theft of wood at very great length indeed.</p>'
+        '<h3>NOTES</h3>'
+        '<p class="fst"><a id="p000-n1"></a><span class="term">1</span> One of the series of articles by Marx '
+        'on the proceedings of the Rhine Province Assembly.</p>'
+        '<p>Excerpts from the speeches by the deputies to the Assembly are cited from the Sitzungs-Protokolle.</p>'
+        '<p class="fst"><a id="p000-n2"></a><span class="term">2</span> The second article, banned by the censors.</p>'
+        '<p class="fst"><a id="p000-na"></a><span class="term">a</span> Montesquieu, De l\'esprit des lois.</p>')])
+    got = linked(nodes, footnotes)
+    assert [(m, t[:20]) for m, t in got] == [('[1]', 'One of the series of'), ('[2]', 'The second article, '),
+                                             ('[a]', 'Montesquieu, De l\'es')], got
+    title = next(n for n in nodes if 'Debates on the Law' in n)
+    assert title.startswith('<h2') and text(title).startswith('Debates on the Law on Thefts of Wood')
+    assert not audit.get('unmatched_defs')
+    assert not dead_links(nodes)
+    assert any('NOTES' in n for n in nodes)                     # the printed notes section stays
+    # note 1 runs to a second paragraph: the popup carries both, and the printed section prints it once
+    assert 'Excerpts from the speeches' in got[0][1]
+    assert sum('Excerpts from the speeches' in n for n in nodes) == 1
+
+
+def test_a_page_that_follows_its_last_note_is_not_taken_into_it(tmp_path):
+    """Only paragraphs that end at the NEXT note are a note's continuation. Text after the last note of a
+    page, or after a heading, stays where it is."""
+    nodes, footnotes, _audit = convert(tmp_path, [
+        ('One', '<p>The peasants gathered wood as they always had. <a href="p000.xhtml#p000-n1">[1]</a></p>'
+                '<h3>Notes</h3>'
+                '<p><a id="p000-n1"></a><span class="term">1</span> Customary rights to fallen wood.</p>'),
+        ('Two', '<p>A paragraph opening the next page must never become part of the last note.</p>'
+                '<p>Nor may the one after it, however short the page is.</p>')])
+    got = linked(nodes, footnotes)
+    assert len(got) == 1 and got[0][1] == 'Customary rights to fallen wood.', got

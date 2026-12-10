@@ -642,6 +642,31 @@ it('flags one number opening two different notes, not one note cited twice', fun
     expect(array_count_values(detectors($r))['duplicate_note_number'] ?? 0)->toBe(1);
 });
 
+it('reads a note copied for each marker that cites it as ONE note (Trotsky\'s War and the International, 2026-12-09)', function () {
+    // "Alsace-Lorraine: See note 9" — the converter gives that in-note marker its own footnote row
+    // holding note 9's text. Number 9 then opens two ids, but one note.
+    $r = (new ConversionLint)->lintBook([
+        lintNode('100', '<p>Revolutions and wars<sup class="footnote-ref" fn-count-id="9" id="Fn9">9</sup> shaped the nation-state.</p>'),
+        lintNode('200', '<p>Alsace-Lorraine<sup class="footnote-ref" fn-count-id="24" id="Fn24">24</sup> was annexed.</p>'),
+    ], [
+        'Fn9'   => '<p>Revolutions and wars: (a) 1789–1815: The French Revolutionary Wars.</p>',
+        'Fn24'  => '<p>Alsace-Lorraine: See note<sup class="footnote-ref" fn-count-id="9" id="Fn9b">9</sup>.</p>',
+        'Fn9b'  => '<p>Revolutions and wars: (a) 1789–1815: The French Revolutionary Wars.</p>',
+    ]);
+    expect(detectors($r))->not->toContain('duplicate_note_number')
+        ->and(detectors($r))->not->toContain('lost_link_text');
+});
+
+it('does not read a note-to-note marker as a deleted word, but still finds a real hole beside one', function () {
+    // Draper: "Peretz (<a href="#n1">n1</a>)" became "Peretz (ref.¹)". Stripped of its marker it
+    // read "Peretz ()" — 127 false "words deleted with a link" on the reconvert.
+    $nodes = [lintNode('100', '<p>The land was taken.<sup class="footnote-ref" fn-count-id="8" id="Fn8">8</sup></p>')];
+    $ok = (new ConversionLint)->lintBook($nodes, ['Fn8' => '<p>Peretz (ref.<sup class="footnote-ref" fn-count-id="1" id="Fn1b">1</sup>), v. II, p. 229.</p>']);
+    expect(detectors($ok))->not->toContain('lost_link_text');
+    $hole = (new ConversionLint)->lintBook($nodes, ['Fn8' => '<p>Peretz (), v. II, p. 229.</p>']);
+    expect(detectors($hole))->toContain('lost_link_text');
+});
+
 it('flags a typeset rule promoted to a heading, never a heading with words', function () {
     $r = (new ConversionLint)->lintBook([
         lintNode('100', '<h4>____________</h4>'),
@@ -708,4 +733,20 @@ it('leaves real accents, prose about an archive, a notes section with notes, and
         lintNode('7', $long),
     ]);
     expect(detectors($r))->toBe([]);
+});
+
+it('does not list a quotation the source marks as one, however it opens (2026-12-09)', function () {
+    // marxists.org sets a displayed quotation as p.quoteb and the converter sets it as a blockquote.
+    // One that completes its lead-in has the false-blockquote shape; the maintainer checked one and
+    // it was real — all 63 on the reconvert were this. Same text both times: only the class differs.
+    $lead = 'Underrepresentation of alternative voices: Alternative voices are less heard or read on the Internet than Mainstream ones. The assignment of';
+    $quote = 'domain names (such as microsoft.com) has been commodified. Formerly the state-owned National Science Foundation was in control.';
+    $nodes = [lintNode('100', "<p>{$lead}</p>"), lintNode('200', "<blockquote><p>{$quote}</p></blockquote>")];
+
+    $quoted = witness("<p>{$lead}</p>\n<p class=\"quoteb\">{$quote}</p>");
+    expect(detectors((new ConversionLint)->lintBook($nodes, null, $quoted)))->not->toContain('fragment_blockquote');
+
+    // …a blockquote the source did NOT mark as a quotation is still listed.
+    $plain = witness("<p>{$lead}</p>\n<p>{$quote}</p>");
+    expect(detectors((new ConversionLint)->lintBook($nodes, null, $plain)))->toContain('fragment_blockquote');
 });
