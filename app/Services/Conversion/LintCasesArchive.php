@@ -39,6 +39,13 @@ class LintCasesArchive
 
     private const TTL_SECONDS = 86400;
 
+    /**
+     * A finished archive stays on disk this long, or until the page that fetched it says it saved
+     * it (`release`). It used to be deleted the moment it was handed over, so a transfer that died
+     * on the way left nothing to fetch and the next press rebuilt everything (prod 2026-12-10).
+     */
+    public const KEEP_SECONDS = 1800;
+
     public function __construct(private ConversionLintReport $report)
     {
     }
@@ -91,16 +98,39 @@ class LintCasesArchive
             return ['state' => self::BUILDING, 'seconds' => $age,
                     'done' => (int) ($state['done'] ?? 0), 'total' => (int) ($state['total'] ?? 0)];
         }
-        if ($state['state'] === self::READY && ! is_file((string) ($state['path'] ?? ''))) {
-            return ['state' => self::NONE];
+        if ($state['state'] === self::READY) {
+            if (! is_file((string) ($state['path'] ?? ''))) {
+                return ['state' => self::NONE];
+            }
+            if (time() - (int) ($state['ready_at'] ?? 0) > self::KEEP_SECONDS) {
+                $this->release($key);
+
+                return ['state' => self::NONE];
+            }
         }
         unset($state['started_at']);
 
         return $state;
     }
 
+    /** The page saved the archive (or it has been kept long enough): delete it and start afresh next time. */
+    public function release(string $key): void
+    {
+        $state = cache()->get($key);
+        if (is_array($state) && ($state['state'] ?? null) === self::READY) {
+            @unlink((string) ($state['path'] ?? ''));
+        }
+        cache()->forget($key);
+    }
+
     public function markBuilding(string $key): void
     {
+        // Archives no page ever released: anything past its keep, whatever its build key was.
+        foreach (glob(storage_path('app/book-exports/lint-cases-*.tar')) ?: [] as $old) {
+            if (time() - (int) @filemtime($old) > self::KEEP_SECONDS) {
+                @unlink($old);
+            }
+        }
         $this->put($key, ['state' => self::BUILDING, 'started_at' => time(), 'done' => 0, 'total' => 0]);
     }
 
@@ -256,6 +286,7 @@ class LintCasesArchive
 
         $this->put($key, [
             'state'    => self::READY,
+            'ready_at' => time(),
             'path'     => $outer,
             'filename' => "lint-cases-{$scope->slug}.tar",
             'bytes'    => (int) @filesize($outer),

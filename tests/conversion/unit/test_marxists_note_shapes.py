@@ -924,3 +924,150 @@ def test_a_page_that_follows_its_last_note_is_not_taken_into_it(tmp_path):
                 '<p>Nor may the one after it, however short the page is.</p>')])
     got = linked(nodes, footnotes)
     assert len(got) == 1 and got[0][1] == 'Customary rights to fallen wood.', got
+
+
+def test_a_note_that_cites_another_note_by_word_is_not_a_wrong_link(tmp_path):
+    # Trotsky, The War and the International, note 14: "4th August 1914: See <a>note 9</a>. On June 28…".
+    # The book keeps "See note" + the marker; the check read the note as "See ." and listed its
+    # correct link as opening a different note.
+    r = _fidelity(tmp_path, [('Page',
+        '<p>Russia was preparing for war long before the assassination at Sarajevo.<a href="p000.xhtml#p000-b9" id="p000-a9">[9]</a> '
+        'It was certainly not out of consideration for the liberating mission of the Habsburgs. Until August 1914<a href="p000.xhtml#p000-b14" id="p000-a14">[14]</a> the parties held.</p>'
+        '<p class="note"><a href="p000.xhtml#p000-a9" id="p000-b9">[9]</a> <strong>Sarajevo:</strong> The capital of Bosnia, annexed by Austria in 1908.</p>'
+        '<p class="note"><a href="p000.xhtml#p000-a14" id="p000-b14">[14]</a> <strong>4th August 1914:</strong> See <a href="p000.xhtml#p000-b9">note 9</a>. '
+        'On June 28, 1914 a Bosnian student Gavrilo Princip assassinated Austrian Archduke Franz Ferdinand.</p>')])
+    assert not r['wrong_note'], r['wrong_note']
+
+
+def test_a_marker_whose_note_the_page_never_transcribed_is_printed_unlinked(tmp_path):
+    # Lukács, Democratisation Today and Tomorrow: the last page ends in bare anchors for notes 33-47,
+    # none of them transcribed. [34] was a live link that opened nothing.
+    nodes, _f, _a = convert(tmp_path, [('Page',
+        '<p>So far, we have attempted to clarify in outline just one group of consequences.<a href="p000.xhtml#p000-n34">[34]</a> '
+        'It is only after this economic upheaval that the process can begin.</p>'
+        '<p>The degree to which that future is reached rests on the communist movement.</p>\n'
+        '<a id="p000-n34">\u00a0</a>')])
+    body = next(n for n in nodes if 'one group of consequences' in n)
+    assert '[34]' in text(body)
+    assert '<a ' not in body or 'n34' not in body
+    assert all(text(n) for n in nodes), nodes      # the orphaned anchors are not empty nodes
+
+
+def test_a_notes_heading_left_only_with_moved_note_placeholders_goes(tmp_path):
+    # Lenin, One Step Forward, Two Steps Back: the page sets its notes beside their paragraphs and its
+    # Notes section holds only "this footnote has been moved into the body" placeholders.
+    nodes, footnotes, _a = convert(tmp_path, [('Page',
+        '<p>In each of these stages the circumstances of the struggle are materially different, and the struggle gives place '
+        'to an all-pervading squabble<sup class="enote"><a href="p000.xhtml#p000-fw1" id="p000-bk1">[1]</a></sup>\n'
+        '<span class="footnote-as-sidebar">\n<sup class="endnote"><a href="p000.xhtml#p000-bk1" id="p000-fw1">[1]</a></sup> '
+        'The difficult problem of drawing a line between squabbling and differences of principle now solves itself.\n</span>\n'
+        ' in which nothing is decided.</p>\n'
+        '<p>One step forward, two steps back. It happens in the lives of individuals.</p>\n'
+        '<hr class="section"/>\n<h3>Notes</h3>\n'
+        '<p class="endnote"><sup class="endnote"><a href="p000.xhtml#p000-bk1">[1]</a></sup><em>Note: This footnote has been moved into the body of the document.</em> </p>\n'
+        '<p class="margin-bottom"> </p>'),
+        ('Next', '<h1>Appendix</h1><p>The appendix opens with a paragraph of its own words.</p>')])
+    assert not any(text(n) == 'Notes' for n in nodes), [text(n)[:40] for n in nodes]
+    assert not any('moved into the body' in text(n) for n in nodes)
+
+
+def test_a_notes_heading_whose_notes_are_real_stays(tmp_path):
+    nodes, _f, _a = convert(tmp_path, [('Page',
+        '<p>The congress met in the summer of that year.<sup class="endnote"><a href="p000.xhtml#p000-n1" id="p000-f1">[1]</a></sup> It argued.</p>\n'
+        '<h3>Notes</h3>\n'
+        '<p class="endnote"><sup class="endnote"><a href="p000.xhtml#p000-f1" id="p000-n1">[1]</a></sup> See Minutes of the Second Congress, p. 20.</p>')])
+    assert any(text(n) == 'Notes' for n in nodes)
+
+
+def test_untagged_page_titles_take_their_contents_level(tmp_path):
+    # Engels, The Condition of the Working Class in England: each page titles itself at its own level
+    # (h1 here, h3 there) with no id, so the toc.ncx leveller matched too few headings to act and the
+    # contents mixed levels for sibling chapters.
+    pages = [('Preface to the American Edition', '<h1>Preface to the American Edition</h1><p>' + 'The words of the preface. ' * 8 + '</p><h3>The Labor Movement in America</h3><p>' + 'Its words. ' * 10 + '</p>'),
+             ('Preface to the English Edition', '<h1>Preface to the English Edition</h1><p>' + 'The words of the preface. ' * 8 + '</p>'),
+             ('Preface to the Second German Edition', '<h3>Preface to the Second German Edition</h3><p>' + 'The words of the preface. ' * 8 + '</p>'),
+             ('Introduction', '<h1>Introduction</h1><p>' + 'The words of the introduction. ' * 8 + '</p>')]
+    nodes, _f, _a = convert(tmp_path, pages)
+    level = {text(n): n[1:3] for n in nodes if re.match(r'<h[1-6]', n)}
+    titles = ['Preface to the American Edition', 'Preface to the English Edition', 'Preface to the Second German Edition', 'Introduction']
+    assert len({level[t] for t in titles}) == 1, level
+    assert level['The Labor Movement in America'] > level['Introduction'], level
+
+
+def test_a_contents_link_lands_on_a_page_that_opens_with_a_paragraph(tmp_path):
+    # Letters of Marx and Engels: 1840: four letters open with their "Source: MECW…" paragraph, not a
+    # heading, and the page's landing id was dropped with that paragraph's own id.
+    nodes, _f, _a = convert(tmp_path, [
+        ('Letters', '<h1>Letters of Marx and Engels: 1840</h1><p><a class="mecw" href="p001.xhtml">Engels To Marie Engels. August 4</a></p>'),
+        ('To Marie Engels', '<p class="information"><span class="info">Source</span>: MECW Volume 2, p. 501</p><p>Dear Marie, now I must tell you at once that the letter came.</p>')])
+    link = next(n for n in nodes if 'August 4' in n)
+    target = re.search(r'href="#([^"]+)"', link).group(1)
+    assert any(f'id="{target}"' in n for n in nodes if n is not link), target
+
+
+def test_an_archive_and_index_footer_is_not_the_book(tmp_path):
+    # Roy, The Awakening of the East: the page closes on links to the author's archive, a subject
+    # page and a periodical's index — "MN Roy Archive | Marxism and Anti-Imperialism in India  The Call Index".
+    nodes, _f, _a = convert(tmp_path, [('Page',
+        '<p>So, the awakening of the East is perhaps the fifth act of the World Revolution.</p>\n<p> </p>\n'
+        '<h4><a href="https://www.marxists.org/archive/roy/index.htm">MN Roy Archive</a>  |  '
+        '<a href="https://www.marxists.org/subject/india/index.htm">Marxism and Anti-Imperialism in India </a> <br/> '
+        '<a href="https://www.marxists.org/history/international/social-democracy/call/index.htm">The Call Index</a></h4>')])
+    assert not any('Roy Archive' in text(n) or 'Call Index' in text(n) for n in nodes), [text(n) for n in nodes]
+
+
+def test_a_marker_whose_href_names_the_wrong_note_opens_the_note_its_label_and_backlink_name(tmp_path):
+    # Draper, The Hidden History of the Equal Rights Amendment: marker [5] links #n4 (a typo), while
+    # note 5 prints "5." and links back to the marker. Followed as written, [5] opened note 4.
+    nodes, footnotes, _a = convert(tmp_path, [('Page',
+        '<p>The Bureau surveyed the street car conductors of that year.<sup class="enote"><a href="p000.xhtml#p000-n4" id="p000-f4">[4]</a></sup> '
+        'Adjustments have been made, as in the elimination of night work for women.<sup class="enote"><a href="p000.xhtml#p000-n4" id="p000-f5">[5]</a></sup></p>\n'
+        '<h3>Notes</h3>\n'
+        '<p class="note"><a href="p000.xhtml#p000-f4" id="p000-n4">4.</a> Women’s Bureau Bulletin, No. 11, Women Street Car Conductors and Ticket Agents, Washington, D.C., 1921.</p>\n'
+        '<p class="note"><a href="p000.xhtml#p000-f5" id="p000-n5">5.</a> This passage is from Bulletin, No. 11, the first listed in the preceding note.</p>')])
+    pairs = linked(nodes, footnotes)
+    assert any('first listed in the preceding note' in t for _m, t in pairs), pairs
+    assert sum('Women Street Car Conductors' in t for _m, t in pairs) == 1, pairs
+
+
+def test_the_breadcrumb_over_a_page_is_not_the_book(tmp_path):
+    # Draper, The Hidden History of the ERA: "MIA > Archive > Draper > E.R.A" over every page.
+    nodes, _f, _a = convert(tmp_path, [('Page',
+        '<p class="toplink"><a href="https://www.marxists.org/index.htm">MIA</a>  &gt;  '
+        '<a href="https://www.marxists.org/archive/index.htm">Archive</a>  &gt;  '
+        '<a href="https://www.marxists.org/archive/draper/index.htm">Draper</a></p>'
+        '<h1>1. The Two Kinds of Feminism</h1><p>The E.R.A. was first proposed in 1923 by the National Woman’s Party.</p>')])
+    assert not any('Archive' in text(n) and 'Draper' in text(n) for n in nodes), [text(n) for n in nodes]
+
+
+def test_a_contents_entry_carrying_a_note_keeps_the_contents_list_out_of_the_outline(tmp_path):
+    # Marx's Mathematical Manuscripts: the unlinked contents list stopped at its first entry carrying a
+    # note marker and left the rest as empty headings; the entry's note is cited from nowhere else.
+    r = _fidelity(tmp_path, [('Contents',
+        '<h1>Marx’s Mathematical Manuscripts</h1>'
+        '<h2>Table of Contents</h2>\n<h3>The Manuscripts</h3>\n<h4>Two Manuscripts on Differential Calculus</h4>\n'
+        '<h4>On the history of Differential Calculus<sup class="enote"><a href="p000.xhtml#p000-n1" id="p000-f1">1</a></sup></h4>\n'
+        '<h4>Taylor’s Theorem, MacLaurin’s Theorem and Lagrange’s Theory of Derived Functions</h4>\n'
+        '<h4>Hegel on Calculus</h4>\n'
+        '<p class="note"><a href="p000.xhtml#p000-f1" id="p000-n1">1.</a> With his manuscript On the Differential, Marx fulfilled a promise to write.</p>'),
+        ('Publisher', '<h1>Publisher’s Note</h1><p>The major part of this volume has been translated from the Russian edition of 1968.</p>')])
+    nodes = [json.loads(l)['content'] for l in (tmp_path / 'nodes.jsonl').read_text().splitlines() if l.strip()]
+    heads = [text(n) for n in nodes if re.match(r'<h[1-6]', n)]
+    assert 'Hegel on Calculus' not in heads and 'Table of Contents' not in heads, heads
+    assert any('On the history of Differential Calculus' in text(n) for n in nodes)   # kept, as a paragraph
+    assert not r['lost_text'], r['lost_text']
+
+
+def test_a_link_to_a_page_that_opens_with_a_breadcrumb_still_lands(tmp_path):
+    # Draper, The Hidden History of the ERA: "as discussed in the <a href="p001.xhtml">Preface</a>" landed
+    # on the Preface page's breadcrumb, which is removed as a nav line — and the link went with it.
+    crumb = ('<p class="toplink"><a href="https://www.marxists.org/index.htm">MIA</a> &gt; '
+             '<a href="https://www.marxists.org/archive/index.htm">Archive</a> &gt; '
+             '<a href="https://www.marxists.org/archive/draper/index.htm">Draper</a></p>')
+    nodes, _f, _a = convert(tmp_path, [
+        ('One', crumb + '<h1>1. The Two Kinds of Feminism</h1><p>Professor Hewlett, as discussed in the <a href="p001.xhtml">Preface</a>, uses the term otherwise.</p>'),
+        ('Preface', crumb + '<h1>Preface: A Personal View</h1><p>This book began as a talk given in Berkeley in the late 1970s.</p>')])
+    link = next(n for n in nodes if 'as discussed in the' in n)
+    m = re.search(r'href="#([^"]+)"[^>]*>Preface', link)
+    assert m, link
+    assert any(f'id="{m.group(1)}"' in n for n in nodes if n is not link)

@@ -390,6 +390,14 @@ class GenerateNodeChunks(DocPass):
             if rewrite:
                 img_tag['src'] = f'{media_prefix}{src}'
 
+        # Every id an in-page link points at. A block's own id is overwritten with its node number
+        # below, so one that something LINKS to is kept as an anchor inside it — not only on headings.
+        # A stitched page's link target is its first printing block (`p004_page-top`), and for four of
+        # the Letters of Marx and Engels: 1840 that block is a paragraph: the contents' links to those
+        # letters landed nowhere.
+        linked_ids = {a['href'][1:] for a in content_root.find_all('a', href=True)
+                      if a['href'].startswith('#') and len(a['href']) > 1}
+
         for node in content_root.find_all(recursive=False):
             if isinstance(node, NavigableString) and not node.strip(): continue
             start_line_counter += 1
@@ -442,7 +450,8 @@ class GenerateNodeChunks(DocPass):
             if original_id and (
                 (node.name == 'li' and node.find('a', attrs={'fn-count-id': True})) or
                 (node.name == 'p' and node.find('a', class_='bib-entry')) or
-                (node.name and node.name.startswith('h'))
+                (node.name and node.name.startswith('h')) or
+                (original_id in linked_ids and node.name not in ('hr', 'br', 'img'))
             ):
                 # Only add anchor if original_id was not already numerical
                 if not original_id.isdigit():

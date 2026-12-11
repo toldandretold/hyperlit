@@ -378,7 +378,7 @@ it('flags an ordinary in-page link whose target is in no node, never one that la
 
 function witness(string $html): array
 {
-    $source = ['blocks' => [], 'headings' => [], 'bare_sups' => []];
+    $source = ['blocks' => [], 'headings' => [], 'bare_sups' => [], 'quotes' => []];
     \App\Services\Conversion\SourceWitness::read($html, $source);
 
     return ['source' => $source];
@@ -576,9 +576,10 @@ it('does not call a roman-numeral note or a page\'s single [note] a word marker 
     expect(array_count_values(detectors($r))['word_marker'] ?? 0)->toBe(1);       // only the name
 });
 
-it('attributes a quotation blockquote to the source when the source sets it as a block (connolly, labour, nationality and religion)', function () {
+it('does not list a quotation blockquote the source sets as a blockquote (connolly, labour, nationality and religion)', function () {
     // Stored as `<blockquote><p>observe…`: keyed after the first tag alone, the opening was empty and
-    // the source's own display quotation was charged to the converter.
+    // the source's own display quotation was charged to the converter. Then it was listed as the
+    // source's layout; the maintainer checked it and it is a real quotation (2026-12-11).
     $nodes = [
         lintNode('100', '<p id="100">Bishop Troy, the Catholic Bishop of Ossory, ordered the Catholics of his diocese to</p>'),
         lintNode('200', '<blockquote id="200">' . "\n" . '<p>observe a day’s fast and to humble himself in prayer that they might avert the divine wrath.</p></blockquote>'),
@@ -586,7 +587,7 @@ it('attributes a quotation blockquote to the source when the source sets it as a
     $source = witness('<p>…ordered the Catholics of his diocese to</p>' . "\n" . '<blockquote>' . "\n"
         . '<p class="fst">observe a day’s fast and to humble himself in prayer that they might avert the divine wrath.</p></blockquote>');
     $found = (new ConversionLint)->lintBook($nodes, null, $source)['findings'];
-    expect(ConversionLint::counts($found))->toBe(['fragment_blockquote@source' => 1]);
+    expect(ConversionLint::counts($found))->toBe([]);
 });
 
 it('does not read a printed note\'s empty id anchor as its marker still being a link (the communist manifesto)', function () {
@@ -749,4 +750,87 @@ it('does not list a quotation the source marks as one, however it opens (2026-12
     // …a blockquote the source did NOT mark as a quotation is still listed.
     $plain = witness("<p>{$lead}</p>\n<p>{$quote}</p>");
     expect(detectors((new ConversionLint)->lintBook($nodes, null, $plain)))->toContain('fragment_blockquote');
+});
+
+it('does not list a quotation the source sets as a <blockquote> element (connolly, draper)', function () {
+    // The witness keyed a source blockquote on nothing: its opening stopped at the <p> inside it, and
+    // that <p class="fst"> overwrote the class. Both were listed as false blockquotes; the maintainer
+    // checked each and it was real.
+    $lead = 'yet during that War of Independence, Bishop Troy, the Catholic Bishop of Ossory, ordered the Catholics of his diocese to';
+    $quote = 'observe a day’s fast and to humble himself in prayer that they might avert the divine wrath provoked by their American fellow-subjects.';
+    $nodes = [lintNode('100', "<p>{$lead}</p>"), lintNode('200', "<blockquote><p>{$quote}</p></blockquote>")];
+
+    $quoted = witness("<p class=\"fst\">{$lead}</p>\n<blockquote>\n<p class=\"fst\">{$quote}</p>\n</blockquote>");
+    expect(detectors((new ConversionLint)->lintBook($nodes, null, $quoted)))->not->toContain('fragment_blockquote');
+
+    // …the same paragraph set as plain text in the source is still listed (as the source's layout).
+    $plain = witness("<p class=\"fst\">{$lead}</p>\n<p class=\"fst\">{$quote}</p>");
+    expect(detectors((new ConversionLint)->lintBook($nodes, null, $plain)))->toContain('fragment_blockquote');
+});
+
+it('lists mis-decoded text the source page itself prints as the source\'s (lenin, cadets Â la struve)', function () {
+    $nodes = [lintNode('100', '<p>and the liberals on the other (and not only Cadets Â la Struve, but all the Cadets in general), are working systematically.</p>')];
+
+    $theirs = (new ConversionLint)->lintBook($nodes, null, witness('<p class="fst">and the liberals on the other (and not only Cadets Â la Struve, but all the Cadets in general), are working.</p>'))['findings'];
+    expect(ConversionLint::counts($theirs))->toBe(['mojibake@source' => 1]);
+
+    // The source prints "à la": the run is ours, and it stands.
+    $ours = (new ConversionLint)->lintBook($nodes, null, witness('<p>and the liberals on the other (and not only Cadets à la Struve, but all the Cadets in general).</p>'))['findings'];
+    expect(ConversionLint::counts($ours))->toBe(['mojibake' => 1]);
+});
+
+it('does not flag a long heading the source sets, when the source heading carries a note marker (walters, vol. 4)', function () {
+    $head = 'Postal telegram to Comrade Polonsky<sup class="footnote-ref" fn-count-id="37" id="Fn1_a">37</sup>, copies to Comrade Sklyansky, to the Commander-in-Chief and to the Chief of Staff of the Workers’ and Peasants’ Red Army, March 16, 1922';
+    $nodes = [lintNode('100', "<h4>{$head}</h4>"), lintNode('200', '<p>The telegram follows in full.</p>')];
+    $source = witness('<h4>Postal telegram to Comrade Polonsky <sup class="enote"><a href="#fw01" id="bk01"><span class="note">[1]</span></a></sup>, copies to Comrade Sklyansky, to the Commander-in-Chief and to the Chief of Staff of the Workers’ and Peasants’ Red Army, March 16, 1922</h4>');
+    expect(detectors((new ConversionLint)->lintBook($nodes, null, $source)))->not->toContain('long_heading');
+    expect(detectors((new ConversionLint)->lintBook($nodes)))->toContain('long_heading');
+});
+
+it('lists a run of paragraphs the source pages print twice as the source\'s (engels, two 1892 prefaces)', function () {
+    $paras = [
+        '“But the manufacturing monopoly of England is the pivot of the present social system of England. Even while that monopoly lasted, the markets could not keep pace.',
+        'The truth is this: during the period of England’s industrial monopoly the English working class have, to a certain extent, shared in the benefits of the monopoly.',
+        'And that is the reason why, since the dying-out of Owenism, there has been no Socialism in England. With the breakdown of that monopoly, the class will lose it.',
+        'Some of these words have since been fulfilled, and the rest is plainly on its way; the preface ends here with a sentence of its own words.',
+    ];
+    $nodes = [];
+    $line = 100;
+    foreach ([0, 1] as $copy) {
+        $nodes[] = lintNode((string) $line, '<h1>Preface ' . ($copy + 1) . '</h1>');
+        $line += 100;
+        foreach ($paras as $p) {
+            $nodes[] = lintNode((string) $line, "<p>{$p}</p>");
+            $line += 100;
+        }
+    }
+    $page = implode("\n", array_map(fn ($p) => "<p class=\"indentb\">{$p}</p>", $paras));
+
+    $twice = (new ConversionLint)->lintBook($nodes, null, witness("<h1>Preface 1</h1>{$page}\n<h1>Preface 2</h1>{$page}"))['findings'];
+    expect(ConversionLint::counts($twice))->toBe(['repeated_passage@source' => 1]);
+
+    $once = (new ConversionLint)->lintBook($nodes, null, witness("<h1>Preface 1</h1>{$page}"))['findings'];
+    expect(ConversionLint::counts($once))->toBe(['repeated_passage' => 1]);
+});
+
+it('does not offer a letter\'s date line as running-head chrome (trotsky, in defense of marxism)', function () {
+    $nodes = [];
+    for ($i = 0; $i < 12; $i++) {
+        $nodes[] = lintNode((string) (100 * ($i + 1)), '<p>The paragraph number ' . $i . ' of the letter, long enough to be prose and to end on its own full stop.</p>');
+    }
+    $nodes[] = lintNode('1300', '<p>January 7, 1940</p>');
+    $nodes[] = lintNode('1400', '<p>Coyoacan, April 2, 1940</p>');
+    $nodes[] = lintNode('1500', '<p>Fourth International, May 1940, page 12</p>');
+    $chrome = (new ConversionLint)->lintBook($nodes)['chrome_candidates'];
+    expect($chrome)->not->toContain('January #, ####')->not->toContain('Coyoacan, April #, ####');
+    expect($chrome)->toContain('Fourth International, May ####, page ##');   // a periodical's running foot still is
+});
+
+it('does not read a lettered link to a page of the work as a note marker (draper, appendixes A and B)', function () {
+    $r = (new ConversionLint)->lintBook([
+        lintNode('100', '<p>We will come back to its work in <em>Appendixes <a href="#p014_page-top">A</a> and <a href="#p015_page-top">B</a></em>.</p>'),
+        lintNode('200', '<h4><a id="p014_page-top"></a>Appendix</h4>'),
+        lintNode('300', '<p>Elsewhere the source printed a marker it never linked.<a href="#n9">9</a> And the text goes on.</p>'),
+    ]);
+    expect(array_count_values(detectors($r))['unconverted_note_link'] ?? 0)->toBe(1);
 });

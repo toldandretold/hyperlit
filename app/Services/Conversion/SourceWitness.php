@@ -25,7 +25,7 @@ class SourceWitness
     private const BLOCKS = 'p|li|h[1-6]|blockquote|dd|dt|td|th|div|pre|caption|figcaption';
 
     /**
-     * @return array{blocks: array<string, string>, headings: list<string>, bare_sups: array<string, true>}|null
+     * @return array{blocks: array<string, string>, headings: list<string>, bare_sups: array<string, true>, quotes?: array<string, true>, mojibake?: array<string, true>, block_counts?: array<string, int>}|null
      *         null when the book has no born-digital source on disk
      */
     public static function for(string $book): ?array
@@ -35,7 +35,7 @@ class SourceWitness
             return null;
         }
 
-        $out = ['blocks' => [], 'headings' => [], 'bare_sups' => []];
+        $out = ['blocks' => [], 'headings' => [], 'bare_sups' => [], 'quotes' => [], 'mojibake' => [], 'block_counts' => []];
         foreach ($documents as $html) {
             self::read($html, $out);
         }
@@ -43,7 +43,7 @@ class SourceWitness
         return $out;
     }
 
-    /** @param array{blocks: array<string, string>, headings: list<string>, bare_sups: array<string, true>} $out */
+    /** @param array{blocks: array<string, string>, headings: list<string>, bare_sups: array<string, true>, quotes?: array<string, true>, mojibake?: array<string, true>, block_counts?: array<string, int>} $out */
     public static function read(string $html, array &$out): void
     {
         // Every block's opening words. A paragraph of the converted book that opens the same way
@@ -52,6 +52,12 @@ class SourceWitness
             foreach ($m[0] as [$tag, $at]) {
                 $opening = self::opening(substr($html, $at + strlen($tag), 600));
                 if (strlen($opening) >= 8) {
+                    // How often the source prints a block opening this way: a passage the source
+                    // itself repeats (one article quoted in two prefaces) is not a page stitched twice.
+                    // Counted per opening tag, so a <blockquote><p> pair counts once.
+                    if (stripos($tag, '<blockquote') !== 0 && stripos($tag, '<div') !== 0) {
+                        $out['block_counts'][$opening] = ($out['block_counts'][$opening] ?? 0) + 1;
+                    }
                     // The block's styling class, kept so a block the source starts mid-sentence can
                     // say WHICH style did it ("" when unstyled; never null, so isset() still works).
                     $class = preg_match('/\bclass="([^"]*)"/i', $tag, $cm) ? trim($cm[1]) : '';
@@ -59,14 +65,38 @@ class SourceWitness
                         $out['blocks'][$opening] = $class;
                     }
                 }
+                // A source <blockquote> keys on nothing above: its opening stops at the <p> inside it,
+                // and that <p class="fst"> then overwrites the class. So its quoted text is recorded
+                // on its own — Connolly's "observe a day's fast…" and Draper's "came mostly from the
+                // big-bourgeois circles…" are quotations the SOURCE sets inside their lead-in sentence,
+                // and both were listed as false blockquotes and checked by hand only to be real.
+                if (stripos($tag, '<blockquote') === 0) {
+                    $inner = preg_replace('/^(?:\s*<(?:p|div)\b[^>]*>)+/i', '', substr($html, $at + strlen($tag), 600)) ?? '';
+                    $quoted = self::opening($inner);
+                    if (strlen($quoted) >= 8) {
+                        $out['quotes'][$quoted] = true;
+                    }
+                }
             }
         }
         if (preg_match_all('/<(h[1-6])\b[^>]*>(.*?)<\/\1>/is', $html, $m)) {
             foreach ($m[2] as $inner) {
-                $folded = self::fold($inner);
+                // Without its note marker, as the lint reads the book's heading: "Postal telegram to
+                // Comrade Polonsky [1], copies to …" (Walters' Military Writings vol. 4) folded with its
+                // "1" and never matched the book's renumbered heading, so the source's own long title
+                // was listed as a paragraph promoted to a heading.
+                $folded = self::fold(preg_replace('/<sup\b[^>]*>.*?<\/sup>/is', '', $inner) ?? $inner);
                 if (strlen($folded) >= 8) {
                     $out['headings'][] = $folded;
                 }
+            }
+        }
+        // Mis-decoded text the source page itself prints ("Cadets Â la Struve", Lenin): the book
+        // carried it over faithfully, and the lint should say whose it is.
+        $plain = html_entity_decode(strip_tags($html), ENT_QUOTES | ENT_HTML5, 'UTF-8');
+        if (preg_match_all(ConversionLint::MOJIBAKE, $plain, $m, PREG_OFFSET_CAPTURE)) {
+            foreach ($m[0] as [$run, $at]) {
+                $out['mojibake'][ConversionLint::mojibakeKey(substr($plain, 0, $at), $run)] = true;
             }
         }
         // A raised number the source never linked to anything.

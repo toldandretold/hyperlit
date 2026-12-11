@@ -27,7 +27,7 @@ import re
 
 from bs4 import BeautifulSoup, NavigableString, Tag
 
-from shared.site_furniture import is_nav_block
+from shared.site_furniture import is_nav_block, unlinked_contents_run
 
 WITNESS_FILE = 'source_witness.json'
 FIDELITY_FILE = 'source_fidelity.json'
@@ -171,7 +171,16 @@ def build_witness(pages):
         body = soup.body or soup
         witness['images'] += len(body.find_all('img'))
         blocks = []
+        # An unlinked contents list the normaliser removes (its entries, never the ones it keeps).
+        dropped = set()
+        for h in body.find_all(['h1', 'h2', 'h3', 'h4', 'h5', 'h6']):
+            found = unlinked_contents_run(h)
+            if found:
+                run, kept = found
+                dropped.update(id(x) for x in [h] + run if not any(x is k for k in kept))
         for el in _leaf_blocks(body):
+            if id(el) in dropped:
+                continue
             if 'updat' in (el.get('class') or []):
                 continue                    # the page footer the normaliser removes ("Last updated on…")
             if is_nav_block(el):
@@ -238,7 +247,7 @@ def _note_text(block, target, targets):
     """The note `target` opens: from it to the next note's anchor or line break inside the same block.
     One block can hold a whole run of notes (Marx's Mathematical Manuscripts: a page's notes in one
     `<p>` split by `<br/>`), and the block's whole text is then every note at once."""
-    started, parts = False, []
+    started, parts, worded = False, [], set()
     for node in block.descendants:
         if not started:
             started = node is target
@@ -251,7 +260,18 @@ def _note_text(block, target, targets):
             if node.get('id') in targets and node is not target:
                 break
             continue
-        if not _printed(node) or any(_is_marker_el(p) for p in node.parents if p is not block and isinstance(p, Tag)):
+        if not _printed(node):
+            continue
+        hidden = [p for p in node.parents if p is not block and isinstance(p, Tag) and _is_marker_el(p)]
+        if hidden:
+            # "See <a href="#b9">note 9</a>" inside a note: the book keeps the WORD beside the marker
+            # it makes, as _block_text does for a whole block. Dropped whole here, Trotsky's note 14
+            # ("4th August 1914: See note 9.") read "See ." against the book's "See note." and its
+            # correct link was listed as opening the wrong note.
+            word = _cross_ref_word(hidden[-1])
+            if word and id(hidden[-1]) not in worded:
+                worded.add(id(hidden[-1]))
+                parts.append(f' {word} ')
             continue
         parts.append(str(node))
     text = re.sub(r'\s+', ' ', ''.join(parts)).strip()

@@ -1670,3 +1670,27 @@ test('a sample can be narrowed to chosen kinds, with several lanes of each', fun
     // a kind nothing has: an empty sample, not everything
     expect($sampled('&kinds=no_such_kind&per=5'))->toBe([]);
 });
+
+test('a finished cases archive survives a broken transfer: the next press fetches it again until the page releases it', function () {
+    // It used to be deleted the moment it was handed over, so a download that died on the way left
+    // nothing to fetch and the next press rebuilt the whole archive (prod 2026-12-10).
+    $this->loginUser(['is_admin' => true]);
+    $journal = jconSeedJournal();
+    $a = jconSeedArticle($journal->id, [], [['foundation_source' => 'canonical_pdf_vacuum', 'timestamp' => 1000]]);
+    jconSeedNodes($a['books']['canonical_pdf_vacuum'], jconBrokenNodes());
+    $this->getJson("/api/maintainer/journal-import/{$journal->slug}/lint")->assertOk();
+    $url = "/api/maintainer/journal-import/{$journal->slug}/lint/cases?sample=1";
+
+    $first = $this->get($url)->assertOk()->baseResponse->getFile()->getPathname();
+    expect(is_file($first))->toBeTrue();
+
+    \Illuminate\Support\Facades\Queue::fake();
+    $again = $this->get($url)->assertOk()->baseResponse->getFile()->getPathname();
+    expect($again)->toBe($first);
+    \Illuminate\Support\Facades\Queue::assertNothingPushed();          // fetched again, not rebuilt
+
+    $this->get($url . '&release=1')->assertNoContent();
+    expect(is_file($first))->toBeFalse();
+    $this->getJson($url)->assertStatus(202);                           // released: the next press builds afresh
+    \Illuminate\Support\Facades\Queue::assertPushed(\App\Jobs\BuildLintCasesJob::class, 1);
+});

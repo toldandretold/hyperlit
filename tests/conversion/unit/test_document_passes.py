@@ -87,6 +87,20 @@ def test_split_ignores_an_institution_shaped_continuation_line(tmp_path):
     assert len(ctx.soup.find_all('p')) == 1
 
 
+def test_split_leaves_a_hard_wrapped_body_paragraph_whole(tmp_path):
+    """Kautsky, The Lessons of the October (marxists.org): a body paragraph hard-wrapped right after
+    an initial — "…published by E." / "Laub, Berlin)." — has the entry-boundary shape, and the
+    paragraph was cut in two with its note marker on a stub of its own. A crammed bibliography
+    opens with an entry; this paragraph does not."""
+    html = ('<body><p>At one point he even talks in all seriousness about compiling a\n'
+            '"manual of civil war" (p.68 of the German edition, published by E.\n'
+            'Laub, Berlin).<sup>[2]</sup></p></body>')
+    ctx = _ctx(tmp_path, html)
+    P.SplitBibliographyParagraphs().apply(ctx)
+    ps = ctx.soup.find_all('p')
+    assert len(ps) == 1 and 'Laub, Berlin' in ps[0].get_text()
+
+
 def test_split_keeps_each_entry_whole_when_the_crammed_entries_also_wrap(tmp_path):
     """A genuinely crammed block is split at the ENTRY BOUNDARIES, not at every newline — so a
     crammed block whose own entries are wrapped yields whole entries, not line fragments."""

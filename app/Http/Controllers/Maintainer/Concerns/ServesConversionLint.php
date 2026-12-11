@@ -144,6 +144,11 @@ trait ServesConversionLint
             'per'    => $request->has('per') ? (int) $request->query('per') : null,
         ];
         $buildKey = $archive->key($scope, $options);
+        if ($request->boolean('release')) {
+            $archive->release($buildKey);   // the page saved it
+
+            return response()->noContent();
+        }
 
         $state = $archive->status($buildKey);
         if ($state['state'] === LintCasesArchive::NONE) {
@@ -156,9 +161,9 @@ trait ServesConversionLint
         }
 
         if ($state['state'] === LintCasesArchive::READY) {
-            $archive->forget($buildKey);
-
-            return response()->download($state['path'], $state['filename'])->deleteFileAfterSend(true);
+            // Kept until the page releases it or LintCasesArchive::KEEP_SECONDS pass: a transfer that
+            // dies on the way is fetched again by the next press, not rebuilt.
+            return response()->download($state['path'], $state['filename']);
         }
         if ($state['state'] === LintCasesArchive::FAILED) {
             $archive->forget($buildKey);   // the next press starts afresh

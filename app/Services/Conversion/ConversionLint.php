@@ -73,7 +73,7 @@ class ConversionLint
      * Bump when a detector's behaviour changes: stored results (conversion_lint_results) carry
      * the version they were computed with and are recomputed when it moves.
      */
-    public const VERSION = 17;
+    public const VERSION = 18;
 
     /**
      * A finding's `cause`, when it is not the converter's doing: the source prints it this way.
@@ -89,7 +89,9 @@ class ConversionLint
      * plain layout, not a style we failed to carry over. marxists.org: `fst` is a section's first
      * paragraph, `information` / `context` are the page's header and editors' lines.
      */
-    public const PLAIN_SOURCE_CLASSES = ['fst', 'information', 'context', 'txt', 'text', 'body', 'para', 'noindent', 'calibre'];
+    // …and marxists.org's indented body paragraph (`p.indentc`, `p.indent`): whole numbered sections of
+    // C.L.R. James's World Revolution 1968 are set in it — prose, not a quotation.
+    public const PLAIN_SOURCE_CLASSES = ['fst', 'information', 'context', 'txt', 'text', 'body', 'para', 'noindent', 'calibre', 'indentc', 'indent'];
     /** Source classes marking a displayed quotation (marxists.org), which keep-notes mode sets as a blockquote. */
     public const QUOTE_SOURCE_CLASSES = ['quoteb', 'quote', 'quotec', 'quoted'];
     public const SOURCE_SUFFIX = '@source';
@@ -445,6 +447,12 @@ class ConversionLint
                             && (isset($headingAnchorIds[$hm[1]]) || isset($headingAnchorIds[rawurldecode($hm[1])]))) {
                         continue;
                     }
+                    // A link to a whole PAGE of the work lands on that page's landing anchor
+                    // (`p014_page-top`): "Appendixes <a>A</a> and <a>B</a>" (Draper's Hidden History)
+                    // is a cross-reference to two appendices, never a note marker.
+                    if (preg_match('/\bhref="#[^"]*page-top"/', $a[0][0])) {
+                        continue;
+                    }
                     $after = substr($node['html'], $a[0][1] + strlen($a[0][0]), 12);
                     if (preg_match('/^\d{1,3}$/', $label) && preg_match('/^[.)]\s+\p{Lu}/u', $after)) {
                         continue;
@@ -525,6 +533,10 @@ class ConversionLint
                     // ("Morgan concluded that the family ⏎ is the creature of…") is a real blockquote
                     // — the converter set it so on purpose. Listed, every one read as a false
                     // blockquote and was checked by hand only to be real (63 on the 2026-12-09 reconvert).
+                    // …and so is one the source sets as a <blockquote> element (Connolly, Draper).
+                    if ($tag === 'blockquote' && $source !== null && isset($source['quotes'][$openingKey])) {
+                        continue;
+                    }
                     if ($tag === 'blockquote' && array_intersect($srcClasses, self::QUOTE_SOURCE_CLASSES) !== []) {
                         continue;     // the last check in this loop
                     }
@@ -622,7 +634,7 @@ class ConversionLint
         foreach ($this->fidelityFindings($evidence['fidelity'] ?? [], $evidence['source_pages'] ?? [], $body) as $finding) {
             $findings[] = $finding;
         }
-        foreach ($this->sourceSiteFindings($body) as $finding) {
+        foreach ($this->sourceSiteFindings($body, $source) as $finding) {
             $findings[] = $finding;
         }
 
@@ -694,9 +706,10 @@ class ConversionLint
      * stitched in twice. Output-only, so they run on every book.
      *
      * @param list<array{startLine: string, html: string, tag: string, text: string}> $body
-     * @return list<array{detector: string, startLine: string, excerpt: string}>
+     * @param array<string, mixed>|null $source what the source pages carry (SourceWitness)
+     * @return list<array{detector: string, startLine: string, excerpt: string, cause?: string}>
      */
-    private function sourceSiteFindings(array $body): array
+    private function sourceSiteFindings(array $body, ?array $source = null): array
     {
         $out = [];
         $seen = [];          // folded paragraph => body index where it first appears
@@ -705,8 +718,15 @@ class ConversionLint
         foreach ($body as $i => $node) {
             $text = $node['text'];
             if (preg_match(self::MOJIBAKE, $text, $m, PREG_OFFSET_CAPTURE)) {
-                $out[] = ['detector' => 'mojibake', 'startLine' => $node['startLine'],
+                $finding = ['detector' => 'mojibake', 'startLine' => $node['startLine'],
                     'excerpt' => '…' . mb_substr(substr($text, max(0, $m[0][1] - 50)), 0, 140)];
+                // The source page itself prints it — "Cadets Â la Struve" is on marxists.org's own
+                // Development of Capitalism in Russia, a typo of the transcription, not a decoding
+                // of ours. Listed as the source's, never scored.
+                if (isset($source['mojibake'][self::mojibakeKey(substr($text, 0, $m[0][1]), $m[0][0])])) {
+                    $finding['cause'] = self::CAUSE_SOURCE;
+                }
+                $out[] = $finding;
             }
             if (mb_strlen($text) <= 90 && preg_match(self::SITE_FURNITURE, $text)) {
                 $out[] = ['detector' => 'site_furniture', 'startLine' => $node['startLine'], 'excerpt' => mb_substr($text, 0, 160)];
@@ -721,9 +741,16 @@ class ConversionLint
                 if (isset($seen[$key])) {
                     $run = ($prevSeen !== null && $seen[$key] === $prevSeen + 1) ? $prevRun + 1 : 1;
                     if ($run === self::REPEATED_RUN) {
-                        $out[] = ['detector' => 'repeated_passage', 'startLine' => $node['startLine'],
+                        $finding = ['detector' => 'repeated_passage', 'startLine' => $node['startLine'],
                             'excerpt' => self::REPEATED_RUN . ' paragraphs in a row printed again (first at '
                                 . $body[$seen[$key]]['startLine'] . '): ' . mb_substr($text, 0, 120)];
+                        // The source pages print it twice themselves: Engels' Condition of the Working
+                        // Class quotes his 1885 Commonweal article in both 1892 prefaces, each its own page.
+                        $opening = SourceWitness::opening(preg_replace('/^(?:\s*<[^>]+>)+/', '', $node['html']) ?? '');
+                        if (($source['block_counts'][$opening] ?? 0) >= 2) {
+                            $finding['cause'] = self::CAUSE_SOURCE;
+                        }
+                        $out[] = $finding;
                     }
                     $prevSeen = $seen[$key];
                 } else {
@@ -743,7 +770,7 @@ class ConversionLint
     private const REPEATED_RUN = 4;
 
     /** UTF-8 read as cp1252: a lead Â–ô then a continuation character ("â€™", "Ã¤", "â†’"). */
-    private const MOJIBAKE = '/(?:â€[™œ”“˜¦”\x{FFFD}]|â†[’“”]|Ã[\x{80}-\x{BF}¡-¿]|Â[«»°±·¼½¾¿ ])/u';
+    public const MOJIBAKE = '/(?:â€[™œ”“˜¦”\x{FFFD}]|â†[’“”]|Ã[\x{80}-\x{BF}¡-¿]|Â[«»°±·¼½¾¿ ])/u';
 
     /**
      * A source site's page furniture, as a whole paragraph: marxists.org's "Last updated on: 1.2.2005",
@@ -879,6 +906,12 @@ class ConversionLint
         }
 
         return false;
+    }
+
+    /** Identity of one mis-decoded run: the words just before it, and the run itself. */
+    public static function mojibakeKey(string $textBefore, string $run): string
+    {
+        return substr(self::fold(substr($textBefore, -60)), -20) . '|' . $run;
     }
 
     private static function fold(string $text): string
@@ -1263,6 +1296,12 @@ class ConversionLint
                 }
                 if (preg_match(self::PROVENANCE_LINE, $c)) {
                     continue;    // "Source: …; Transcribed: by …" — the archive's record of the text, printed once per piece
+                }
+                // "January 7, 1940" / "7 January 1940" / "Coyoacan, April 2, 1940": the date line of a
+                // letter or article, which every piece of a collection carries (Trotsky's In Defense of
+                // Marxism). Masked to "January #, ####" they all read as one repeated running head.
+                if (preg_match('/^(?:[\p{L} .\'’-]{1,40},\s*)?(?:\d{1,2}(?:st|nd|rd|th)?\s+)?(?:jan(?:uary)?|feb(?:ruary)?|mar(?:ch)?|apr(?:il)?|may|june?|july?|aug(?:ust)?|sept?(?:ember)?|oct(?:ober)?|nov(?:ember)?|dec(?:ember)?)\.?(?:\s+\d{1,2}(?:st|nd|rd|th)?)?,?\s+\d{4}\.?$/iu', $c)) {
+                    continue;
                 }
                 $out[] = preg_replace('/\d/', '#', $c);
             }

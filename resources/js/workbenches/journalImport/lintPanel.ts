@@ -209,13 +209,17 @@ async function downloadArchive(buttonId: string, url: string): Promise<void> {
       const blob = await resp.blob();
       const name = filenameFrom(resp, 'lint-cases.tar');
       saveBlob(blob, name);
+      // Saved: the server may delete it now. Until then it keeps the file, so a transfer that
+      // died on the way is fetched again by the next press instead of rebuilt.
+      void fetch(`${url}${url.includes('?') ? '&' : '?'}release=1`, { credentials: 'include' })
+        .then(drainResponse).catch(() => { /* kept on the server until it expires */ });
       const mb = (blob.size / 1_048_576).toFixed(1);
       downloadStatus(`✓ downloaded ${name} (${mb} MB, ${Math.round((Date.now() - started) / 1000)}s) — check your Downloads folder`);
       return;
     }
   } catch (err) {
     log.error('lint cases download failed', { url, err });
-    downloadStatus(`✗ lost contact with the server (${err instanceof Error ? err.message : String(err)}) — press again to pick the build back up`, true);
+    downloadStatus(`✗ the download broke off (${err instanceof Error ? err.message : String(err)}) — press again: the server keeps the finished archive for 30 minutes, so it is fetched again, not rebuilt`, true);
   } finally {
     window.clearInterval(timer);
     busyDownloads.delete(buttonId);

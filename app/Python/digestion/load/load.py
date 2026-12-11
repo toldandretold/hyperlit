@@ -142,6 +142,13 @@ class SplitBibliographyParagraphs(DocPass):
             starts = _entry_start_indices(line_texts)
             if len(starts) < 2:
                 continue
+            # A crammed bibliography OPENS with an entry too. A body paragraph does not, and one
+            # hard-wrapped at the wrong spot carries the boundary shape by accident: Kautsky's
+            # "…(p.68 of the German edition, published by E. ⏎ Laub, Berlin).[2]" reads as one
+            # entry closing on "E." and another opening "Laub, B…", and the paragraph was cut in
+            # two there — its note marker landing on a stub line of its own.
+            if not _opens_reference_entry(line_texts[0]):
+                continue
             # Split at the BOUNDARIES, not at every newline — a crammed block whose own entries
             # are also wrapped keeps each entry whole instead of being torn line by line.
             new_elements = []

@@ -84,10 +84,14 @@ import bleach
 from digestion.footnoteLinking.footnote_link_rules import link_epub_footnotes
 from ingestion.epub.styleProfiler import StyleProfiler, TocIndex, spine_id_prefix
 from shared.mojibake import repair_mojibake, repair_literal_entities
-from shared.site_furniture import is_nav_block
+from shared.site_furniture import is_nav_block, unlinked_contents_run
 
 # marxists.org's page footer, as a paragraph of its own: "Last updated on: 28.12.2006".
 # "Last updated on: 28.12.2006", "Last updated on 11 September 2020" — a date and nothing else.
+# The placeholder marxists.org leaves in a page's Notes section when it set the note beside its
+# paragraph instead (`<span class="footnote-as-sidebar">`): Lenin's One Step Forward, Two Steps Back.
+_MOVED_NOTE_PLACEHOLDER_RE = re.compile(r'^\W*(?:\[\w{1,4}\]\s*)?note:\s*this footnote has been moved into the body of the document\W*$', re.I)
+_NOTES_HEADING_TEXT_RE = re.compile(r'^\s*(?:end\s*)?notes?\s*$', re.I)
 _LAST_UPDATED_RE = re.compile(r'^\s*last\s+updated(?:\s+on)?\s*:?\s*[\w.,\/ -]{0,24}\d{4}\s*\.?\s*$', re.I)
 
 def _decompose_keeping_ids(el):
@@ -541,6 +545,13 @@ class EpubNormalizer:
                 self._log("\n--- Converting Footnotes ---")
                 self._progress(35, "epub_footnotes", "Detecting footnotes")
                 self._convert_footnotes()
+                if getattr(self, 'keep_notes', False):
+                    bare = self._unlink_markers_to_untranscribed_notes()
+                    if bare:
+                        self._log(f"Printed {bare} marker(s) whose note the source page never transcribed as plain text")
+                    emptied = self._drop_placeholder_notes_sections()
+                    if emptied:
+                        self._log(f"Removed {emptied} 'Notes' heading(s) whose notes the source moved into the body")
                 for el in self.combined_soup.find_all(attrs={'data-page-start': True}):
                     del el['data-page-start']
                 fn_count = len(self.results.get('footnotes_json', []))
@@ -663,6 +674,10 @@ class EpubNormalizer:
             # not carry — so a quotation that completes its lead-in sentence ("Morgan concluded that
             # the family ⏎ is the creature of the social system…", Draper) read as a sentence cut in
             # two, in the book and in the source pane alike.
+            self._mark_placeholder_notes_sections()
+            retargeted = self._retarget_mistyped_marker_links()
+            if retargeted:
+                self._log(f"Pointed {retargeted} marker(s) at the note their label and its backlink both name")
             quoted = self._wrap_quote_runs()
             if quoted:
                 self._log(f"Set {quoted} marxists.org quotation paragraph(s) as blockquotes")
@@ -700,23 +715,18 @@ class EpubNormalizer:
             # empty. The book's own outline is its contents.
             stripped_toc = 0
             for label in list(self.combined_soup.find_all(['h1', 'h2', 'h3', 'h4', 'h5', 'h6'])):
-                if label.parent is None or not re.match(r'^\s*(?:table of )?contents:?\s*$',
-                                                        label.get_text(' ', strip=True), re.I):
+                if label.parent is None:
                     continue
-                run = []
-                for sib in label.find_next_siblings():
-                    if id(sib) in self._page_starts:
-                        break       # the contents list ends with its page
-                    if sib.name in ('h1', 'h2', 'h3', 'h4', 'h5', 'h6') and not sib.find('a', href=True):
-                        run.append(sib)
-                        continue
-                    if not sib.get_text(strip=True) and not sib.find(['img', 'table']):
-                        continue
-                    break
-                if len(run) >= 3:
-                    for h in [label] + run:
+                found = unlinked_contents_run(label, stop=lambda el: id(el) in self._page_starts)
+                if found is None:
+                    continue
+                run, kept = found
+                for h in [label] + run:
+                    if any(h is k for k in kept):
+                        h.name = 'p'
+                    else:
                         _decompose_keeping_ids(h)
-                    stripped_toc += 1
+                stripped_toc += 1
             if stripped_toc:
                 self._log(f"Removed {stripped_toc} unlinked contents list(s) set as headings")
             # A running head: each chapter page opening by reprinting the work's title or its author
@@ -1258,12 +1268,15 @@ class EpubNormalizer:
                             if first:
                                 self._page_starts.add(id(child))   # where one source page ends and the next begins
                                 if getattr(self, 'keep_notes', False):
-                                    child['data-page-start'] = '1'    # read by the note detector; removed after it
+                                    child['data-page-start'] = file_prefix or '1'    # the page's id prefix; read by the note detector and the nav leveller, removed after notes
                                 first = False
                             # Where a link to this page lands: its first element that PRINTS something.
                             # A leading `<br/>` or `<hr/>` is dropped when the book is cut into nodes,
                             # and the id with it (the Communist Manifesto's pages open with `<br/>`).
-                            if child.name not in ('br', 'hr') and (child.get_text(strip=True) or child.find('img')):
+                            # …and not the page's nav line or breadcrumb ("MIA > Archive > Draper"), which
+                            # is removed later and would take the landing anchor with it.
+                            if child.name not in ('br', 'hr') and (child.get_text(strip=True) or child.find('img')) \
+                                    and not is_nav_block(child):
                                 self._page_first.setdefault(os.path.basename(unquote(page_name)), (child, file_prefix))
                             body.append(child)
 
@@ -1351,6 +1364,132 @@ class EpubNormalizer:
                 anchor = para
                 lifted += 1
         return lifted
+
+    _LABEL_NUMBER_RE = re.compile(r'^\W*(\d{1,4})\W*$')
+
+    def _retarget_mistyped_marker_links(self):
+        """A marker whose href names the WRONG note, outvoted by the two other things the page says.
+        Draper, The Hidden History of the Equal Rights Amendment: `<a href="#n4" id="f5">[5]</a>` — the
+        transcriber typed n4 — while note 5 prints "5." and links back to `#f5`. Followed as written,
+        marker [5] opened note 4 and note 5 was an orphan. Retargeted only when all three agree: the
+        marker's label and the backlinking note's label are the same number, exactly one note links
+        back to the marker, and the note the href names prints a different number."""
+        soup = self.combined_soup
+        by_id = {el['id']: el for el in soup.find_all(id=True)}
+        back_to = {}
+        for a in soup.find_all('a', href=True, id=True):
+            if a['href'].startswith('#'):
+                back_to.setdefault(a['href'][1:], []).append(a)
+        fixed = 0
+        for a in soup.find_all('a', href=True, id=True):
+            href = a['href']
+            if not href.startswith('#'):
+                continue
+            label = self._LABEL_NUMBER_RE.match(a.get_text(strip=True))
+            target = by_id.get(href[1:])
+            backs = [b for b in back_to.get(a['id'], []) if b is not a]
+            if not label or target is None or len(backs) != 1 or backs[0] is target:
+                continue
+            want = label.group(1)
+            back_label = self._LABEL_NUMBER_RE.match(backs[0].get_text(strip=True))
+            target_label = self._LABEL_NUMBER_RE.match(target.get_text(strip=True))
+            if not back_label or back_label.group(1) != want or not target_label or target_label.group(1) == want:
+                continue
+            a['href'] = '#' + backs[0]['id']
+            fixed += 1
+        return fixed
+
+    _SECTION_END_TAGS = ('h1', 'h2', 'h3', 'h4', 'h5', 'h6', 'hr')
+
+    def _section_blocks(self, heading):
+        """The siblings under a heading, up to the next heading / rule / source page."""
+        out = []
+        for sib in heading.next_siblings:
+            if not getattr(sib, 'name', None):
+                if str(sib).strip():
+                    out.append(sib)
+                continue
+            if sib.name in self._SECTION_END_TAGS or sib.has_attr('data-page-start'):
+                break
+            out.append(sib)
+        return out
+
+    def _mark_placeholder_notes_sections(self):
+        """A "Notes" heading whose every note is marxists.org's placeholder for a note it moved into
+        the body ("Note: This footnote has been moved into the body of the document."). Marked here,
+        before notes are detected, so it is removed only if it is still empty afterwards."""
+        for h in self.combined_soup.find_all(['h1', 'h2', 'h3', 'h4', 'h5', 'h6']):
+            if not _NOTES_HEADING_TEXT_RE.match(h.get_text(' ', strip=True)):
+                continue
+            texts = [b.get_text(' ', strip=True) if hasattr(b, 'get_text') else str(b).strip()
+                     for b in self._section_blocks(h)]
+            texts = [t for t in texts if t.replace('\xa0', '').strip()]
+            if texts and all(_MOVED_NOTE_PLACEHOLDER_RE.match(t) for t in texts):
+                h['data-placeholder-notes'] = '1'
+
+    def _drop_placeholder_notes_sections(self):
+        """Lenin's One Step Forward, Two Steps Back printed an empty "Notes" heading at the end of a
+        chapter: the source set both of Lenin's notes beside their paragraphs and left only placeholders
+        under it. Only a heading marked as placeholder-only AND left with no words under it goes; a Notes
+        section that really lost its notes stays, for the lint to find."""
+        dropped = 0
+        for h in self.combined_soup.find_all(attrs={'data-placeholder-notes': True}):
+            del h['data-placeholder-notes']
+            rest = self._section_blocks(h)
+            if any((b.get_text(strip=True) if hasattr(b, 'get_text') else str(b).strip()).replace('\xa0', '')
+                   for b in rest):
+                continue
+            for b in rest:
+                if hasattr(b, 'decompose'):
+                    _decompose_keeping_ids(b)
+            _decompose_keeping_ids(h)
+            dropped += 1
+        return dropped
+
+    _BARE_MARKER_LABEL_RE = re.compile(r'^[\[(]?\d{1,3}[a-z]?[\])]?$')
+
+    def _unlink_markers_to_untranscribed_notes(self):
+        """A marker link whose target is an empty anchor with no printed words after it on its page.
+        Lukács's Democratisation Today and Tomorrow ends its last page with fifteen bare anchors
+        (`<a id="n33">&nbsp;</a><a id="n34">&nbsp;</a>…`): marxists.org never transcribed the notes,
+        and markers [34]–[47] were live links that opened nothing. They are printed as the page
+        prints them, unlinked. Runs after note detection, so a note it found is already a marker;
+        reads the page boundaries (`data-page-start`), so a note printed on its page is never
+        mistaken for missing."""
+        soup = self.combined_soup
+        by_id = {el['id']: el for el in soup.find_all(id=True)}
+        unlinked, orphaned = 0, []
+        for a in list(soup.find_all('a', href=True)):
+            href = a['href']
+            if '#' not in href or href.startswith(('http://', 'https://')):
+                continue
+            if not self._BARE_MARKER_LABEL_RE.match(a.get_text(strip=True)):
+                continue
+            target = by_id.get(unquote(href.split('#', 1)[1]))
+            if target is None or target is a or target.get_text(strip=True).replace('\xa0', ''):
+                continue
+            printed = False
+            for nxt in target.next_elements:
+                if getattr(nxt, 'get', None) and nxt.get('data-page-start'):
+                    break
+                if isinstance(nxt, NavigableString) and type(nxt) is NavigableString \
+                        and nxt.strip().replace('\xa0', ''):
+                    printed = True
+                    break
+            if printed:
+                continue
+            a.unwrap()
+            unlinked += 1
+            orphaned.append(target)
+        # The bare anchors those links pointed at now anchor nothing; left in, each stood alone between
+        # blocks and became an empty node of the book (32 of them after Lukács's last paragraph).
+        if orphaned:
+            still = {x['href'].split('#', 1)[1] for x in soup.find_all('a', href=True) if '#' in x['href']}
+            for t in orphaned:
+                if t.parent is not None and t.name == 'a' and t.get('id') not in still \
+                        and not t.get_text(strip=True).replace('\xa0', '') and not t.find(True):
+                    t.decompose()
+        return unlinked
 
     def _mark_heading_note_links(self):
         """A link inside a heading whose text is WORDS and whose target is a printed note (an anchor
@@ -1565,12 +1704,15 @@ class EpubNormalizer:
                             if first:
                                 self._page_starts.add(id(child))   # where one source page ends and the next begins
                                 if getattr(self, 'keep_notes', False):
-                                    child['data-page-start'] = '1'    # read by the note detector; removed after it
+                                    child['data-page-start'] = file_prefix or '1'    # the page's id prefix; read by the note detector and the nav leveller, removed after notes
                                 first = False
                             # Where a link to this page lands: its first element that PRINTS something.
                             # A leading `<br/>` or `<hr/>` is dropped when the book is cut into nodes,
                             # and the id with it (the Communist Manifesto's pages open with `<br/>`).
-                            if child.name not in ('br', 'hr') and (child.get_text(strip=True) or child.find('img')):
+                            # …and not the page's nav line or breadcrumb ("MIA > Archive > Draper"), which
+                            # is removed later and would take the landing anchor with it.
+                            if child.name not in ('br', 'hr') and (child.get_text(strip=True) or child.find('img')) \
+                                    and not is_nav_block(child):
                                 self._page_first.setdefault(os.path.basename(unquote(page_name)), (child, file_prefix))
                             body.append(child)
 

@@ -1198,9 +1198,79 @@ class NavDepthHeadingLeveler(EpubTransform):
                 plan.append((h, new))
         return plan
 
+    def _page_title_plan(self, soup):
+        """A stitched book (marxists.org) whose page titles mostly agree on a level, with a few set
+        deeper. Engels' The Condition of the Working Class in England titles nearly every page <h1>,
+        but the 1892 German preface's page titles itself <h3> — no id anywhere, so `_build_plan` matches
+        too few headings to act, and the contents listed sibling chapters at three levels.
+
+        Narrow on purpose: only a heading that OPENS its page (no prose before it on that page) and
+        spells its page's nav label word for word is a page title; a label naming three or more files is
+        no title (the stitcher's fallback to the work's own name); and a title is only ever PROMOTED to
+        its siblings' common level, with its own subsections moved by the same step — never demoted, and
+        only when the off-level titles are at most a third. The Grundrisse's page breaks fall
+        mid-notebook and its off-level titles are SHALLOWER than the rest; it is left as it is."""
+        toc = self.toc
+        whole = getattr(toc, 'whole_file', None) or [] if toc else []
+        body = soup.body if soup.body else soup
+        if not whole or body.find(attrs={'data-page-start': True}) is None:
+            return []
+        openers, pages = {}, {}          # page prefix -> its opening heading; heading id -> its page
+        page_heads = {}                  # page prefix -> [headings in order]
+        cur, opened = None, True
+        for el in body.find_all(True):
+            if el.has_attr('data-page-start'):
+                cur, opened = el['data-page-start'], False
+            if el.name in self._HTAGS:
+                if cur is not None:
+                    page_heads.setdefault(cur, []).append(el)
+                if not opened:
+                    openers[cur] = el
+                    opened = True
+            elif el.name in ('p', 'li', 'blockquote', 'table') and not el.find_parent(self._HTAGS) \
+                    and el.get_text(strip=True):
+                opened = True
+        label_files = {}
+        for _p, _d, lab in whole:
+            label_files[self._norm(lab)] = label_files.get(self._norm(lab), 0) + 1
+        titles = {}                      # depth -> [(page, heading)]
+        for prefix, depth, label in whole:
+            h = openers.get(prefix)
+            if h is None or label_files.get(self._norm(label), 0) >= 3:
+                continue
+            if self._norm(h.get_text(' ', strip=True)) != self._norm(label):
+                continue
+            titles.setdefault(depth, []).append((prefix, h))
+        plan = []
+        for depth, items in titles.items():
+            if len(items) < 4:
+                continue
+            levels = [int(h.name[1]) for _p, h in items]
+            mode = max(set(levels), key=levels.count)
+            deeper = [(p, h) for p, h in items if int(h.name[1]) > mode]
+            if any(int(h.name[1]) < mode for _p, h in items) or not deeper or len(deeper) * 3 > len(items):
+                continue
+            for prefix, h in deeper:
+                src = int(h.name[1])
+                step = src - mode
+                after = False
+                for x in page_heads.get(prefix, []):
+                    if x is h:
+                        after = True
+                        plan.append((x, mode))
+                        continue
+                    if after:
+                        lvl = int(x.name[1])
+                        if lvl <= src:
+                            break            # the page's next sibling-or-higher heading: not this title's
+                        plan.append((x, max(1, lvl - step)))
+        return plan
+
     def detect(self, soup) -> bool:
         self._renames = []
         self._plan = self._build_plan(soup) or []
+        if not self._plan:
+            self._plan = self._page_title_plan(soup)
         return bool(self._plan or self._renames)
 
     def transform(self, soup, log) -> dict:
