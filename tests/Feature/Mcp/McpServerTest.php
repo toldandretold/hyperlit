@@ -163,7 +163,9 @@ test('a GUEST calling a hidden data tool gets a clean tool-not-found, not a cras
         'arguments' => [],
     ]);
 
-    $response->assertOk();
+    // A JSON-RPC error carries a matching HTTP status since laravel/mcp 1.x (MCP spec 2026-07-28):
+    // -32602 → 400. What matters is unchanged: a clean JSON-RPC error, never a 500.
+    $response->assertStatus(400);
     expect($response->json('error.code'))->toBe(-32602);
     expect((string) $response->json('error.message'))->toContain('not found');
 });
@@ -402,7 +404,10 @@ test('an encrypted book is refused for content, allowed for metadata', function 
         'arguments' => ['book' => $book],
     ]);
     expect($meta->json('result.isError'))->not->toBeTrue();
-    expect(mcpToolText($meta))->toContain('Sealed Book')->toContain('"encrypted": true');
+    // Read the value, not the formatting (laravel/mcp 1.x emits compact JSON).
+    $payload = json_decode(mcpToolText($meta), true);
+    expect($payload['library']['title'] ?? null)->toBe('Sealed Book');
+    expect($payload['library']['encrypted'] ?? null)->toBeTrue();
 
     \App\Services\E2ee\EncryptedBookGuard::forget($book);
 });

@@ -32,8 +32,9 @@ use Illuminate\Support\Facades\Route;
 |    POST is a state-changing same-origin form).
 |
 | 2. The protected-resource route's NAME is load-bearing: laravel/mcp's
-|    AddWwwAuthenticateHeader (always on /mcp) checks for a route named
-|    `mcp.oauth.protected-resource` and, when present, decorates every 401
+|    AddWwwAuthenticateHeader (always on /mcp) is pointed at the route named
+|    `mcp.oauth.protected-resource` (AppServiceProvider — laravel/mcp 1.x looks
+|    for `….nested` on its own) and decorates every 401
 |    with `WWW-Authenticate: Bearer realm="mcp", resource_metadata="<this
 |    route, path={request path}>"` — which is the ONLY trigger Claude's
 |    client acts on to start OAuth discovery. Rename it and connectors

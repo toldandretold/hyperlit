@@ -149,6 +149,17 @@ class AppServiceProvider extends ServiceProvider
      */
     public function boot(): void
     {
+        // Every 401 from /mcp must name the protected-resource metadata
+        // (`WWW-Authenticate: Bearer realm="mcp", resource_metadata=…`): it is the
+        // ONLY trigger Claude's client acts on to start OAuth discovery, and on an
+        // expired token it is what lets Claude refresh without asking the user.
+        // laravel/mcp 1.x finds that route by the name `…protected-resource.nested`;
+        // ours is `mcp.oauth.protected-resource` (routes/oauth.php), so say where it
+        // is. Set here, not in the route file: a cached route table never runs it.
+        \Laravel\Mcp\Server\Middleware\AddWwwAuthenticateHeader::resolveResourceMetadataUrlUsing(
+            fn (\Illuminate\Http\Request $request) => route('mcp.oauth.protected-resource', ['path' => $request->path()])
+        );
+
         // RLS-aware token model: stock Sanctum resolves a bearer token's user
         // through the RLS-bound users table before app.current_user is set,
         // which 401s every token. See HyperlitPersonalAccessToken.
