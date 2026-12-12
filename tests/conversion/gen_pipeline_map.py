@@ -96,7 +96,7 @@ _DOC_PASS_NODE = {
     'AuditPass': 'AUDIT',
     'StructuralCoverageAssessment': 'SCOV',
     'StripStylingSpans': 'SPAN',
-    'GenerateNodeChunks': 'EMIT', 'SanitizeAndWrite': 'EMIT',
+    'GenerateNodeChunks': 'EMIT', 'UnlinkDeadInternalLinks': 'EMIT', 'SanitizeAndWrite': 'EMIT',
     # reads the written book back against its source pages (EPUB lane, only with a source witness)
     'SourceFidelityPass': 'AUDIT',
 }

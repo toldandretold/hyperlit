@@ -752,6 +752,34 @@ it('does not list a quotation the source marks as one, however it opens (2026-12
     expect(detectors((new ConversionLint)->lintBook($nodes, null, $plain)))->toContain('fragment_blockquote');
 });
 
+it('does not list a p.indentb quotation the source splits mid-sentence (james 1947, marx 1844 — 2026-12-12)', function () {
+    // The converter sets p.indentb as a blockquote since the tenth pass; the lint did not know the class,
+    // so the source's own mid-sentence split of one quoted paragraph read as a false blockquote. The
+    // maintainer flagged it twice as real ("…is a realistic proposition in ⏎ this country, and not merely…").
+    $lead = 'In short, we have worked and struggled to build a party fit to lead a revolution. At the bottom of all our conceptions was the basic conception that the proletarian revolution is a realistic proposition in';
+    $quote = 'this country, and not merely a far-off ultimate goal, to be referred to on ceremonial occasions.';
+    $nodes = [lintNode('100', "<blockquote><p>{$lead}</p></blockquote>"), lintNode('200', "<blockquote><p>{$quote}</p></blockquote>")];
+
+    $quoted = witness("<p class=\"indentb\">{$lead}</p>\n<p class=\"indentb\">{$quote}</p>");
+    expect(detectors((new ConversionLint)->lintBook($nodes, null, $quoted)))->not->toContain('fragment_blockquote');
+
+    $plain = witness("<p>{$lead}</p>\n<p>{$quote}</p>");
+    expect(detectors((new ConversionLint)->lintBook($nodes, null, $plain)))->toContain('fragment_blockquote');
+});
+
+it('knows every class the converter sets as a blockquote (one fact, two languages)', function () {
+    // indentb was taught to the converter and not to the lint, and two real quotations were listed as
+    // false blockquotes on prod. The converter's list is the source of truth.
+    $py = file_get_contents(dirname(__DIR__, 3) . '/app/Python/ingestion/epub/epub_normalizer.py');
+    expect(preg_match('/^MARXISTS_QUOTE_CLASSES = \(([^)]*)\)/m', $py, $m))->toBe(1);
+    preg_match_all("/'([a-z]+)'/", $m[1], $c);
+    $converter = $c[1];
+    $lint = ConversionLint::QUOTE_SOURCE_CLASSES;
+    sort($converter);
+    sort($lint);
+    expect($lint)->toBe($converter);
+});
+
 it('does not list a quotation the source sets as a <blockquote> element (connolly, draper)', function () {
     // The witness keyed a source blockquote on nothing: its opening stopped at the <p> inside it, and
     // that <p class="fst"> overwrote the class. Both were listed as false blockquotes; the maintainer
@@ -849,4 +877,20 @@ it('does not read the tail of a citation cut at "p." as page chrome (theories of
     $found = array_values(array_unique($leaks['tsv'] ?? []));
     expect($found)->not->toContain('### [note]).')
         ->and($found)->toContain('© Vienna University of Technology ####.');      // a real footer still fires
+});
+
+it('lists a link the converter unlinked because it landed nowhere, at its own node (2026-12-12)', function () {
+    // The converter now prints a dead in-page link as plain text (UnlinkDeadInternalLinks), so the stored
+    // node no longer shows it — dead_links.json does. An unlinked "[1.]" is usually an unmatched note.
+    $nodes = [lintNode('100', '<h1>Title</h1>'), lintNode('200', '<p><a id="p005-1"></a>[1.] Not only are precious metals tokens.</p>')];
+    $dead = [
+        ['in' => 'node', 'startLine' => 2, 'target' => 'p005-1a', 'label' => '[1.]', 'context' => '[1.] Not only are precious metals tokens.'],
+        ['in' => 'footnote', 'footnoteId' => 'Fn1', 'startLine' => 99, 'target' => 'gone', 'label' => 'see', 'context' => 'see above'],
+    ];
+    $found = array_values(array_filter((new ConversionLint)->lintBook($nodes, null, ['dead_links' => $dead])['findings'],
+        fn ($f) => $f['detector'] === 'dead_internal_link'));
+
+    expect(array_column($found, 'startLine'))->toBe(['200', '100'])   // an unknown line falls back to the first node
+        ->and($found[0]['excerpt'])->toContain('“[1.]” → #p005-1a')
+        ->and($found[1]['excerpt'])->toContain('footnote');
 });

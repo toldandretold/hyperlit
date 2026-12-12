@@ -26,7 +26,7 @@ from digestion.markdownSource.markdown_source_passes import (
     StripObsidianBlockIds, ResolveVaultCitationLinks, RemoveMarkdownFootnoteDefinitions,
 )
 from digestion.finalize.finalize import (
-    StructuralCoverageAssessment, StripStylingSpans, GenerateNodeChunks, SanitizeAndWrite,
+    StructuralCoverageAssessment, StripStylingSpans, GenerateNodeChunks, UnlinkDeadInternalLinks, SanitizeAndWrite,
 )
 
 
@@ -128,6 +128,7 @@ DOC_PASSES = [
     StructuralCoverageAssessment(),
     StripStylingSpans(),
     GenerateNodeChunks(),
+    UnlinkDeadInternalLinks(),   # a link that lands nowhere keeps its words, loses the link
     SanitizeAndWrite(),
     SourceFidelityPass(),      # after the files exist: reads nodes.jsonl / footnotes.jsonl back
 ]

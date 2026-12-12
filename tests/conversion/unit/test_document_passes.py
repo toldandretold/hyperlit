@@ -384,7 +384,10 @@ def test_doc_passes_order_invariants():
     # after them only read-only checks over the files they wrote — the source-fidelity comparison reads
     # nodes.jsonl back against the source pages and must never change content
     READ_ONLY_AFTER_WRITE = ['source_fidelity']
-    assert names[-(2 + len(READ_ONLY_AFTER_WRITE)):] == ['generate_node_chunks', 'sanitize_and_write'] + READ_ONLY_AFTER_WRITE
+    # dead-link unlinking needs EVERY id the finished book carries, so it runs on the built nodes, just
+    # before they are written
+    SHAPE = ['generate_node_chunks', 'unlink_dead_internal_links', 'sanitize_and_write']
+    assert names[-(len(SHAPE) + len(READ_ONLY_AFTER_WRITE)):] == SHAPE + READ_ONLY_AFTER_WRITE
     # load is first
     assert names[0] == 'load_document'
 
@@ -395,3 +398,52 @@ def test_every_doc_pass_is_a_docpass():
     # unique, non-empty names
     names = [p.name for p in P.DOC_PASSES]
     assert len(names) == len(set(names)) and all(names)
+
+
+def _unlink(tmp_path, nodes, footnotes=(), references=()):
+    import json, os
+    ctx = _ctx(tmp_path, '<body></body>', book_id='bk')
+    ctx.node_chunks_data = [{'startLine': i + 1, 'content': c, 'footnotes': f} for i, (c, f) in enumerate(nodes)]
+    ctx.footnotes_data = list(footnotes)
+    ctx.references_data = list(references)
+    P.UnlinkDeadInternalLinks().apply(ctx)
+    with open(os.path.join(ctx.output_dir, 'dead_links.json'), encoding='utf-8') as fh:
+        return ctx, json.load(fh)
+
+
+def test_a_link_to_nowhere_keeps_its_words_and_loses_the_link(tmp_path):
+    # A Contribution to the Critique (1859): a note's back-link names a marker anchor that became a footnote
+    # and took its id with it — "[1.]" was a link that did nothing. A docx contents line to a dropped
+    # bookmark is the same thing.
+    ctx, dead = _unlink(tmp_path, [
+        ('<p><a href="#p005-1a" id="p005-1">[1.]</a> Not only are precious metals tokens of things.</p>', []),
+        ('<p><a href="#_Toc527">Figure 8: Market research 82</a></p>', []),
+    ])
+    assert ctx.node_chunks_data[0]['content'] == '<p><a id="p005-1"></a>[1.] Not only are precious metals tokens of things.</p>'
+    assert ctx.node_chunks_data[1]['content'] == '<p>Figure 8: Market research 82</p>'
+    assert [(d['target'], d['label'], d['startLine']) for d in dead] == [
+        ('p005-1a', '[1.]', 1), ('_Toc527', 'Figure 8: Market research 82', 2)]
+
+
+def test_links_that_land_are_left_alone(tmp_path):
+    nodes = [
+        ('<h2><a id="ch1"></a>Chapter 1</h2>', []),
+        ('<p>See <a href="#ch1">Chapter 1</a> and <a href="#note%201">note</a>.</p>', []),
+        ('<p><a id="note 1"></a>A note kept in the body.</p>', []),
+        # a citation's own checks own its target; a footnote / hypercite id opens a popup, not an id in the book
+        ('<p><a class="in-text-citation" href="#smith2001">2001</a> <a href="#Fn123">1</a> '
+         '<a href="#hypercite_x">a</a> <a href="#refA">ref</a> <a href="#inNote">n</a></p>', []),
+    ]
+    before = [c for c, _ in nodes]
+    ctx, dead = _unlink(tmp_path, nodes, footnotes=[{'footnoteId': 'Fn9', 'content': '<p><a id="inNote"></a>x</p>'}],
+                        references=[{'referenceId': 'refA', 'content': 'Smith'}])
+    assert [n['content'] for n in ctx.node_chunks_data] == before
+    assert dead == []
+
+
+def test_a_dead_link_inside_a_note_is_unlinked_and_located_at_its_marker(tmp_path):
+    ctx, dead = _unlink(tmp_path,
+        [('<p>Body.</p>', []), ('<p>Marked<sup class="footnote-ref" id="Fn1">1</sup>.</p>', [{'id': 'Fn1', 'marker': '1'}])],
+        footnotes=[{'footnoteId': 'Fn1', 'content': '<p><a href="#p005-16a" id="p005-16">[16.]</a> In times of agitation.</p>'}])
+    assert ctx.footnotes_data[0]['content'] == '<p><a id="p005-16"></a>[16.] In times of agitation.</p>'
+    assert [(d['in'], d['footnoteId'], d['startLine'], d['label']) for d in dead] == [('footnote', 'Fn1', 2, '[16.]')]

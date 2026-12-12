@@ -66,6 +66,9 @@ namespace App\Services\Conversion;
  *                        "Marxists Internet Archive", prev/next/index lines)
  *   empty_notes_section  a Notes/Footnotes heading with nothing under it
  *   repeated_passage     a long paragraph printed twice — a page stitched in twice
+ *   dead_internal_link   an in-page link whose target is in no node — read from the stored
+ *                        HTML for an older book, and from dead_links.json for one converted
+ *                        since the converter began unlinking them (2026-12-12)
  */
 class ConversionLint
 {
@@ -73,7 +76,7 @@ class ConversionLint
      * Bump when a detector's behaviour changes: stored results (conversion_lint_results) carry
      * the version they were computed with and are recomputed when it moves.
      */
-    public const VERSION = 19;
+    public const VERSION = 21;
 
     /**
      * A finding's `cause`, when it is not the converter's doing: the source prints it this way.
@@ -93,7 +96,7 @@ class ConversionLint
     // C.L.R. James's World Revolution 1968 are set in it — prose, not a quotation.
     public const PLAIN_SOURCE_CLASSES = ['fst', 'information', 'context', 'txt', 'text', 'body', 'para', 'noindent', 'calibre', 'indentc', 'indent'];
     /** Source classes marking a displayed quotation (marxists.org), which keep-notes mode sets as a blockquote. */
-    public const QUOTE_SOURCE_CLASSES = ['quoteb', 'quote', 'quotec', 'quoted'];
+    public const QUOTE_SOURCE_CLASSES = ['quoteb', 'quote', 'quotec', 'quoted', 'indentb'];
     public const SOURCE_SUFFIX = '@source';
 
     public const WEIGHTS = [
@@ -634,11 +637,51 @@ class ConversionLint
         foreach ($this->fidelityFindings($evidence['fidelity'] ?? [], $evidence['source_pages'] ?? [], $body) as $finding) {
             $findings[] = $finding;
         }
+        foreach ($this->deadLinkFindings($evidence['dead_links'] ?? [], $nodes) as $finding) {
+            $findings[] = $finding;
+        }
         foreach ($this->sourceSiteFindings($body, $source) as $finding) {
             $findings[] = $finding;
         }
 
         return ['findings' => $findings, 'chrome_candidates' => $this->chromeCandidates($body, $defs)];
+    }
+
+    /**
+     * In-page links the converter UNLINKED because their target is nowhere in the book
+     * (dead_links.json). The reader no longer meets a link that does nothing, but the cause is
+     * still a conversion defect — an unlinked "[1]" is usually a note that was never matched —
+     * so each stays a dead_internal_link finding. The converter numbers nodes 1, 2, 3…; the
+     * stored book numbers them ×100 (ConversionArtifactSaver).
+     *
+     * @param list<array<string, mixed>> $rows
+     * @param list<array<string, mixed>> $nodes
+     * @return list<array{detector: string, startLine: string, excerpt: string}>
+     */
+    private function deadLinkFindings(array $rows, array $nodes): array
+    {
+        if ($rows === [] || $nodes === []) {
+            return [];
+        }
+        $lines = [];
+        foreach ($nodes as $n) {
+            $lines[(string) ($n['startLine'] ?? '')] = true;
+        }
+        $first = (string) ($nodes[0]['startLine'] ?? '');
+        $out = [];
+        foreach ($rows as $r) {
+            if (!is_array($r)) {
+                continue;
+            }
+            $line = is_numeric($r['startLine'] ?? null) ? (string) ((int) $r['startLine'] * 100) : '';
+            $inNote = ($r['in'] ?? '') === 'footnote';
+            $out[] = ['detector' => 'dead_internal_link', 'startLine' => isset($lines[$line]) ? $line : $first,
+                'excerpt' => mb_substr(sprintf('link “%s” → #%s landed nowhere — printed as plain text%s: %s',
+                    mb_substr((string) ($r['label'] ?? ''), 0, 60), (string) ($r['target'] ?? ''),
+                    $inNote ? ' (inside this node\'s footnote)' : '', (string) ($r['context'] ?? '')), 0, 220)];
+        }
+
+        return $out;
     }
 
     /**
@@ -789,7 +832,7 @@ class ConversionLint
     private function keepsBacklinkNumber(string $html): bool
     {
         return preg_match('/^<p[^>]*>\s*\[[^\]]{1,6}\]\s*(?:<a\b(?![^>]*\bhref=)[^>]*>\s*<\/a>\s*)*<a\b[^>]*\bhref="[^"]*"[^>]*>\s*([^<]{1,8})<\/a>/u', $html, $km) === 1
-            && preg_match('/^[\[(]?(?:\d{1,3}[a-z*]?|[*†‡§¶#+]{1,6}\d{0,3}|[a-z]{1,2})[\])]?\.?$/iu', trim($km[1])) === 1;
+            && preg_match('/^[\[(]?(?:\d{1,3}[a-z*]?\.?|[*†‡§¶#+]{1,6}\d{0,3}|[a-z]{1,2})[\])]?\.?$/iu', trim($km[1])) === 1;
     }
 
     /**
@@ -1120,7 +1163,12 @@ class ConversionLint
             return is_file($path) ? json_decode((string) file_get_contents($path), true) : null;
         };
         $out = ['unlinked' => [], 'heading_lines' => [], 'quote_blocks' => [], 'integrity' => [],
-                'source' => SourceWitness::for($book), 'fidelity' => [], 'source_pages' => []];
+                'source' => SourceWitness::for($book), 'fidelity' => [], 'source_pages' => [], 'dead_links' => []];
+        // In-page links the converter unlinked because they landed nowhere (digestion/finalize
+        // UnlinkDeadInternalLinks): the words stayed, so the node no longer shows the defect.
+        if (is_array($dead = $read('dead_links.json'))) {
+            $out['dead_links'] = $dead;
+        }
         // The converter's comparison of the book with the source pages it was made from (EPUB lane,
         // marxists.org first — digestion/finalAudit/source_fidelity.py), and where each page came from.
         if (is_array($fidelity = $read('source_fidelity.json'))) {

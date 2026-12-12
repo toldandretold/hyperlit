@@ -8,6 +8,7 @@ import copy
 import json
 import os
 import re
+from urllib.parse import unquote
 from bs4 import BeautifulSoup, NavigableString
 from PIL import Image as PILImage
 from shared.assessment import ASSESSMENT
@@ -495,6 +496,96 @@ class GenerateNodeChunks(DocPass):
             node_chunks_data.append(node_object)
 
         ctx.node_chunks_data = node_chunks_data
+
+
+_INTERNAL_LINK_RE = re.compile(r'<a\b([^>]*)>(.*?)</a>', re.S)
+_HREF_FRAGMENT_RE = re.compile(r'''\bhref\s*=\s*["']#([^"']*)["']''')
+_ID_ATTR_RE = re.compile(r'''<[^>]*?\s(?:id|name)\s*=\s*["']([^"']+)["']''')
+_KEEP_ID_RE = re.compile(r'''\s(id|name)\s*=\s*["']([^"']+)["']''')
+# Links the reader resolves itself rather than by scrolling to an id in the book: a citation opens its
+# bibliography entry (its own checks own a citation that lands nowhere — compare_citation_anchors),
+# a hypercite / hyperlight / footnote id opens a popup or another book.
+_SELF_RESOLVING_TARGET_RE = re.compile(r'^(?:Fn|hypercite_|HL_)')
+
+
+def _plain(html):
+    return re.sub(r'\s+', ' ', re.sub(r'<[^>]+>', '', html)).strip()
+
+
+class UnlinkDeadInternalLinks(DocPass):
+    name = 'unlink_dead_internal_links'
+    description = ('Unlink every in-page link (href="#…") whose target is in no node, footnote or reference of '
+                   'the finished book: keep its text, drop the link, record it in dead_links.json.')
+    plain = ('A link that goes nowhere is worse than no link: the reader clicks "[1]" or a contents line and '
+             'nothing happens. Whatever the source meant by it, if its landing spot did not survive conversion '
+             'the words stay and the link goes. Each one is written to dead_links.json, so the conversion lint '
+             'still lists it — an unlinked "[1]" is usually a note the converter failed to match, and hiding '
+             'the symptom must not hide the defect. Universal backend: every lane.')
+
+    def apply(self, ctx):
+        nodes = ctx.node_chunks_data or []
+        footnotes = ctx.footnotes_data or []
+        references = ctx.references_data or []
+        targets = set()
+        for n in nodes:
+            targets.update(_ID_ATTR_RE.findall(n.get('content') or ''))
+        for bucket, key in ((footnotes, 'footnoteId'), (references, 'referenceId')):
+            for item in bucket:
+                if not isinstance(item, dict):
+                    continue
+                if item.get(key):
+                    targets.add(str(item[key]))
+                targets.update(_ID_ATTR_RE.findall(item.get('content') or ''))
+
+        dead = []
+
+        def unlink(html, where):
+            def repl(m):
+                attrs, inner = m.group(1), m.group(2)
+                h = _HREF_FRAGMENT_RE.search(attrs)
+                if not h or 'citation' in attrs or 'hypercite' in attrs or 'footnote-ref' in attrs:
+                    return m.group(0)
+                target = h.group(1)
+                if (target in targets or unquote(target) in targets
+                        or _SELF_RESOLVING_TARGET_RE.match(target) or not target):
+                    return m.group(0)
+                dead.append({**where, 'target': target, 'label': _plain(inner)[:80]})
+                # The link's OWN id may be something else's landing spot (a note's back-link carries
+                # the note's id): keep it as an empty anchor in front of the words.
+                keep = ''.join(f' {k}="{v}"' for k, v in _KEEP_ID_RE.findall(attrs))
+                return (f'<a{keep}></a>' if keep else '') + inner
+            return _INTERNAL_LINK_RE.sub(repl, html)
+
+        # Footnote markers name the node that carries them, so a dead link inside a note can be located.
+        marker_line = {}
+        for n in nodes:
+            for fn in n.get('footnotes') or []:
+                if isinstance(fn, dict) and fn.get('id'):
+                    marker_line.setdefault(fn['id'], n.get('startLine'))
+        for n in nodes:
+            html = n.get('content') or ''
+            if 'href' in html:
+                before = len(dead)
+                n['content'] = unlink(html, {'in': 'node', 'startLine': n.get('startLine'), 'context': ''})
+                for row in dead[before:]:
+                    row['context'] = _plain(html)[:200]
+        for f in footnotes:
+            html = f.get('content') if isinstance(f, dict) else None
+            if html and 'href' in html:
+                before = len(dead)
+                f['content'] = unlink(html, {'in': 'footnote', 'footnoteId': f.get('footnoteId'),
+                                             'startLine': marker_line.get(f.get('footnoteId')), 'context': ''})
+                for row in dead[before:]:
+                    row['context'] = _plain(html)[:200]
+
+        if ctx.output_dir:
+            os.makedirs(ctx.output_dir, exist_ok=True)
+            with open(os.path.join(ctx.output_dir, 'dead_links.json'), 'w', encoding='utf-8') as fh:
+                json.dump(dead, fh, ensure_ascii=False)
+        if dead:
+            print(f"🔗 Unlinked {len(dead)} in-page link(s) whose target is not in the book (text kept; "
+                  f"listed in dead_links.json)")
+        return {'dead_links_unlinked': len(dead)}
 
 
 class SanitizeAndWrite(DocPass):

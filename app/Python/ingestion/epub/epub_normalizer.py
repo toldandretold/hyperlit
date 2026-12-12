@@ -92,6 +92,12 @@ from shared.site_furniture import is_nav_block, unlinked_contents_run
 # paragraph instead (`<span class="footnote-as-sidebar">`): Lenin's One Step Forward, Two Steps Back.
 _MOVED_NOTE_PLACEHOLDER_RE = re.compile(r'^\W*(?:\[\w{1,4}\]\s*)?note:\s*this footnote has been moved into the body of the document\W*$', re.I)
 _NOTES_HEADING_TEXT_RE = re.compile(r'^\s*(?:end\s*)?notes?\s*$', re.I)
+# Every marxists.org paragraph class the keep-notes lane may set as a <blockquote>. The lint
+# (ConversionLint::QUOTE_SOURCE_CLASSES) must know each one, or the source's own quotation split
+# mid-sentence reads as a false blockquote: `indentb` was taught to the converter alone and two
+# real quotations were listed on prod (2026-12-12). Held identical by ConversionLintTest.
+MARXISTS_QUOTE_CLASSES = ('quote', 'quoteb', 'quotec', 'quoted', 'indentb')
+
 _LAST_UPDATED_RE = re.compile(r'^\s*last\s+updated(?:\s+on)?\s*:?\s*[\w.,\/ -]{0,24}\d{4}\s*\.?\s*$', re.I)
 
 def _decompose_keeping_ids(el):
@@ -688,10 +694,16 @@ class EpubNormalizer:
             # not carry — so a quotation that completes its lead-in sentence ("Morgan concluded that
             # the family ⏎ is the creature of the social system…", Draper) read as a sentence cut in
             # two, in the book and in the source pane alike.
+            loose = self._wrap_loose_notes()
+            if loose:
+                self._log(f"Set {loose} note(s) standing between blocks in a paragraph of their own")
             self._mark_placeholder_notes_sections()
             unstrayed = self._drop_stray_marker_angles()
             if unstrayed:
                 self._log(f"Dropped a stray '<'/'>' from {unstrayed} note marker(s)")
+            opened = self._drop_stray_note_openers()
+            if opened:
+                self._log(f"Dropped a stray bracket before {opened} note's back-link")
             retargeted = self._retarget_mistyped_marker_links()
             if retargeted:
                 self._log(f"Pointed {retargeted} marker(s) at the note their label and its backlink both name")
@@ -1296,6 +1308,15 @@ class EpubNormalizer:
                                     and not is_nav_block(child):
                                 self._page_first.setdefault(os.path.basename(unquote(page_name)), (child, file_prefix))
                             body.append(child)
+                        elif type(child) is NavigableString and re.search(r'\w', child):
+                            # Text standing straight under <body>, between blocks — the words of a note
+                            # whose `<p>` the page forgot: `</h3> <a id="n1"></a><strong>[1]</strong> Polish
+                            # name: Wroclaw. <p>…` (Letters of Marx and Engels, 1846). Copying only the
+                            # TAGS kept the anchor and the "[1]" and dropped the note's words. Comments
+                            # and doctypes are subclasses, so they stay out; so does a run with no letter
+                            # or digit — a stray ">" between two blocks (Mathematical Manuscripts) is markup
+                            # debris, not words.
+                            body.append(NavigableString(str(child)))
 
             except Exception as e:
                 self._log(f"Error loading {file_path}: {e}")
@@ -1341,7 +1362,7 @@ class EpubNormalizer:
         a_tag['href'] = '#' + target
         a_tag['data-page-link'] = '1'
 
-    _QUOTE_CLASSES = {'quote', 'quoteb', 'quotec', 'quoted'}
+    _QUOTE_CLASSES = set(MARXISTS_QUOTE_CLASSES) - {'indentb'}     # indentb: only when not mostly links (below)
 
     def _wrap_quote_runs(self):
         """Set each quote-class paragraph as a <blockquote>. One blockquote PER paragraph, not per run:
@@ -1413,6 +1434,38 @@ class EpubNormalizer:
             self._page_starts.discard(id(el))
         _decompose_keeping_ids(el)
 
+    _LOOSE_NOTE_LABEL_RE = re.compile(r'^\s*(?:\[\s*\*?\d{1,3}[a-z]?\s*\]|\(\s*\d{1,3}\s*\)|\*{1,4}|\d{1,3}\.)')
+    _LOOSE_RUN_STOP = frozenset(('p', 'div', 'blockquote', 'ul', 'ol', 'dl', 'table', 'hr', 'pre', 'section',
+                                 'h1', 'h2', 'h3', 'h4', 'h5', 'h6', 'figure', 'center'))
+
+    def _wrap_loose_notes(self):
+        """A note set between blocks rather than in one: `</h3> <a id="p013-n1"></a><strong>[1]</strong>
+        Polish name: Wroclaw. <p class="fst"><a id="p013-n2"></a>…` (Letters of Marx and Engels, 1846 —
+        the page's first note lost its `<p>`). Every note detector reads a definition as a BLOCK that
+        carries the id, so note 1 was no note, its text was in no node, and its marker opened nothing.
+        Wrap the run — the empty anchor up to the next block — in a paragraph of its own. Only a run
+        that opens with a note's label, so a loose section anchor is left to seat_loose_link_targets."""
+        wrapped = 0
+        for a in list(self.combined_soup.find_all('a')):
+            if (a.parent is None or not (a.get('id') or a.get('name')) or a.get('href')
+                    or a.get_text(strip=True) or a.find(True) is not None
+                    or a.find_parent(_TARGET_SEAT_BLOCKS) is not None):
+                continue
+            run = [a]
+            sib = a.next_sibling
+            while sib is not None and not (getattr(sib, 'name', None) in self._LOOSE_RUN_STOP):
+                run.append(sib)
+                sib = sib.next_sibling
+            text = ''.join(x.get_text() if getattr(x, 'name', None) else str(x) for x in run[1:])
+            if not self._LOOSE_NOTE_LABEL_RE.match(text) or len(text.strip()) < 4:
+                continue
+            p = self.combined_soup.new_tag('p')
+            a.insert_before(p)
+            for x in run:
+                p.append(x.extract())
+            wrapped += 1
+        return wrapped
+
     _STRAY_ANGLE_MARKER_RE = re.compile(r'^\s*[<>]\s*(\[\d{1,3}[a-z]?\])\s*$|^\s*(\[\d{1,3}[a-z]?\])\s*[<>]\s*$')
 
     def _drop_stray_marker_angles(self):
@@ -1428,6 +1481,34 @@ class EpubNormalizer:
             if m:
                 a.string = m.group(1) or m.group(2)
                 fixed += 1
+        return fixed
+
+    _BRACKETED_LABEL_RE = re.compile(r'^\s*[\[(]\s*\*?\d{1,3}[a-z]?\s*[\])]\s*$')
+
+    def _drop_stray_note_openers(self):
+        """`<p><a id="p007-1"></a> (<sup class="anote"><a href="#p007-1b">(1)</a></sup> Diogenes Laertius,
+        X, 54…` (Marx's doctoral thesis): a transcriber's stray "(" before a note's own back-link, which
+        already prints its brackets. A note's back-link is recognised only where it OPENS the note, so
+        the popup read "((1) Diogenes…" with a dead "(1)" link inside it. Dropped only when the block
+        opens with an empty anchor, the lone bracket, then a link whose whole text is a bracketed label."""
+        fixed = 0
+        for p in self.combined_soup.find_all(['p', 'div', 'li', 'dd']):
+            kids = [c for c in p.children if not (isinstance(c, NavigableString) and not c.strip())]
+            if len(kids) < 3:
+                continue
+            a0, stray, link = kids[0], kids[1], kids[2]
+            if not (getattr(a0, 'name', None) == 'a' and a0.get('id') and not a0.get('href')
+                    and not a0.get_text(strip=True)):
+                continue
+            if not (type(stray) is NavigableString and stray.strip() in ('(', '[')):
+                continue
+            inner = link if getattr(link, 'name', None) == 'a' else (
+                link.find('a', href=True) if getattr(link, 'name', None) in ('sup', 'span', 'strong', 'b') else None)
+            if (inner is None or not inner.get('href') or not self._BRACKETED_LABEL_RE.match(inner.get_text())
+                    or link.get_text(strip=True) != inner.get_text(strip=True)):
+                continue
+            stray.replace_with(NavigableString(' '))
+            fixed += 1
         return fixed
 
     def _retarget_mistyped_marker_links(self):
@@ -1789,6 +1870,15 @@ class EpubNormalizer:
                                     and not is_nav_block(child):
                                 self._page_first.setdefault(os.path.basename(unquote(page_name)), (child, file_prefix))
                             body.append(child)
+                        elif type(child) is NavigableString and re.search(r'\w', child):
+                            # Text standing straight under <body>, between blocks — the words of a note
+                            # whose `<p>` the page forgot: `</h3> <a id="n1"></a><strong>[1]</strong> Polish
+                            # name: Wroclaw. <p>…` (Letters of Marx and Engels, 1846). Copying only the
+                            # TAGS kept the anchor and the "[1]" and dropped the note's words. Comments
+                            # and doctypes are subclasses, so they stay out; so does a run with no letter
+                            # or digit — a stray ">" between two blocks (Mathematical Manuscripts) is markup
+                            # debris, not words.
+                            body.append(NavigableString(str(child)))
 
             except Exception as e:
                 self._log(f"Error loading {item.get_name()}: {e}")

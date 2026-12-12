@@ -53,7 +53,9 @@ class FootnoteLinkContext:
 # (marxists.org, Theories of Surplus-Value), and "****" left in place printed the note as
 # "**** In the manuscript: …". Letters stay capped at three — a longer run of letters is a word.
 _SYMBOL_MARKER = r'[\*†‡§¶#+]{1,8}'
-_LEADING_MARKER_RE = re.compile(r'^(?:[\[(]?\d+[a-zA-Z]?[\])]?\.?|[\[(][a-zA-Z]{1,3}[\])]\.?|[\*†‡§¶#a-zA-Z]{1,3}\.?|[\[(]?' + _SYMBOL_MARKER + r'[\])]?\.?'
+# "[1.]": the full stop may stand INSIDE the bracket (A Contribution to the Critique, 1859 — 55 notes
+# printed "[30] [1.] Not only…" with the source's own label left in, in the popup and the notes section).
+_LEADING_MARKER_RE = re.compile(r'^(?:[\[(]?\d+[a-zA-Z]?\.?[\])]?\.?|[\[(][a-zA-Z]{1,3}[\])]\.?|[\*†‡§¶#a-zA-Z]{1,3}\.?|[\[(]?' + _SYMBOL_MARKER + r'[\])]?\.?'
                                 r'|[\[(]?[\*†‡]{1,3}\d{1,3}[\])]?\.?'      # "[*1]": a second, starred series
                                 r'|[\[(]?\d{1,3}[\*†‡]{1,3}[\])]?\.?'   # "1*.": an author's series beside the editors' (Trotsky, Draper)
                                 # "XIII." / "9α.": Draper's own notes are roman beside the editors' arabic,
@@ -64,7 +66,7 @@ _LEADING_MARKER_RE = re.compile(r'^(?:[\[(]?\d+[a-zA-Z]?[\])]?\.?|[\[(][a-zA-Z]{
 _MARKER_WRAPPERS = ('span', 'b', 'strong', 'small', 'font')
 # The number printed BOLD with no link at all — `<a id="n5"></a><strong>5.</strong> The German…`
 # (marxists.org's MECW notes). Digits are required: three letters of bold prose are not a marker.
-_BOLD_NUMBER_RE = re.compile(r'^[\[(]?(\d{1,4})[a-zA-Z]?[\])]?\.?$')
+_BOLD_NUMBER_RE = re.compile(r'^[\[(]?(\d{1,4})[a-zA-Z]?\.?[\])]?\.?$')
 
 
 def _marker_core(elem):
@@ -168,7 +170,7 @@ def strip_leading_footnote_number(content):
     for p_tag in soup.find_all('p'):
         strip_marker_element(p_tag)
     content = str(soup)
-    for pattern in (r'^\s*\[\d+\]\s*\.?\s*', r'^\s*\d+\.\s+', r'^\s*\d+\s*\)\s*',
+    for pattern in (r'^\s*\[\d+\.?\]\s*\.?\s*', r'^\s*\d+\.\s+', r'^\s*\d+\s*\)\s*',
                     r'^\s*\(\d+\)\s*', r'^\s*[\*†‡§¶#]+\s*'):
         content = re.sub(pattern, '', content, count=1)
     return content.strip()

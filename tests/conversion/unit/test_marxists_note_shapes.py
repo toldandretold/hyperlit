@@ -1169,3 +1169,65 @@ def test_a_marker_with_a_stray_angle_bracket_still_opens_its_note(tmp_path):
     assert len(pairs) == 1 and 'Stenographic report' in pairs[0][1], pairs
     assert not audit.get('unmatched_defs'), audit
     assert '&lt;' not in ''.join(nodes), nodes
+
+
+def test_a_note_standing_between_blocks_keeps_its_words_and_its_marker(tmp_path):
+    # Letters of Marx and Engels, 1846: the page's first note lost its `<p>` — `</h3> <a id="p013-n1"></a>
+    # <strong>[1]</strong> Polish name: Wroclaw. <p class="fst">…`. The loader copied only the body's TAGS,
+    # so the note's words were dropped, and with no block to read it as a note, marker [1] opened nothing.
+    nodes, footnotes, audit = convert(tmp_path, [('Page',
+        '<p class="fst">Your news about Belgium, London and Breslau <a href="p000.xhtml#p000-n1">[1]</a> was of '
+        'great interest to me. <a href="p000.xhtml#p000-n2">[2]</a> I told Ewerbeck and Bernays.</p>\n'
+        '<h3> NOTES<br/> <em>From MECW</em></h3> <a id="p000-n1"></a><strong>[1]</strong> Polish name: Wroclaw.  \n'
+        '<p class="fst"><a id="p000-n2"></a><strong>[2]</strong> The letter of Marx to Engels of 15 June.</p>')])
+    pairs = linked(nodes, footnotes)
+    assert [n for _, n in pairs] == ['Polish name: Wroclaw.', 'The letter of Marx to Engels of 15 June.'], pairs
+    assert not audit.get('unmatched_defs'), audit
+    assert not dead_links(nodes), dead_links(nodes)
+
+
+def test_text_standing_straight_under_the_body_is_not_dropped(tmp_path):
+    # The same loader bug without a note: words between two blocks were lost from every EPUB.
+    nodes, _, _ = convert(tmp_path, [('Page',
+        '<p>The first paragraph of the page, in its own block.</p>\n'
+        'A sentence the page set between two blocks, with no paragraph around it.\n'
+        '<p>The last paragraph of the page.</p>')])
+    assert 'A sentence the page set between two blocks' in text(' '.join(nodes)), nodes
+
+
+def test_a_stray_bracket_before_a_notes_backlink_is_not_printed_in_the_note(tmp_path):
+    # Marx, Difference Between the Democritean and Epicurean Philosophy of Nature: `<a id="p007-1"></a>
+    # (<sup class="anote"><a href="#p007-1b">(1)</a></sup> Diogenes Laertius, X, 54.` — the stray "("
+    # kept the back-link from being read as the note's opening, so the popup printed "((1) Diogenes…"
+    # with a dead "(1)" link inside it.
+    nodes, footnotes, audit = convert(tmp_path, [('Page',
+        '<p>Epicurus assumes a qualitative change of the atoms.<sup class="anote"><a href="p000.xhtml#p000-1" id="p000-1b">(1)</a></sup> '
+        'And the atoms keep their size.<sup class="anote"><a href="p000.xhtml#p000-2" id="p000-2b">(2)</a></sup></p>\n'
+        '<h3>Notes</h3>\n'
+        '<p class="fst"><a id="p000-1"></a> (<sup class="anote"><a href="p000.xhtml#p000-1b">(1)</a></sup> Diogenes Laertius, X, 54. For every quality changes, but the atoms do not change.</p>\n'
+        '<p class="fst"><a id="p000-2"></a> <sup class="anote"><a href="p000.xhtml#p000-2b">(2)</a></sup> Lucretius, On the Nature of Things, II, 861.</p>')])
+    pairs = linked(nodes, footnotes)
+    assert [n for _, n in pairs] == ['Diogenes Laertius, X, 54. For every quality changes, but the atoms do not change.',
+                                     'Lucretius, On the Nature of Things, II, 861.'], pairs
+    assert not audit.get('unmatched_defs'), audit
+
+
+def test_a_backlink_label_with_its_full_stop_inside_the_bracket_is_not_printed_in_the_note(tmp_path):
+    # A Contribution to the Critique of Political Economy (1859): `<a href="#p005-1a" id="p005-1"><span
+    # class="NOTE">[1.]</span></a> "Not only…"`. The label stripper knew "[1]" and "1." but not "[1.]",
+    # so all 55 notes opened with the source's own number — "[30] [1.] Not only…" — in the popup and the
+    # printed notes section alike.
+    nodes, footnotes, audit = convert(tmp_path, [('Page',
+        '<p class="fst">money appeared to be merely a symbol of prices.<sup class="enote"><a href="p000.xhtml#p000-1" '
+        'id="p000-1a"><span class="NOTE">[1]</span></a></sup> Since all commodities are notional money.'
+        '<sup class="enote"><a href="p000.xhtml#p000-2" id="p000-2a"><span class="NOTE">[2]</span></a></sup></p>\n'
+        '<h3>FOOTNOTES</h3>\n'
+        '<p class="information"> <a href="p000.xhtml#p000-1a" id="p000-1"><span class="NOTE">[1.]</span></a> '
+        '"Not only are precious metals tokens of things." A. Genovesi, Lezioni di Economia Civile, 1765.</p>\n'
+        '<p class="information"> <a href="p000.xhtml#p000-2a" id="p000-2"><span class="NOTE">[2.]</span></a> '
+        'Gold and silver are "universal wealth". Petty, Political Arithmetick, p. 242.</p>')])
+    pairs = linked(nodes, footnotes)
+    assert [n for _, n in pairs] == ['"Not only are precious metals tokens of things." A. Genovesi, Lezioni di Economia Civile, 1765.',
+                                     'Gold and silver are "universal wealth". Petty, Political Arithmetick, p. 242.'], pairs
+    assert '[1.]' not in text(' '.join(nodes)) and '[2.]' not in text(' '.join(nodes)), nodes
+    assert not audit.get('unmatched_defs'), audit
