@@ -1617,6 +1617,32 @@ test('a sample cases download needs no review: it picks a lane per kind of probl
         ->and($review['sampled_findings'][0]['excerpt'])->toContain('domain names');
 });
 
+test('a sample never bundles a lane for a finding the source itself prints', function () {
+    // Lenin's Development of Capitalism prints "Cadets Â la Struve" on its own page; every sample
+    // bundled the book again for that one line, which no converter fix can change (2026-12-11).
+    $this->loginUser(['is_admin' => true]);
+    $journal = jconSeedJournal();
+    $a = jconSeedArticle($journal->id, [], [['foundation_source' => 'canonical_pdf_vacuum', 'timestamp' => 1000]]);
+    $book = $a['books']['canonical_pdf_vacuum'];
+    jconSeedNodes($book, jconBrokenNodes());
+    $base = "/api/maintainer/journal-import/{$journal->slug}/lint";
+    foreach ($this->getJson($base)->assertOk()->json("books.{$book}.findings") as $f) {
+        $this->postJson("{$base}/review", ['book' => $book, 'detector' => $f['detector'],
+            'excerpt' => $f['excerpt'], 'verdict' => 'source'])->assertOk();
+    }
+
+    $resp = $this->get("{$base}/cases?sample=1");
+    $resp->assertOk();
+    $tar = $resp->baseResponse->getFile()->getPathname();
+    $probe = new \Symfony\Component\Process\Process(['tar', '-xOf', $tar, 'lint-review.json']);
+    $probe->run();
+    $review = json_decode($probe->getOutput(), true);
+    @unlink($tar);
+
+    expect($review['sampled'])->toBe([])
+        ->and($review['sampled_findings'])->toBe([]);
+});
+
 test('a cases archive is built in a queued job: the request answers with progress, and a second press joins the build', function () {
     // The archive used to be built inside the request: minutes for a large shelf, cut at 100s by
     // Cloudflare, nothing shown — and every press started another full build (prod 2026-12-09).

@@ -1071,3 +1071,101 @@ def test_a_link_to_a_page_that_opens_with_a_breadcrumb_still_lands(tmp_path):
     m = re.search(r'href="#([^"]+)"[^>]*>Preface', link)
     assert m, link
     assert any(f'id="{m.group(1)}"' in n for n in nodes if n is not link)
+
+
+_JAMES_CRUMB = ('<p class="toplink"><a href="https://www.marxists.org/index.htm" id="{p}-top">MIA</a>  &gt;  '
+                '<a href="https://www.marxists.org/archive/index.htm">Archive</a>  &gt;  '
+                '<a href="https://www.marxists.org/archive/james-clr/index.htm">C.L.R. James</a></p>\n<br/>\n')
+
+
+def _james_page(p, section, title, words):
+    return (_JAMES_CRUMB.format(p=p) + '<h4>C.L.R. James</h4>\n<h3>The Gathering Forces</h3>\n<h4>* * *</h4>\n'
+            f'<h2>{section}</h2>\n<h1>{title}</h1>\n<p class="fst">{words}</p>\n'
+            f'<p class="next"><a href="#{p}-top">Top of the page</a></p>')
+
+
+def test_a_top_of_page_link_still_lands_once_the_breadcrumb_it_pointed_at_is_gone(tmp_path):
+    # C.L.R. James, The Gathering Forces: "Top of the page" links the breadcrumb's `id="p001-top"`, and a
+    # `<br/>` follows the breadcrumb. Removed as a nav line, its id moved onto the <br/> — which never
+    # becomes a node — and 17 links per book landed nowhere (prod lint 2026-12-11, 8 → 17).
+    nodes, _f, _a = convert(tmp_path, [
+        ('One', _james_page('p000', 'II. Contemporary International Class Struggles', 'The United States of America',
+                            'Not Congress but the Supreme Court has mirrored some vital changes in American life.')),
+        ('Two', _james_page('p001', 'II. Contemporary International Class Struggles', 'Negro Americans Take the Lead',
+                            'The Supreme Court is a conservative institution. Let there be no mistake about that.'))])
+    ids = {i for n in nodes for i in re.findall(r'\bid="([^"]+)"', n)}
+    hrefs = [h for n in nodes for h in re.findall(r'href="#([^"]+)"', n)]
+    assert hrefs and all(h in ids for h in hrefs), (hrefs, sorted(ids))
+
+
+def test_running_heads_over_every_page_and_over_one_part_are_printed_once(tmp_path):
+    # The Gathering Forces again: each chapter page reprints the author, the work's title, a "* * *" and
+    # its section's label above its own title. Removing the breadcrumb that opened each page took the
+    # page boundary with it, so all pages read as one and none of it repeated; and the divider ended the
+    # page's opening before the section label was reached.
+    s2, s3 = 'II. Contemporary International Class Struggles', 'III. What Is Socialism?'
+    pages = [(t, _james_page(f'p{i:03d}', s, t, f'The chapter called {t} opens with a sentence of its own, number {i}.'))
+             for i, (s, t) in enumerate([(s2, 'The United States of America'), (s2, 'Negro Americans Take the Lead'),
+                                         (s2, 'The Weight of Asia'), (s3, 'Cuba'), (s3, 'The Hungarian Revolution'),
+                                         (s3, 'What Is Marxism?')])]
+    nodes, _f, _a = convert(tmp_path, pages)
+    heads = [text(n) for n in nodes if re.match(r'<h[1-6]', n)]
+    assert heads.count('C.L.R. James') <= 1 and heads.count('The Gathering Forces') <= 1, heads
+    assert heads.count(s2) == 1 and heads.count(s3) == 1, heads
+    for t in ('The United States of America', 'Cuba', 'What Is Marxism?'):
+        assert t in heads, heads
+
+
+def test_an_indentb_quotation_is_a_blockquote_and_an_indentb_contents_line_is_not(tmp_path):
+    # Marx, 1844 Manuscripts ("Human Requirements and Division of Labour"): Smith and Say quoted in
+    # p.indentb — 110 of the book's 115 are quotations; the rest are contents lines made of links.
+    nodes, _f, _a = convert(tmp_path, [('Page',
+        '<p class="indentb"><a href="p000.xhtml#w">Wages of Labour</a> <a href="p000.xhtml#p">Profit of Capital</a></p>\n'
+        '<p class="fst">Let us now consider what the political economists say of exchange.</p>\n'
+        '<p class="indentb">“If every family produced all that it consumed, society could keep going although no exchange of any sort took place.”</p>\n'
+        '<p>Thus J. B. Say.</p>')])
+    quote = next(n for n in nodes if 'If every family produced' in n)
+    assert quote.startswith('<blockquote'), quote
+    contents = next(n for n in nodes if 'Wages of Labour' in n)
+    assert not contents.startswith('<blockquote'), contents
+
+
+def test_fidelity_follows_a_mistyped_marker_href_to_the_note_its_label_and_backlink_name(tmp_path):
+    # James, World Revolution (introduction): marker [3] links #n31 by mistake; note "3." links back to it.
+    # The converter opens note 3 — right — and the witness, following the href literally, called it wrong.
+    r = _fidelity(tmp_path, [('Page',
+        '<p>He relied on the rich collection brought back by Harry Wicks from the Lenin School in Moscow, whose expertise he thanks in his preface. '
+        '<sup class="enote"><a href="p000.xhtml#p000-n31" id="p000-a3">[3]</a></sup> '
+        'His description of Nin, Maurin and Andrade as prominent leaders would appear over optimistic. '
+        '<sup class="enote"><a href="p000.xhtml#p000-n31" id="p000-a31">[31]</a></sup></p>\n'
+        '<h3>Notes</h3>\n'
+        '<p class="information"><a href="p000.xhtml#p000-a3" id="p000-n3">3.</a> Below, p. xii; cf. Harry Wicks, 1905–1989: A Memorial, London 1989.</p>\n'
+        '<p class="information"><a href="p000.xhtml#p000-a31" id="p000-n31">31.</a> Cf. The Spanish Civil War: The View from the Left, Socialist Platform, 1992.</p>')])
+    assert not r['wrong_note'], r['wrong_note']
+
+
+def test_a_marker_linked_to_itself_opens_the_note_that_links_back_to_it(tmp_path):
+    # Luxemburg, Martinique: `<a href="#p000-f1" id="p000-f1">[1]</a>` — the marker links to itself, and
+    # note "1." links back to it. The note was an orphan and the marker opened nothing.
+    nodes, footnotes, audit = convert(tmp_path, [('Page',
+        '<p>In the sea off the east coast of Africa lies a volcanic island – Madagascar: 15 years ago '
+        '<a href="p000.xhtml#p000-f1" id="p000-f1">[1]</a> there we saw the disconsolate Republic who weeps for her lost children.</p>\n'
+        '<hr/>\n<p class="endnote"><a href="p000.xhtml#p000-f1" id="p000-n1">1.</a> In the printed source: “50 years ago”. '
+        'However, the German text reads: “vor fünfzehn Jahren”.</p>')])
+    pairs = linked(nodes, footnotes)
+    assert len(pairs) == 1 and 'vor fünfzehn Jahren' in pairs[0][1], pairs
+    assert not audit.get('unmatched_defs'), audit
+
+
+def test_a_marker_with_a_stray_angle_bracket_still_opens_its_note(tmp_path):
+    # Trotsky, Problems of the Chinese Revolution: `<a href="#p009-n1" id="p009-f1">&lt;[1]</a>` — the
+    # stray "<" left the marker unrecognised and "Stenographic report, p.205." an orphan.
+    nodes, footnotes, audit = convert(tmp_path, [('Page',
+        '<p class="quoteb">“... the Communist Party of China and the Young Communist League immediately adopted a unanimous resolution against Trotskyism.” '
+        '<span class="note"><a href="p000.xhtml#p000-n1" id="p000-f1">&lt;[1]</a></span></p>\n'
+        '<p>The rest of the article goes on in its own words for a while longer.</p>\n'
+        '<p class="endnote"><a href="p000.xhtml#p000-f1" id="p000-n1">1.</a> Stenographic report, p.205.</p>')])
+    pairs = linked(nodes, footnotes)
+    assert len(pairs) == 1 and 'Stenographic report' in pairs[0][1], pairs
+    assert not audit.get('unmatched_defs'), audit
+    assert '&lt;' not in ''.join(nodes), nodes

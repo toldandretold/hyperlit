@@ -202,7 +202,23 @@ blockquote {
     letter-spacing: .01em;
 }
 
-
+/* A quotation running to several paragraphs is several blockquote NODES (one per paragraph — see
+   epub_normalizer `_wrap_quote_runs`). Each one's own padding + margin + its inner <p>'s margin
+   (flow-root stops that collapsing) put ~3.7em between them, five times a paragraph gap (~0.7em),
+   so one quotation read as a stack of separate ones (Marx's 1844 Manuscripts quoting Smith and Say).
+   Inside a run the gap is now ~0.55em, slightly under a paragraph's; the run as a whole keeps its
+   space above and below. Book text only — the containers' highlight lists are their own design. */
+.main-content blockquote:has(+ blockquote) {
+    padding-bottom: 0;
+    margin-bottom: 0;
+}
+.main-content blockquote:has(+ blockquote) > :last-child {
+    margin-bottom: .65em;
+}
+.main-content blockquote + blockquote {
+    padding-top: 0;
+    margin-top: 0;
+}
 
 /* Media query for phones (small screens) */
 @media only screen and (max-width: 500px) {

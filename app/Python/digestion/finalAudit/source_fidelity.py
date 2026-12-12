@@ -210,12 +210,17 @@ def _source_notes(body, page):
     order = {id(el): i for i, el in enumerate(body.find_all(True))}
     targets = {a['href'].split('#', 1)[1] for a in body.find_all('a', href=True)
                if '#' in a['href'] and _MARKER_RE.match(a.get_text(strip=True) or '')}
+    back_to = {}
+    for x in body.find_all('a', href=True, id=True):
+        if '#' in x['href']:
+            back_to.setdefault(x['href'].split('#', 1)[1], []).append(x)
     out = []
     for a in body.find_all('a', href=True):
         label = a.get_text(strip=True)
         if not _MARKER_RE.match(label or '') or '#' not in a['href']:
             continue
         target = by_id.get(a['href'].split('#', 1)[1])
+        target = _mistyped_href_target(a, label, target, back_to) or target
         if target is None or order.get(id(target), -1) <= order.get(id(a), 0):
             continue                                            # a backlink points backward
         block = (target if _is_sidebar(target) else target.find_parent(_is_sidebar)) \
@@ -241,6 +246,33 @@ def _source_notes(body, page):
             continue
         out.append({'page': page, 'marker': label, 'before': before[-120:], 'note': note[:400]})
     return out
+
+
+_LABEL_NUMBER_RE = re.compile(r'^[\[(]?(\d{1,3})[\])]?\.?$')
+
+
+def _mistyped_href_target(a, label, target, back_to):
+    """The note a marker really opens when its href was mistyped. James's World Revolution, p001:
+    `<a href="#p001-n31" id="p001-a3">[3]</a>` while note "3." links back to `#p001-a3` and note
+    "31." to `#p001-a31`. All three of the page's signals must agree, the same rule the converter
+    applies (`_retarget_mistyped_marker_links`): the marker's number, the number of the one note that
+    links back to it, and a different number on the note the href names (or no note at all: a marker
+    linked to itself, Luxemburg's Martinique). Otherwise None."""
+    want = _LABEL_NUMBER_RE.match(label or '')
+    if not want or not a.get('id') or target is None:
+        return None
+    backs = [b for b in back_to.get(a['id'], []) if b is not a]
+    if len(backs) != 1 or backs[0] is target:
+        return None
+    back = _LABEL_NUMBER_RE.match(backs[0].get_text(strip=True))
+    if not back or back.group(1) != want.group(1):
+        return None
+    if target is a:                         # linked to itself (Luxemburg, Martinique): opens nothing
+        return backs[0]
+    got = _LABEL_NUMBER_RE.match(target.get_text(strip=True))
+    if not got or got.group(1) == want.group(1):
+        return None
+    return backs[0]
 
 
 def _note_text(block, target, targets):

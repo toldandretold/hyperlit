@@ -834,3 +834,19 @@ it('does not read a lettered link to a page of the work as a note marker (draper
     ]);
     expect(array_count_values(detectors($r))['unconverted_note_link'] ?? 0)->toBe(1);
 });
+
+it('does not read the tail of a citation cut at "p." as page chrome (theories of surplus-value)', function () {
+    // "…thing to the value of those riches” (loc. cit., p. 335 ⏎ [note])." — cut at "p.", the tail
+    // "### [note])." repeats down the book because Marx cites his source's notes dozens of times.
+    $cite = fn (int $n) => [
+        lintNode("{$n}01", "<blockquote id=\"{$n}01\"><p>“They add to the riches of a country, but not to the value of those riches number {$n}” (loc. cit., p. 3{$n}\n[note]).</p></blockquote>"),
+        lintNode("{$n}02", "<p id=\"{$n}02\">Like all economists worth naming, he returns to the question in passage {$n} with a fresh argument.</p>"),
+        lintNode("{$n}03", "<p id=\"{$n}03\">© Vienna University of Technology 2003.</p>"),
+    ];
+    $lint = new ConversionLint;
+    $nodes = array_merge([lintNode('1', '<h1 id="1">Theories</h1>')], ...array_map($cite, range(10, 19)));
+    $leaks = $lint->chromeLeaks(['tsv' => $lint->lintBook($nodes)['chrome_candidates']]);
+    $found = array_values(array_unique($leaks['tsv'] ?? []));
+    expect($found)->not->toContain('### [note]).')
+        ->and($found)->toContain('© Vienna University of Technology ####.');      // a real footer still fires
+});

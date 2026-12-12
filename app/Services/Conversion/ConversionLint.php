@@ -73,7 +73,7 @@ class ConversionLint
      * Bump when a detector's behaviour changes: stored results (conversion_lint_results) carry
      * the version they were computed with and are recomputed when it moves.
      */
-    public const VERSION = 18;
+    public const VERSION = 19;
 
     /**
      * A finding's `cause`, when it is not the converter's doing: the source prints it this way.
@@ -1266,6 +1266,12 @@ class ConversionLint
             foreach ($cands as $c) {
                 $c = trim($c);
                 if (mb_strlen($c) < 12 || mb_strlen($c) > 100) {
+                    continue;
+                }
+                // The tail of a parenthesis opened before it: "(loc. cit., p. 335 ⏎ [note])." cut at
+                // "p." reads "### [note])." — Marx citing his source's note, dozens of times over in
+                // Theories of Surplus-Value. A running head never closes a bracket it did not open.
+                if (substr_count($c, ')') > substr_count($c, '(')) {
                     continue;
                 }
                 // Citations repeat by nature — also behind the note's own number ("[12] Ibid., 34.").

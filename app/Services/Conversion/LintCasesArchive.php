@@ -189,6 +189,11 @@ class LintCasesArchive
             foreach ($result['books'] as $book => $b) {
                 $newKeys = array_flip($compare['new'][$book] ?? []);
                 foreach ($b['findings'] as $f) {
+                    // As the source prints it (Lenin's own "Cadets Â la Struve"): nothing a
+                    // converter fix can change, so never the reason a lane is bundled.
+                    if (($f['cause'] ?? null) === ConversionLint::CAUSE_SOURCE) {
+                        continue;
+                    }
                     $perKind[$f['detector']][$book] ??= [0, 0];
                     $perKind[$f['detector']][$book][0] += isset($newKeys[$f['key']]) ? 1 : 0;
                     $perKind[$f['detector']][$book][1] += 1;
@@ -219,7 +224,7 @@ class LintCasesArchive
             foreach ($sampled as $book => $kinds) {
                 $newKeys = array_flip($compare['new'][$book] ?? []);
                 foreach ($result['books'][$book]['findings'] as $f) {
-                    if (in_array($f['detector'], $kinds, true)) {
+                    if (in_array($f['detector'], $kinds, true) && ($f['cause'] ?? null) !== ConversionLint::CAUSE_SOURCE) {
                         $sampledFindings[] = ['book' => $book, 'detector' => $f['detector'],
                             'startLine' => $f['startLine'], 'excerpt' => $f['excerpt'],
                             'is_new' => isset($newKeys[$f['key']])];

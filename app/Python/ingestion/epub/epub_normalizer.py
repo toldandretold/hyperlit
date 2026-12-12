@@ -105,9 +105,23 @@ def _decompose_keeping_ids(el):
     linked = {a['href'][1:] for a in root.find_all('a', href=True) if a['href'].startswith('#')}
     ids = [i for i in ([el['id']] if el.get('id') else []) + [d['id'] for d in el.find_all(id=True)]
            if i in linked]
+    # Never onto a `<br/>` / `<hr/>`: a book node is never built from one, so the id went with it
+    # (C.L.R. James, The Gathering Forces: every page's "Top of the page" pointed at the breadcrumb
+    # `<p class="toplink"><a id="p001-top">MIA</a> > …</p>`, followed by a `<br/>`).
+    # …nor onto an empty paragraph or a "* * *" divider (Draper's appendix pages open: breadcrumb,
+    # `<p> </p>`, two running heads, `<p class="c"><strong>* * *</strong></p>`, then the appendix).
     nxt = el.find_next_sibling(True)
+    while nxt is not None and (nxt.name in ('br', 'hr', 'wbr')
+                               or (nxt.name == 'p' and not nxt.find(['img', 'table'])
+                                   and not re.sub(r'[\s*·•⁂—–-]+', '', nxt.get_text()))):
+        nxt = nxt.find_next_sibling(True)
     for i in ids:
-        if nxt is not None and not nxt.get('id'):
+        if nxt is not None and i.endswith('page-top'):
+            # A page's LANDING anchor stays an empty anchor opening the block (`_link_to_page`): as the
+            # block's own id, a link "A" to it read as a note marker and the block as note A
+            # ("Appendixes A and B", Draper's Hidden History — the appendix page's divider became note A).
+            nxt.insert(0, BeautifulSoup('', 'html.parser').new_tag('a', id=i))
+        elif nxt is not None and not nxt.get('id'):
             nxt['id'] = i
         else:
             el.insert_before(BeautifulSoup('', 'html.parser').new_tag('a', id=i))
@@ -666,7 +680,7 @@ class EpubNormalizer:
                        if 'updat' in (p.get('class') or [])
                        or _LAST_UPDATED_RE.match(p.get_text(' ', strip=True))]
             for p in footers:
-                _decompose_keeping_ids(p)
+                self._remove_block(p)
             if footers:
                 self._log(f"Removed {len(footers)} 'Last updated on' page footer(s)")
             # Quotations. marxists.org sets a displayed quotation as `<p class="quoteb">` / "quote" /
@@ -675,6 +689,9 @@ class EpubNormalizer:
             # the family ⏎ is the creature of the social system…", Draper) read as a sentence cut in
             # two, in the book and in the source pane alike.
             self._mark_placeholder_notes_sections()
+            unstrayed = self._drop_stray_marker_angles()
+            if unstrayed:
+                self._log(f"Dropped a stray '<'/'>' from {unstrayed} note marker(s)")
             retargeted = self._retarget_mistyped_marker_links()
             if retargeted:
                 self._log(f"Pointed {retargeted} marker(s) at the note their label and its backlink both name")
@@ -706,7 +723,7 @@ class EpubNormalizer:
             navs = [b for b in self.combined_soup.find_all(['p', 'h1', 'h2', 'h3', 'h4', 'h5', 'h6', 'div'])
                     if not b.find(['p', 'h1', 'h2', 'h3', 'h4', 'h5', 'h6', 'div']) and is_nav_block(b)]
             for b in navs:
-                _decompose_keeping_ids(b)
+                self._remove_block(b)
             if navs:
                 self._log(f"Removed {len(navs)} page navigation line(s)")
             # A contents page whose entries the stitcher unlinked: "Contents" followed by nothing but
@@ -725,7 +742,7 @@ class EpubNormalizer:
                     if any(h is k for k in kept):
                         h.name = 'p'
                     else:
-                        _decompose_keeping_ids(h)
+                        self._remove_block(h)
                 stripped_toc += 1
             if stripped_toc:
                 self._log(f"Removed {stripped_toc} unlinked contents list(s) set as headings")
@@ -1332,9 +1349,22 @@ class EpubNormalizer:
         node instead of one per paragraph as it is now. A paragraph already in a blockquote stays."""
         wrapped = 0
         for p in self.combined_soup.find_all('p'):
-            if (self._QUOTE_CLASSES & set(p.get('class') or [])) and not p.find_parent('blockquote'):
-                p.wrap(self.combined_soup.new_tag('blockquote'))
-                wrapped += 1
+            classes = set(p.get('class') or [])
+            if p.find_parent('blockquote'):
+                continue
+            if not (self._QUOTE_CLASSES & classes):
+                # `p.indentb` is the site's other indented block, and nearly always a quotation: 110 of
+                # 115 in the 1844 Manuscripts, 97 of 100 in James's Trotskyism in the United States.
+                # The rest are contents lines made of links ("Wages of Labour  Profit of Capital",
+                # Wage-Labour's contents) — those stay paragraphs.
+                if 'indentb' not in classes:
+                    continue
+                text = p.get_text(' ', strip=True)
+                linked = sum(len(a.get_text(strip=True)) for a in p.find_all('a', href=True))
+                if not text or linked > len(text) * 0.6:
+                    continue
+            p.wrap(self.combined_soup.new_tag('blockquote'))
+            wrapped += 1
         return wrapped
 
     def _lift_heading_notes(self):
@@ -1367,6 +1397,39 @@ class EpubNormalizer:
 
     _LABEL_NUMBER_RE = re.compile(r'^\W*(\d{1,4})\W*$')
 
+    def _remove_block(self, el):
+        """Remove a furniture block, keeping both things a source page's FIRST element carries: the ids
+        links land on (`_decompose_keeping_ids`), and the mark that a new page starts here
+        (`_page_starts`, `data-page-start`). The breadcrumb that opens most marxists.org pages
+        ("MIA > Archive > C.L.R. James") took the page boundary with it, so every page of The
+        Gathering Forces read as one and its running heads ("C.L.R. James / The Gathering Forces")
+        were never recognised as repeating."""
+        if id(el) in self._page_starts or el.get('data-page-start'):
+            nxt = el.find_next_sibling(True)
+            if nxt is not None and id(nxt) not in self._page_starts and not nxt.get('data-page-start'):
+                self._page_starts.add(id(nxt))
+                if el.get('data-page-start'):
+                    nxt['data-page-start'] = el['data-page-start']
+            self._page_starts.discard(id(el))
+        _decompose_keeping_ids(el)
+
+    _STRAY_ANGLE_MARKER_RE = re.compile(r'^\s*[<>]\s*(\[\d{1,3}[a-z]?\])\s*$|^\s*(\[\d{1,3}[a-z]?\])\s*[<>]\s*$')
+
+    def _drop_stray_marker_angles(self):
+        """`<a href="#p009-n1" id="p009-f1">&lt;[1]</a>` (Trotsky's Problems of the Chinese Revolution): a
+        transcriber's stray "<" glued to the marker, which then matched no marker shape — the note it
+        opens ("Stenographic report, p.205.") was an orphan. Only an in-page link whose WHOLE text is a
+        bracketed marker plus one angle bracket is touched."""
+        fixed = 0
+        for a in self.combined_soup.find_all('a', href=True):
+            if '#' not in a['href'] or a['href'].startswith(('http://', 'https://')) or a.find(True):
+                continue
+            m = self._STRAY_ANGLE_MARKER_RE.match(a.get_text())
+            if m:
+                a.string = m.group(1) or m.group(2)
+                fixed += 1
+        return fixed
+
     def _retarget_mistyped_marker_links(self):
         """A marker whose href names the WRONG note, outvoted by the two other things the page says.
         Draper, The Hidden History of the Equal Rights Amendment: `<a href="#n4" id="f5">[5]</a>` — the
@@ -1392,9 +1455,14 @@ class EpubNormalizer:
                 continue
             want = label.group(1)
             back_label = self._LABEL_NUMBER_RE.match(backs[0].get_text(strip=True))
-            target_label = self._LABEL_NUMBER_RE.match(target.get_text(strip=True))
-            if not back_label or back_label.group(1) != want or not target_label or target_label.group(1) == want:
+            if not back_label or back_label.group(1) != want:
                 continue
+            # A marker linked to ITSELF (Luxemburg, Martinique: `<a href="#p000-f1" id="p000-f1">[1]</a>`)
+            # opens nothing; the note that links back to it is the only note it can mean.
+            if target is not a:
+                target_label = self._LABEL_NUMBER_RE.match(target.get_text(strip=True))
+                if not target_label or target_label.group(1) == want:
+                    continue
             a['href'] = '#' + backs[0]['id']
             fixed += 1
         return fixed
@@ -1441,8 +1509,8 @@ class EpubNormalizer:
                 continue
             for b in rest:
                 if hasattr(b, 'decompose'):
-                    _decompose_keeping_ids(b)
-            _decompose_keeping_ids(h)
+                    self._remove_block(b)
+            self._remove_block(h)
             dropped += 1
         return dropped
 
@@ -1566,15 +1634,21 @@ class EpubNormalizer:
                 continue
             if el.name in heading_tags:
                 current['heads'].append(el)
+            elif 'asterism' in (el.get('class') or []):
+                continue    # a "* * *" divider between the running heads and the page's own (The Gathering Forces)
             elif el.get_text(strip=True) or el.find(['img', 'table']):
                 current['open'] = False
         if len(pages) < 3:
             return 0
         seen_on = {}
-        for page in pages:
+        for i, page in enumerate(pages):
             for k in {key(h) for h in page['heads'] if key(h)}:
-                seen_on[k] = seen_on.get(k, 0) + 1
-        running = {k for k, n in seen_on.items() if n >= 3 and n * 2 >= len(pages)}
+                seen_on.setdefault(k, []).append(i)
+        # Repeated across the book (the author, the work's title) — or over one PART of it: a
+        # section's label reprinted at the top of each of its chapters, on consecutive pages
+        # ("III. What Is Socialism?" over five chapters of The Gathering Forces).
+        running = {k for k, on in seen_on.items()
+                   if len(on) >= 3 and (len(on) * 2 >= len(pages) or on[-1] - on[0] == len(on) - 1)}
         dropped, kept = 0, set()
         for page in pages:
             # Only the run of repeated headings that OPENS the page: a label repeated under each
@@ -1585,7 +1659,7 @@ class EpubNormalizer:
                 if k not in running:
                     break
                 if k in kept:
-                    _decompose_keeping_ids(h)
+                    self._remove_block(h)
                     dropped += 1
                 else:
                     kept.add(k)
