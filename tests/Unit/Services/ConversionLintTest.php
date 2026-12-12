@@ -429,6 +429,19 @@ it('does not flag a long or colon heading the source itself marks as a heading (
         ->toBe(['long_heading', 'colon_heading']);
 });
 
+it('reads a raised number in a formula as an exponent, not a note marker (2026-12-13)', function () {
+    $r = (new ConversionLint)->lintBook([
+        // Marx's Mathematical Manuscripts and Dialectics of Nature: every one of these is maths.
+        lintNode('100', '<p id="100">For example, if we have <i>(x + h)<sup>4</sup></i>, where the multiplier is <i>(Δx)<sup>0</sup> = 1</i>.</p>'),
+        lintNode('200', '<p id="200">And since the latter neglects 3xdx<sup>2</sup>+dx<sup>3</sup>, it makes no difference.</p>'),
+        // …while a raised number after a word's full stop, in the same paragraph as a formula, still is one.
+        lintNode('300', '<p id="300">The term <i>(x + h)<sup>4</sup></i> returns in the chapter on profit.<sup>29</sup> This something given.</p>'),
+    ], []);
+
+    expect(detectors($r))->toBe(['bare_superscript_number'])
+        ->and(array_column($r['findings'], 'startLine'))->toBe(['300']);
+});
+
 it('attributes a bare raised number to the source when the source never linked it (theories of surplus-value)', function () {
     $nodes = [lintNode('100', '<p id="100">We shall return to this in the chapter on the apologetic accounts of profit.<sup>29</sup> This something given for the profits.</p>')];
     $r = (new ConversionLint)->lintBook($nodes, null, witness('<p>…in the chapter on the apologetic' . "\n" . 'accounts of profit.<sup class="ratio">29</sup>  This something</p>'));

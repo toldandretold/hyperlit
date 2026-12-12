@@ -35,3 +35,20 @@ def test_a_note_nothing_opens_is_still_an_orphan():
         {'footnoteId': 'F9', 'content': '<a fn-count-id="9" id="F9"></a><p>Nobody cites this one.</p>'},
     ]
     assert [u['footnote_id'] for u in compute_footnote_audit(body, defs)['unmatched_defs']] == ['F9']
+
+
+def _sups(nums):
+    return ''.join(f'<p>Text.<sup class="footnote-ref" fn-count-id="{n}" id="F{n}_{i}">{n}</sup></p>'
+                   for i, n in enumerate(nums))
+
+
+def test_an_early_note_cited_again_late_is_not_a_long_gap():
+    # The Civil War in France: the editors' note "al" cites endnote 122, which the body numbered 15, after
+    # marker 78 — the sequence reads …78, 15, 79… and the long-jump branch reported "16-78 missing".
+    body = BeautifulSoup(_sups(list(range(1, 79)) + [15] + list(range(79, 100))), 'html.parser')
+    assert compute_footnote_audit(body, [])['gaps'] == []
+
+
+def test_a_long_run_of_markers_nobody_cites_is_still_a_gap():
+    body = BeautifulSoup(_sups(list(range(1, 10)) + list(range(80, 90))), 'html.parser')
+    assert [g['missing'] for g in compute_footnote_audit(body, [])['gaps']] == ['10-79']

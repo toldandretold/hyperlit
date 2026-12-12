@@ -76,7 +76,7 @@ class ConversionLint
      * Bump when a detector's behaviour changes: stored results (conversion_lint_results) carry
      * the version they were computed with and are recomputed when it moves.
      */
-    public const VERSION = 21;
+    public const VERSION = 22;
 
     /**
      * A finding's `cause`, when it is not the converter's doing: the source prints it this way.
@@ -478,7 +478,7 @@ class ConversionLint
             } elseif ($i < self::FRONT_MATTER_NODES && isset($body[$i + 1])
                     && preg_match('/^\s*(?:<[^>]+>\s*)*<sup>\d{1,2}<\/sup>/u', $body[$i + 1]['html'])) {
                 // the byline: the very next node opens on an affiliation number
-            } elseif (preg_match('/(?:\p{Ll}{3}|[.,;:!?”’"\)])<sup>(\d{1,3})<\/sup>(?!\s*(?:[\/⁄]|<sub>|&frasl;))/u', $node['html'], $sm, PREG_OFFSET_CAPTURE)) {
+            } elseif (($sm = self::firstBareSuperscript($node['html'])) !== null) {
                 // The source prints the number raised and unlinked itself: there was never a
                 // link to convert (Theories of Surplus-Value, "…accounts of profit.²⁹").
                 $at = $sm[1][1] - strlen('<sup>');
@@ -658,6 +658,34 @@ class ConversionLint
      * @param list<array<string, mixed>> $nodes
      * @return list<array{detector: string, startLine: string, excerpt: string}>
      */
+    /**
+     * The first number raised after a word or closing punctuation that reads as a NOTE marker —
+     * `[[0 => html, 1 => offset], [0 => digits, 1 => offset]]` as preg_match's offset capture, or null.
+     * An EXPONENT is the same tag: Marx's Mathematical Manuscripts print "(x + h)<sup>4</sup>" and
+     * "(Δx)<sup>0</sup> = 1", Dialectics of Nature "3xdx<sup>2</sup>+dx<sup>3</sup>" — 9 findings across
+     * the two, none a note. A raised number is maths when the term it raises glues letters to digits
+     * ("3xdx") or an operator stands right beside it.
+     */
+    private static function firstBareSuperscript(string $html): ?array
+    {
+        if (!preg_match_all('/(?:\p{Ll}{3}|[.,;:!?”’"\)])<sup>(\d{1,3})<\/sup>(?!\s*(?:[\/⁄]|<sub>|&frasl;))/u',
+                $html, $all, PREG_OFFSET_CAPTURE | PREG_SET_ORDER)) {
+            return null;
+        }
+        foreach ($all as $m) {
+            $at = $m[0][1];
+            $before = html_entity_decode(strip_tags(substr($html, max(0, $at - 120), min(120, $at) + strlen($m[0][0]) - strlen("<sup>{$m[1][0]}</sup>"))), ENT_QUOTES | ENT_HTML5, 'UTF-8');
+            $after = html_entity_decode(strip_tags(substr($html, $at + strlen($m[0][0]), 80)), ENT_QUOTES | ENT_HTML5, 'UTF-8');
+            $term = preg_match('/(\S+)$/u', $before, $tm) ? $tm[1] : '';
+            $near = mb_substr($before, -24) . ' ' . mb_substr($after, 0, 12);
+            if (preg_match('/\d\p{L}|\p{L}\d|[ΔΣ∂√∫]/u', $term) || preg_match('/[=+−×÷±<>≤≥]/u', $near)) {
+                continue;
+            }
+            return $m;
+        }
+        return null;
+    }
+
     private function deadLinkFindings(array $rows, array $nodes): array
     {
         if ($rows === [] || $nodes === []) {

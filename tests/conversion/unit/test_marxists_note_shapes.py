@@ -1231,3 +1231,117 @@ def test_a_backlink_label_with_its_full_stop_inside_the_bracket_is_not_printed_i
                                      'Gold and silver are "universal wealth". Petty, Political Arithmetick, p. 242.'], pairs
     assert '[1.]' not in text(' '.join(nodes)) and '[2.]' not in text(' '.join(nodes)), nodes
     assert not audit.get('unmatched_defs'), audit
+
+
+@pytest.mark.parametrize('label,tail', [
+    ('{1}', ''),                                   # Lenin, Collected Works vol. 41 (lenin 1917, 25 notes)
+    ('4,', ''),                                    # Trotsky, The First Five Years of the Communist International
+    ('1:', ''),                                    # Walters' foreword, How the Revolution Armed, vol. 3
+    ('&gt;2.', ''),                                # Engels, Dialectics of Nature
+])
+def test_a_notes_label_linking_back_to_its_marker_is_not_printed_whatever_it_prints(tmp_path, label, tail):
+    # The marker becomes a Hyperlit footnote and loses its id, so the note's label — a link back to it —
+    # was a dead link that the dead-link pass then printed as plain text: "[42] 4, Chernov was…".
+    # Recognised by WHERE it points (the marker citing this note), not by what it prints.
+    nodes, footnotes, audit = convert(tmp_path, [('Page',
+        '<p class="fst">Tseretelli and Chernov.<sup class="enote"><a href="p000.xhtml#p000-n4" id="p000-f4">[4]</a></sup></p>\n'
+        '<h3>Notes</h3>\n'
+        f'<p class="endnote"><a href="p000.xhtml#p000-f4" id="p000-n4">{label}</a> Chernov was the founder of the Social '
+        'Revolutionary Party.</p>')])
+    pairs = linked(nodes, footnotes)
+    assert [n for _, n in pairs] == ['Chernov was the founder of the Social Revolutionary Party.'], pairs
+    printed = [text(n) for n in nodes if 'role="doc-footnote"' in n]
+    assert printed == ['[1] Chernov was the founder of the Social Revolutionary Party.'], printed
+    assert not any('href="#p000' in n for n in nodes), nodes
+    assert not audit.get('unmatched_defs'), audit
+
+
+def test_a_return_to_text_link_after_an_empty_anchor_note_is_not_printed(tmp_path):
+    # Engels, The Condition of the Working Class in England: `<p><a id="p012-1"></a>1. When as here…
+    # <a href="#p012-[1]">Return to Text</a></p>`. The note is the text AFTER its empty anchor, so the
+    # word-backlink pass, which looked inside the definition element, never saw it — and the source breaks
+    # the link's words over a line, which its "return to text" pattern did not allow.
+    nodes, footnotes, audit = convert(tmp_path, [('Page',
+        '<p class="fst">But when society <a href="p000.xhtml#p000-1" id="p000-[1]"><sup class="enote">[1]</sup></a> places '
+        'hundreds of proletarians in such a position.</p>\n'
+        '<h3>Notes</h3>\n'
+        '<p><a id="p000-1"></a>1. When as here I speak of society as a responsible whole. '
+        '<a href="p000.xhtml#p000-[1]">Return\nto Text</a> </p>')])
+    pairs = linked(nodes, footnotes)
+    assert len(pairs) == 1 and 'Return' not in pairs[0][1], pairs
+    assert 'Return' not in text(' '.join(nodes)), nodes
+
+
+def test_an_empty_anchor_note_ends_where_the_next_note_opens_on_its_own_label(tmp_path):
+    # Left-Wing Communism: note 21 is `<a id="p005-21"></a><p class="endnote">… The Congress…</p>` + more
+    # paragraphs, then Lenin's own note *2, whose target is the label INSIDE its block (`<a id="p005-id2">
+    # </a><p class="endnote"><sup><a href="#p005-b2" id="p005-f2">[*2]</a></sup> Karl Erler…`). Note 21
+    # ran on over note *2 to the end of the page; its popup reprinted it with a second, dead [19].
+    nodes, footnotes, audit = convert(tmp_path, [('Page',
+        '<p class="fst">The Ninth Congress<sup class="endnote"><a href="p000.xhtml#p000-21">[21]</a></sup> and '
+        'Karl Erler.<sup class="endnote"><a href="p000.xhtml#p000-f2" id="p000-b2">[*2]</a></sup></p>\n'
+        '<h3>Notes</h3>\n'
+        '<a id="p000-21"></a>\n'
+        '<p class="endnote"><sup class="endnote"><a href="p000.xhtml#p000-20-21">[21]</a></sup> The Congress was held in Moscow.</p>\n'
+        '<p class="endnote">On April 5 the Congress concluded its work.</p>\n'
+        '<a id="p000-id2"></a>\n'
+        '<p class="endnote"><sup class="endnote"><a href="p000.xhtml#p000-b2" id="p000-f2">[*2]</a></sup> Karl Erler, '
+        '“The Dissolution of the Party”, Hamburg, February 7, 1920.</p>')])
+    notes = {m: n for m, n in linked(nodes, footnotes)}
+    congress = next(n for n in notes.values() if 'Congress was held' in n)
+    assert 'Erler' not in congress, notes
+    assert any(n.startswith('Karl Erler') for n in notes.values()), notes
+
+
+def test_a_note_citing_another_by_footnote_number_links_to_it(tmp_path):
+    # Luxemburg's foreword to The Polish Question: `Cf. <a href="#p000-foot-19">footnote 19</a>.`
+    nodes, footnotes, audit = convert(tmp_path, [('Page',
+        '<p class="fst">Jez-Milkowski,<sup class="enote"><a href="p000.xhtml#p000-foot-19" id="p000-body-19">[19]</a></sup> '
+        'and later the nationalists.<sup class="enote"><a href="p000.xhtml#p000-foot-27" id="p000-body-27">[27]</a></sup></p>\n'
+        '<h3>Notes</h3>\n'
+        '<p class="note"><sup><a href="p000.xhtml#p000-body-19" id="p000-foot-19">[19]</a></sup> Zygmunt Milkowski, 1824-1915.</p>\n'
+        '<p class="note"><sup><a href="p000.xhtml#p000-body-27" id="p000-foot-27">[27]</a></sup> Cf. '
+        '<a href="p000.xhtml#p000-foot-19">footnote 19</a>.</p>')])
+    cf = next(f['content'] for f in footnotes if 'Cf.' in f['content'])
+    assert 'class="footnote-ref"' in cf and 'href=' not in cf, cf
+    assert text(cf).startswith('Cf. footnote'), cf
+
+
+def test_a_note_citing_an_endnote_the_body_also_cites_carries_a_second_marker_for_it(tmp_path):
+    # The Civil War in France: the editors' note "al" ends `“Decentralization” should read “Décembrization.”
+    # <sup class="enote">[<a href="p011.xhtml#p011-en122">122</a>]</sup>`, and endnote 122 is cited from the
+    # body as well. A marker inside a note was linked only when its note had no other citation, so this one
+    # stayed a link to an id the conversion removed — and was then printed as plain "[122]".
+    nodes, footnotes, audit = convert(tmp_path, [('Page',
+        '<p class="fst">The methods of December.<sup class="enote">[<a href="p000.xhtml#p000-en122">122</a>]</sup> '
+        'And the Decentralization<sup class="enote"><a href="p000.xhtml#p000-al">al</a></sup> of the state.</p>\n'
+        '<h3>Notes</h3>\n'
+        '<p class="information"><span class="info"><a id="p000-al">al.</a></span> “Decentralization” should read '
+        '“Décembrization.” <sup class="enote">[<a href="p000.xhtml#p000-en122">122</a>]</sup></p>\n'
+        '<p class="information"><span class="info"><a id="p000-en122">122.</a></span> This means a coup d’état.</p>')])
+    al = next(f['content'] for f in footnotes if 'Décembrization' in f['content'])
+    assert 'class="footnote-ref"' in al and 'href=' not in al, al
+    first = next(m for m, n in linked(nodes, footnotes) if n.startswith('This means a coup'))
+    assert re.search(r'fn-count-id="' + re.escape(first) + '"', al.split('</a>', 1)[1]), (first, al)
+
+
+def test_a_backlink_wrapping_the_label_and_the_first_words_keeps_the_words(tmp_path):
+    # Grundrisse (Calibre EPUB): `<a href="…#gru0003048" id="gru0003865">4. 50</a>: material of labour; 10: …`
+    # — the source's link takes in the note's first number. The label goes; "50:" is the note's.
+    nodes, footnotes, audit = convert(tmp_path, [('Page',
+        '<p class="fst">The three parts of capital.<sup class="enote"><a href="p000.xhtml#p000-n4" id="p000-f4">[4]</a></sup></p>\n'
+        '<h3>Notes</h3>\n'
+        '<p class="endnote"><a href="p000.xhtml#p000-f4" id="p000-n4">4. 50</a>: material of labour; 10: instrument of labour.</p>')])
+    pairs = linked(nodes, footnotes)
+    assert [n for _, n in pairs] == ['50: material of labour; 10: instrument of labour.'], pairs
+
+
+def test_a_plain_number_after_a_notes_empty_anchor_is_not_printed_in_the_note(tmp_path):
+    # Engels, The Condition of the Working Class in England: `<p><a id="p012-9"></a>9. Dr. Cowan, Vital
+    # Statistics of Glasgow. …</p>` — the number is text, not a link, after the note's own id target.
+    nodes, footnotes, audit = convert(tmp_path, [('Page',
+        '<p class="fst">The death-rate of Glasgow <a href="p000.xhtml#p000-9" id="p000-[9]"><sup class="enote">[9]</sup></a> rose.</p>\n'
+        '<h3>Notes</h3>\n'
+        '<p><a id="p000-9"></a>9. Dr. Cowan, Vital Statistics of Glasgow.</p>')])
+    pairs = linked(nodes, footnotes)
+    assert [n for _, n in pairs] == ['Dr. Cowan, Vital Statistics of Glasgow.'], pairs

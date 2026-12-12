@@ -170,10 +170,14 @@ def strip_leading_footnote_number(content):
     for p_tag in soup.find_all('p'):
         strip_marker_element(p_tag)
     content = str(soup)
+    # The note's own empty id anchor may stand before a PLAIN-TEXT number: Engels' Condition of the
+    # Working Class prints `<p><a id="p012-9"></a>9. Dr. Cowan, …`, and the number was printed in the note.
+    lead = re.match(r'^(?:\s*<a id="[^"]*">\s*</a>)*', content).group(0)
+    content = content[len(lead):]
     for pattern in (r'^\s*\[\d+\.?\]\s*\.?\s*', r'^\s*\d+\.\s+', r'^\s*\d+\s*\)\s*',
                     r'^\s*\(\d+\)\s*', r'^\s*[\*†‡§¶#]+\s*'):
         content = re.sub(pattern, '', content, count=1)
-    return content.strip()
+    return (lead.strip() + content.strip()) if lead.strip() else content.strip()
 
 
 def extract_footnote_content(elem, old_id):
@@ -360,6 +364,113 @@ class ReverseRefMapping(LinkRule):
         log(f"  Found {len(additional_refs)} additional refs via reverse-mapping, total: {len(ctx.all_noterefs)}")
 
 
+class MarkerBacklinkStripper(LinkRule):
+    name = 'marker_backlink_strip'
+    description = ("Remove a note's label when it links back to the in-text marker citing that note — "
+                   "decided by where it points, whatever it prints ({1} / 4, / 1: / Return to Text).")
+
+    # A label is one token ("{1}", "4,", "1:") up to this long, or a back-link word ("Return to Text").
+    # Anything else linking back to the marker is words the note says ("as stated above") and is kept.
+    _MAX_LABEL = 20
+
+    def apply(self, ctx, log=None):
+        """The marker becomes a Hyperlit footnote and loses its id, so the note's way back to it is a
+        dead link — in the popup and in the notes section alike. Label SHAPES were matched one source
+        at a time ("5." / "[5]" / "(5)" / "[1.]"…) and every new one leaked: `{1}` (Lenin's Collected
+        Works, 25 notes in one book), `4,` (Trotsky), `1:` (Walters), `&gt;2.` (Dialectics of Nature),
+        a trailing "Return to Text" after an empty-anchor note (Engels 1844). Where it POINTS is what
+        makes it a back-link: at the marker that cites this very note. Its id goes with it, as it did
+        when the shape matched: cross-references reach a note through the id mapping, not the DOM."""
+        marker_target = {}
+        for nr in ctx.all_noterefs:
+            el, target = nr.get('element'), nr.get('target_id', '')
+            if el is None or not target:
+                continue
+            target = ctx.id_aliases.get(target, target)
+            carriers = [el] + el.find_all(id=True)
+            parent = el.parent
+            while parent is not None and parent.name in ('sup', 'span', 'small') and len(carriers) < 6:
+                carriers.append(parent)
+                parent = parent.parent
+            for c in carriers:
+                if c.get('id'):
+                    marker_target.setdefault(c['id'], target)
+        if not marker_target:
+            return
+        stripped = 0
+        for fn in ctx.all_footnotes:
+            fid, elem = fn.get('id', ''), fn.get('element')
+            if not fid or elem is None or elem.parent is None:
+                continue
+            ids = {fid} | set(fn.get('alias_ids') or ())
+            scope = [elem]
+            if elem.name == 'a' and not elem.get_text(strip=True):
+                for sib in elem.next_siblings:      # the note is the text AFTER its empty anchor
+                    if getattr(sib, 'name', None) == 'a' and sib.get('id'):
+                        break
+                    if getattr(sib, 'name', None):
+                        scope.append(sib)
+            for block in scope:
+                for a_tag in list(block.find_all('a', href=True)) + ([block] if block.name == 'a' and block.get('href') else []):
+                    href = a_tag.get('href', '')
+                    if not href.startswith('#') or marker_target.get(href[1:]) not in ids:
+                        continue
+                    label = re.sub(r'\s+', ' ', a_tag.get_text()).strip()   # "Return⏎to Text" (Engels 1844)
+                    if _BACKLINK_WORD_RE.match(label) or (' ' not in label and len(label) <= self._MAX_LABEL):
+                        self._strip(a_tag, elem)
+                        stripped += 1
+                    elif ' ' in label and a_tag is not elem and len(label.split(' ', 1)[0]) <= 6:
+                        # The link wraps the label AND the note's first words — Grundrisse prints
+                        # `<a href="#ref" …>4. 50</a>: material of labour`. Only the label goes; the
+                        # words stay, unlinked ("50: material…").
+                        a_tag.replace_with(NavigableString(label.split(' ', 1)[1]))
+                        stripped += 1
+        if stripped:
+            log(f"  Removed {stripped} note label(s) linking back to their own marker")
+
+    @staticmethod
+    def _strip(a_tag, note):
+        leading = not _text_before_in(note, a_tag)
+        # A wrapper that prints only the label (`<sup><a …>[13]</a></sup>`) goes with it.
+        target = a_tag
+        while (target.parent is not None and target.parent is not note
+               and target.parent.name in ('sup', 'span', 'small', 'b', 'strong')
+               and target.parent.get_text(strip=True) == a_tag.get_text(strip=True)
+               and not target.parent.get('id')):
+            target = target.parent
+        prev, nxt = target.previous_sibling, target.next_sibling
+        if a_tag is note:
+            del a_tag['href']
+            a_tag.clear()
+        else:
+            target.decompose()
+        after = str(nxt) if isinstance(nxt, NavigableString) else None
+        # "[<a>RETURN</a>]": the printed brackets go too.
+        if (isinstance(prev, NavigableString) and str(prev).rstrip().endswith('[')
+                and after is not None and after.lstrip().startswith(']')):
+            prev.replace_with(NavigableString(str(prev).rstrip()[:-1].rstrip()))
+            after = after.lstrip()[1:]
+        # The label's own punctuation after it ("<a>1</a>. The…", "<a>1</a>: The…").
+        if leading and after is not None:
+            after = re.sub(r'^\s*[.,:;)\]]+\s*', '', after)
+        if after is not None and after != str(nxt):
+            nxt.replace_with(NavigableString(after))
+
+
+def _text_before_in(container, target):
+    """Whatever `container` prints before `target` (for an empty-anchor note, the anchor's siblings)."""
+    if container is target:
+        return ''
+    seen = []
+    nodes = container.descendants if target in container.descendants else container.next_elements
+    for node in nodes:
+        if node is target:
+            break
+        if isinstance(node, NavigableString):
+            seen.append(str(node))
+    return ''.join(seen).strip()
+
+
 class IdMappingBuilder(LinkRule):
     name = 'id_mapping'
     description = "Assign each definition a new Hyperlit id + extract its content (the link decision table)."
@@ -460,6 +571,23 @@ class NoterefConverter(LinkRule):
         for noteref, host in inside_a_definition:
             target_id = resolve(noteref.get('target_id', '')) if ctx.keep_definitions else None
             elem = noteref['element']
+            # …and when the note it cites is ALREADY cited from the body, it is a second marker for that
+            # note, numbered as the first: The Civil War in France's editors' note "al" ends
+            # "“Decentralization” should read “Décembrization.” [122]", citing endnote 122, which the body
+            # cites too — left as a link to the old id it was dead, then printed as plain "[122]".
+            if (target_id is not None and target_id in ctx.linked_targets and elem.parent is not None
+                    and ctx.id_mapping[target_id].get('element') is not host
+                    and not _CROSS_REF_RE.match(elem.get_text(strip=True))     # "see fn." keeps its word: CrossReferenceLinker
+                    and not any(id(anc) in noteref_elem_ids for anc in elem.parents)):
+                mapping = ctx.id_mapping[target_id]
+                new_id = _new_fn_id()
+                ctx.used_ref_ids.add(new_id)
+                if convert_noteref_element(elem, new_id, mapping.get('display_marker', mapping['count']), ctx.soup):
+                    mapping.setdefault('_duplicate_entries', []).append(new_id)
+                    for old_id, m in ctx.id_mapping.items():
+                        if m.get('element') is host:
+                            m['content'] = extract_footnote_content(host, old_id)
+                continue
             if (target_id is None or target_id in ctx.linked_targets or elem.parent is None
                     or ctx.id_mapping[target_id].get('element') is host
                     or any(id(anc) in noteref_elem_ids for anc in elem.parents)):
@@ -478,7 +606,9 @@ class NoterefConverter(LinkRule):
 # a reference, not a marker shape, so no detector took it, and the stray-link pass deleted it with its
 # words: "Peretz (), v. II, p. 229".
 # …or with no number at all: "Kirk (see <a href="#nb">fn.</a> on p. 90)", "(See <a>footnote</a> on p. 90)".
-_CROSS_REF_RE = re.compile(r'^(?:ref\.?\s*)?(?:(?:n|fn|note)\.?\s*\d{1,4}[a-z]?|fn\.?|footnote|note)$', re.I)
+# "Cf. footnote 19" (Luxemburg's Polish Question foreword) and "Notes 21" (Trotsky's First Five Years) name
+# their note in full; left unrecognised, each was a dead link printed as plain words.
+_CROSS_REF_RE = re.compile(r'^(?:ref\.?\s*)?(?:(?:n|fn|notes?|footnote)\.?\s*\d{1,4}[a-z]?|fn\.?|footnote|note)$', re.I)
 
 
 # A note's way back, printed as a WORD: "… gas lighting. [<a href="#p000-f1">RETURN</a>]" (Lafargue's
@@ -534,7 +664,7 @@ class CrossReferenceLinker(LinkRule):
                 continue                    # the note's own label pointing at itself
             # "(See Note 40)" keeps its word: the reader then sees "See Note ⁴⁰" with the book's own
             # number for that note. "n1" is shorthand for the number alone.
-            word = re.match(r'^\s*(footnote|note|fn\.)', a_tag.get_text(), re.I)
+            word = re.match(r'^\s*(footnote|notes?|fn\.)', a_tag.get_text(), re.I)
             if word:
                 a_tag.insert_before(NavigableString(word.group(1) + ' '))
             new_id = _new_fn_id()
@@ -701,6 +831,7 @@ FOOTNOTE_LINK_RULES = [
     BacklinkWordStripper(),
     ReverseDefinitionLookup(),
     ReverseRefMapping(),
+    MarkerBacklinkStripper(),
     IdMappingBuilder(),
     NoterefConverter(),
     CrossReferenceLinker(),

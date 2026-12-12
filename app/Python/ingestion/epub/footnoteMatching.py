@@ -1463,7 +1463,19 @@ class AnchoredFootnoteScheme(EpubTransform):
             if (self.boundary == 'heading-or-anchor' and self._is_empty_anchor(sib)
                     and (sib.get('id') in linked or sib.get('id') in self._all_targets)):
                 break                                          # the next footnote's anchor
+            # …or the next note's BLOCK, when its target is not an empty anchor before it but the
+            # note's own label inside it: Left-Wing Communism's note *2 is `<a id="p005-id2"></a>
+            # <p class="endnote"><sup><a href="#p005-b2" id="p005-f2">[*2]</a></sup> Karl Erler…`, and
+            # the marker links `#p005-f2`. Note 21 ran on over all of it to the end of the page, so
+            # its popup reprinted note *2 with a second, dead [19] marker inside.
+            if (sibs and self.boundary == 'heading-or-anchor'
+                    and _opens_a_note(sib, linked | self._all_targets)):
+                break
+            if sibs and (sib.has_attr('data-page-start') or sib.find(attrs={'data-page-start': True})):
+                break                                          # a note never runs onto the next page
             sibs.append(sib)
+        while len(sibs) > 1 and self._is_empty_anchor(sibs[-1]):
+            sibs.pop()                                         # the NEXT note's id target stays where it is
         return sibs
 
     def _has_content(self, sibs):

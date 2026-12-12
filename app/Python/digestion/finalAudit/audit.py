@@ -107,6 +107,13 @@ def compute_footnote_audit(soup, footnote_defs):
                 current = numbers_in_seq[i]
                 next_num = numbers_in_seq[i + 1]
                 gap_size = next_num - current - 1
+                if gap_size > MAX_GAP_EXPANSION and all(
+                        n in all_ref_nums for n in range(current + 1, next_num)):
+                    # The same "referenced elsewhere" rule as below, for a long jump: a note cited a
+                    # second time from inside another note repeats its EARLY number late in the book
+                    # (The Civil War in France: editors' note "al" cites endnote 122, numbered 15,
+                    # after marker 78) — 15→79 is the shape of the sequence, not 63 lost markers.
+                    continue
                 if gap_size > 0:
                     after_sid, after_heading, after_ctx = _audit_context(sequence[i][1], headings)
                     before_sid, before_heading, before_ctx = _audit_context(sequence[i + 1][1], headings)
