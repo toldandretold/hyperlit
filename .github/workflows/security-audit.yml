@@ -31,7 +31,11 @@ jobs:
       - name: Setup PHP
         uses: shivammathur/setup-php@v2
         with:
-          php-version: '8.2'
+          # 8.3, not prod's 8.2: this job installs DEV deps, and laravel/pint
+          # >=1.32.2 (the GHSA-x3fj-vxgr-g763 fix) requires PHP ^8.3. Prod's
+          # `composer install --no-dev` never installs pint, so the droplet's
+          # 8.2 is unaffected (see deploy/php-upgrade.md for moving it to 8.4).
+          php-version: '8.3'
           tools: composer:v2
           coverage: none
 
