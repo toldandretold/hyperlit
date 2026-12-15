@@ -28,6 +28,7 @@ import { diffWords, renderDiffHtml } from '../utilities/textDiff';
 import { confirmDialog, alertDialog } from '../components/dialog/dialog';
 import { log } from '../utilities/logger';
 import type { HyperlightRecord, SuggestedEditPair } from '../indexedDB/types';
+import { CONTENT_SURFACE_SEL } from './surfaces';
 
 const LOG_PATH = '/hyperlitContainer/suggestedEditControl.ts';
 
@@ -205,7 +206,7 @@ async function openEditor(blockquote: HTMLElement, highlightId: string): Promise
     <span class="suggestion-chip" contenteditable="false">Suggest an edit</span>
     <div class="suggestion-editor" contenteditable="false">${rows}</div>`;
 
-  const host = blockquote.closest<HTMLElement>('#hyperlit-container, .hyperlit-container-stacked');
+  const host = blockquote.closest<HTMLElement>(CONTENT_SURFACE_SEL);
   if (host) {
     host.classList.add('suggestion-editing-mode');
     const bar = document.createElement('div');
@@ -368,7 +369,7 @@ export function initSuggestedEdit(): void {
       e.preventDefault();
       e.stopPropagation();
       const barHlId = bar.dataset.highlightId ?? '';
-      const host = bar.closest<HTMLElement>('#hyperlit-container, .hyperlit-container-stacked');
+      const host = bar.closest<HTMLElement>(CONTENT_SURFACE_SEL);
       const barBlockquote = barHlId
         ? host?.querySelector<HTMLElement>(`blockquote.highlight-text[data-highlight-id="${barHlId}"]`)
         : null;

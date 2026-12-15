@@ -570,3 +570,65 @@ test('unlinking a wrong source drops the author links that canonical asserted, a
     expect($links->pluck('author_id')->all())->toBe([$editor->id]);
     expect(authDb()->table('library')->where('book', $book)->value('canonical_source_id'))->toBeNull();
 });
+
+// ---------------------------------------------------------------- linking by printed credit
+
+test('authors:link-credits links public books by an exact printed name, only after --apply', function () {
+    $creator = 'authtest_c_' . Str::lower(Str::random(6));
+    $amin = authAuthor('Authtest Samir Amin', ['Amin, Authtest Samir']);
+    $byName = authBook(['author' => 'Authtest Samir Amin', 'creator' => $creator, 'title' => 'Authtest Accumulation']);
+    $inverted = authBook(['author' => 'Amin, Authtest Samir; Authtest Other Person', 'creator' => $creator]);
+    $private = authBook(['author' => 'Authtest Samir Amin', 'creator' => $creator, 'visibility' => 'private']);
+    $surname = authBook(['author' => 'Amin', 'creator' => $creator]);
+    $someoneElse = authBook(['author' => 'Authtest Samira Amin', 'creator' => $creator]);
+
+    $this->artisan('authors:link-credits', ['--creator' => $creator])
+        ->expectsOutputToContain('would link')->expectsOutputToContain('Would link 2 book(s)')->assertExitCode(0);
+    expect(authDb()->table('book_authors')->where('author_id', $amin->id)->count())->toBe(0);
+
+    $this->artisan('authors:link-credits', ['slug' => $amin->slug, '--creator' => $creator, '--apply' => true])
+        ->expectsOutputToContain('Linked 2 book(s)')->assertExitCode(0);
+    $links = authDb()->table('book_authors')->where('author_id', $amin->id)->orderBy('book')->get();
+    expect($links->pluck('book')->sort()->values()->all())->toBe(collect([$byName, $inverted])->sort()->values()->all())
+        ->and($links->pluck('source')->unique()->all())->toBe(['credit'])
+        ->and(authShelfBooks($amin))->toContain($byName)
+        ->and(authDb()->table('library')->where('book', $byName)->value('author'))->toBe('Authtest Samir Amin');
+
+    // Run again: nothing new. An unknown slug is refused.
+    $this->artisan('authors:link-credits', ['slug' => $amin->slug, '--creator' => $creator, '--apply' => true])
+        ->expectsOutputToContain('Linked 0 book(s)');
+    $this->artisan('authors:link-credits', ['slug' => 'authtest-nobody'])->assertExitCode(1);
+    expect(authDb()->table('book_authors')->whereIn('book', [$private, $surname, $someoneElse])->count())->toBe(0);
+});
+
+test('a printed name two authors share links neither', function () {
+    $creator = 'authtest_c_' . Str::lower(Str::random(6));
+    authAuthor('Authtest John Smith');
+    authAuthor('Authtest J Smith Other', ['Authtest John Smith']);
+    authBook(['author' => 'Authtest John Smith', 'creator' => $creator]);
+
+    $this->artisan('authors:link-credits', ['--creator' => $creator, '--apply' => true])->expectsOutputToContain('Linked 0 book(s)');
+});
+
+test('authors:candidates groups unlinked books by printed name and marks the ones we hold', function () {
+    $creator = 'authtest_c_' . Str::lower(Str::random(6));
+    $held = authAuthor('Authtest Theotonio Dos Santos');
+    foreach (['Authtest Theotonio Dos Santos', 'Authtest Theotonio Dos Santos', 'Authtest Andre Gunder Frank', 'Authtest Andre Gunder Frank, et al.'] as $credit) {
+        authBook(['author' => $credit, 'creator' => $creator]);
+    }
+    $linked = authBook(['author' => 'Authtest Andre Gunder Frank', 'creator' => $creator]);
+    app(AuthorLinker::class)->link($linked, $held->id);   // already on a page: not a candidate
+
+    $this->artisan('authors:candidates', ['--creator' => $creator, '--min' => 2])
+        ->expectsOutputToContain('4 public book(s) on no author page; 2 name(s)')
+        ->expectsOutputToContain("held: /a/{$held->slug}")
+        ->doesntExpectOutputToContain('et al')
+        ->assertExitCode(0);
+
+    Http::fake(['www.wikidata.org/*' => Http::sequence()
+        ->push(['query' => ['search' => [['title' => 'Q312606']]]])
+        ->push(['entities' => ['Q312606' => ['labels' => ['en' => ['value' => 'Andre Gunder Frank']],
+            'descriptions' => ['en' => ['value' => 'German-American economic historian']]]]])]);
+    $this->artisan('authors:candidates', ['--creator' => $creator, '--min' => 2, '--lookup' => true])
+        ->expectsOutputToContain('Q312606  Andre Gunder Frank — German-American economic historian');
+});

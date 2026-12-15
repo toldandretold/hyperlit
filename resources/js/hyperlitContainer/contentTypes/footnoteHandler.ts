@@ -86,21 +86,12 @@ export const footnoteHandler: ContentTypeHandler = {
           // Swap divEditor onto the sub-book when edit mode is active (only if no editor attached yet)
           if (ctx.editModeEnabled && !ctx.subBookEditor.attached && loader) {
             if (subBookEl) {
-              const { startObserving, isEditorObserving }: any = await import('../../divEditor/index');
-              if (!containerState.mainEditorWasActive) containerState.mainEditorWasActive = isEditorObserving();
-              if (!containerState.previousIsEditing) containerState.previousIsEditing = (window as any).isEditing;
-              if (!(window as any).isEditing) (window as any).isEditing = true;
-              await startObserving(subBookEl, subBookId);
-              if (!subBookEl.dataset.pasteAttached) {
-                const { addPasteListener }: any = await import('../../paste/index');
-                addPasteListener(subBookEl);
-                subBookEl.dataset.pasteAttached = 'true';
-              }
+              const { attachSubBookEditor } = await import('../editMode');
+              const before = await attachSubBookEditor(subBookEl, subBookId);
+              if (!containerState.mainEditorWasActive) containerState.mainEditorWasActive = before.wasObserving;
+              if (!containerState.previousIsEditing) containerState.previousIsEditing = before.wasEditing;
               ctx.subBookEditor.attached = true;
               console.log(`✏️ Sub-book editor activated for footnote: ${subBookId}`);
-              const { getEditToolbar: getToolbar }: any = await import('../../editToolbar/index');
-              getToolbar()?.setBookId(subBookId);
-              getToolbar()?.setEditMode(true);
 
               const firstNode = subBookEl.querySelector('.chunk p, .chunk [id]');
               if (firstNode) {

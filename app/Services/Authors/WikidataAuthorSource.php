@@ -122,6 +122,49 @@ class WikidataAuthorSource
         return $qids;
     }
 
+    /**
+     * PEOPLE Wikidata knows by this name, best first — a SUGGESTION for the maintainer to check
+     * (authors:candidates --lookup), never an identity: a name alone creates no one.
+     *
+     * @return list<array{qid: string, label: ?string, description: ?string}>|null  null when the call failed
+     */
+    public function searchPeople(string $name, int $limit = 3): ?array
+    {
+        $name = trim(str_replace(['"', '\\'], ' ', $name));
+        if ($name === '') {
+            return [];
+        }
+        try {
+            $search = Http::withHeaders(['User-Agent' => self::USER_AGENT])->timeout(10)->get(self::API, [
+                'action' => 'query', 'list' => 'search', 'format' => 'json', 'srlimit' => $limit,
+                'srsearch' => '"' . $name . '" haswbstatement:' . self::P_INSTANCE_OF . '=' . self::HUMAN,
+            ]);
+            if (! $search->successful()) {
+                return null;
+            }
+            $qids = array_values(array_filter(array_map(fn ($h) => (string) ($h['title'] ?? ''), $search->json('query.search') ?? []),
+                fn ($q) => self::isQid($q)));
+            if ($qids === []) {
+                return [];
+            }
+            $entities = Http::withHeaders(['User-Agent' => self::USER_AGENT])->timeout(10)->get(self::API, [
+                'action' => 'wbgetentities', 'ids' => implode('|', $qids), 'props' => 'labels|descriptions',
+                'languages' => 'en', 'format' => 'json',
+            ]);
+            $data = $entities->successful() ? ($entities->json('entities') ?? []) : [];
+        } catch (\Throwable $e) {
+            Log::warning('Wikidata people search failed', ['name' => $name, 'error' => $e->getMessage()]);
+
+            return null;
+        }
+
+        return array_map(fn ($q) => [
+            'qid' => $q,
+            'label' => $data[$q]['labels']['en']['value'] ?? null,
+            'description' => $data[$q]['descriptions']['en']['value'] ?? null,
+        ], $qids);
+    }
+
     /** @return array<string, mixed> see fetch() */
     public static function parse(string $qid, array $entity): array
     {

@@ -94,3 +94,24 @@ describe('homepage search textarea exemption', () => {
         expect(wrapper.scrollTop).toBe(0);
     });
 });
+
+describe('mega-reader connections rail', () => {
+    it('keeps the wheel on #mega-rail so its cards scroll independently of the text (like /q/)', () => {
+        // The rail is body-mounted beside the reader in a /mega/{book} column. Before it was
+        // listed, a wheel over it was cancelled and forwarded to the book: the rail never scrolled.
+        const rail = document.createElement('aside');
+        rail.id = 'mega-rail';
+        const cards = document.createElement('div');
+        cards.className = 'mega-rail-cards';
+        const card = document.createElement('article');
+        cards.appendChild(card);
+        rail.appendChild(cards);
+        document.body.appendChild(rail);
+
+        const wrapper = document.querySelector('.home-content-wrapper');
+        const event = wheelOn(card, 50);
+
+        expect(event.defaultPrevented).toBe(false);
+        expect(wrapper.scrollTop).toBe(0);
+    });
+});

@@ -12,6 +12,8 @@
  */
 
 import { log } from '../../utilities/logger';
+import { attachGridResizers } from '../shared/panelResizer';
+import { followFrameTheme } from '../shared/frameTheme';
 import { csrfHeaders as sharedCsrfHeaders } from '../shared/http';
 import { initShelfDrop } from './shelfDrop';
 import { hasMetadataDrift, isAttempted, isFailed, needsMetadataDecision } from './articleFilters';
@@ -2447,6 +2449,9 @@ if (isDetail) {
     initShelfDrop(boot.shelfId, () => void loadDetail());
     wireArchivePanel();
   }
+  // Drag-resizable panes + the converted reader's theme (shared console: journal AND shelf).
+  if (has('ji-columns')) attachGridResizers(el<HTMLElement>('ji-columns'), 'wb-widths:import-console');
+  if (has('ji-converted')) followFrameTheme(el<HTMLIFrameElement>('ji-converted'));
   void loadDetail();
 } else if (has('ji-shelf-list')) {
   el<HTMLInputElement>('ji-filter')?.addEventListener('input', renderShelfIndex);

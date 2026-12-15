@@ -145,6 +145,10 @@ export default defineConfig({
                 'resources/css/pages/quantizer.css',
                 'resources/js/quantizer/index.js',
 
+                // Mega-reader (standalone, non-SPA — /mega/{book}; frames the real reader)
+                'resources/css/pages/mega-reader.css',
+                'resources/js/megaReader/main.ts',
+
                 // The Docuverse (standalone, non-SPA — /3d/docuverse + /3d/{book};
                 // three.js lives ONLY in this entry's chunk graph, never the reader)
                 'resources/css/pages/docuverse.css',

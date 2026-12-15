@@ -1,0 +1,299 @@
+/* Mega-reader connections rail — only active inside a /mega/{book} column
+ * (body.mega-embed, set by resources/js/megaReader/rail.ts). Every rule is scoped under
+ * body.mega-embed so the normal reader's cascade is untouched.
+ * Bands/cards are the /q/ (quantizer.css) look, re-expressed in the reader's theme tokens.
+ *
+ * The rail is a row of COLUMNS (--mega-cols of them, set by rail.ts): the book's own column,
+ * then one per nested footnote / annotation opened from a card. Each column keeps its width
+ * (--mega-rail-w); when they no longer fit beside the text the rail SCROLLS SIDEWAYS instead of
+ * squeezing every column (and the text) narrower. Nested columns carry a gap on their left
+ * where their bands run.
+ *
+ * Card CONTENT is the container's: the container's own builders render into .mega-card-body,
+ * and annotationEditing.css / hyperlightVisibility.css style it under the same :is() scope as
+ * #hyperlit-container. Do not restyle that content here — only the card chrome (head,
+ * summary, border, pencil placement).
+ */
+body.mega-embed {
+  /* Floor 300px: a column of a multi-book layout is a narrow frame, and 32vw of it made the
+     cards unreadable. The host widens such a column to fit the rail (mega:need, rail.ts). */
+  --mega-rail-w: clamp(300px, 32vw, 440px);
+  --mega-gutter: clamp(40px, 6vw, 90px);
+  --mega-col-gap: 48px;
+  /* Nothing here is squeezed out of sight: the frame asks the host for room for the text at the
+     reader's chosen width (--mega-text-max: the text-width setting in px, set by rail.ts) PLUS
+     every open rail column (mega:need), the host widens this column to it, and the host's row of
+     columns scrolls sideways when it runs out — the same way book columns do. Book, highlight,
+     the footnote inside it: all on the page at once. Until the host has answered, the rail keeps
+     at least one column and the text narrows (never below --mega-text-min). */
+  --mega-text-min: 380px;
+  --mega-text-keep: max(var(--mega-text-min), var(--mega-text-max, 38ch));
+  --mega-col-w: var(--mega-rail-w);
+  --mega-rail-need: calc((var(--mega-col-w) + var(--mega-col-gap)) * var(--mega-cols, 1) - var(--mega-col-gap));
+  --mega-rail-total: min(var(--mega-rail-need), max(var(--mega-rail-w), calc(100vw - var(--mega-text-keep) - var(--mega-gutter) - 1.25rem)));
+}
+
+/* Text column moves left to make room for the gutter + every rail column. */
+body.mega-embed:not(.mega-rail-collapsed) .reader-content-wrapper {
+  /* CENTRED in the room left of the rail, the Hyperlit way — half the spare room on the left.
+     As columns / panels take that room the spare room runs out and this falls to 1.25rem, so the
+     centring fades away on its own rather than switching off. */
+  margin-left: max(1.25rem, calc((100vw - var(--mega-rail-total) - var(--mega-gutter) - var(--mega-text-keep)) / 2));
+  margin-right: calc(var(--mega-rail-total) + var(--mega-gutter));
+  /* The reader's text-width setting writes an INLINE max-width on the wrapper; rail.ts mirrors it
+     (in px) into --mega-text-max, so this rule — the only way past an inline style is
+     !important — keeps the reader's choice and never lets the text run under the rail. */
+  max-width: min(var(--mega-text-keep), calc(100vw - var(--mega-rail-total) - var(--mega-gutter) - 1.25rem)) !important;
+}
+
+body.mega-embed #mega-rail {
+  position: fixed;
+  top: 0;
+  right: 0;
+  bottom: 0;
+  width: var(--mega-rail-total);
+  display: flex;
+  flex-direction: column;
+  z-index: 40;
+  border-left: 1px solid var(--border-faint);
+  background: var(--color-background);
+  color: var(--color-text);
+  font-family: var(--font-family-base);
+}
+
+body.mega-embed .mega-rail-cols {
+  flex: 1;
+  min-height: 0;
+  display: flex;
+  overflow-x: auto;
+  overscroll-behavior-x: contain;
+  scroll-behavior: smooth;
+}
+
+body.mega-embed .mega-rail-col {
+  flex: 0 0 var(--mega-col-w);
+  /* min-width:0 + wrapping: a flex item otherwise grows to its widest unbreakable content
+     (a long footnote URL), overflowing the row and shoving column 0 off-screen. */
+  min-width: 0;
+  max-width: var(--mega-col-w);
+  display: flex;
+  flex-direction: column;
+  min-height: 0;
+}
+body.mega-embed .mega-card { overflow-wrap: anywhere; min-width: 0; }
+body.mega-embed .mega-rail-col + .mega-rail-col {
+  margin-left: var(--mega-col-gap);
+  border-left: 1px solid var(--border-faint);
+}
+
+body.mega-embed .mega-rail-col-head {
+  display: flex;
+  align-items: center;
+  gap: 0.5rem;
+  padding: 0.45rem 0.65rem;
+  border-bottom: 1px solid var(--border-faint);
+  font-size: 0.75rem;
+  color: var(--color-label);
+}
+body.mega-embed .mega-rail-col-close {
+  font: inherit;
+  width: 1.5rem;
+  height: 1.5rem;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  color: var(--color-text-secondary);
+  background: transparent;
+  border: 1px solid var(--border-button);
+  border-radius: 0.3rem;
+  cursor: pointer;
+}
+body.mega-embed .mega-rail-col-close:hover { color: var(--color-text); }
+body.mega-embed .mega-rail-col-close:focus-visible { outline: 2px solid var(--color-accent); outline-offset: 2px; }
+body.mega-embed .mega-rail-col-title { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+
+/* Measures what the column needs (rail.ts postNeed) — never shown. */
+body.mega-embed .mega-need-probe {
+  position: absolute;
+  visibility: hidden;
+  pointer-events: none;
+  height: 0;
+  max-width: none; /* the reader caps body children at the viewport */
+  width: calc(var(--mega-text-keep) + var(--mega-gutter) + var(--mega-rail-need) + 2.5rem);
+}
+
+/* One full-viewport band layer per column (bandOverlay classPrefix 'mega-link'). */
+body.mega-embed .mega-rail-bands {
+  position: fixed;
+  inset: 0;
+  width: 100vw;
+  height: 100vh;
+  pointer-events: none;
+  z-index: 41;
+}
+
+body.mega-embed.mega-rail-collapsed #mega-rail,
+body.mega-embed.mega-rail-collapsed .mega-rail-bands,
+body.mega-embed.hyperlit-container-open .mega-rail-bands {
+  display: none;
+}
+
+/* Filter chips */
+body.mega-embed .mega-rail-chips {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.35rem;
+  padding: 0.6rem 0.65rem;
+  border-bottom: 1px solid var(--border-faint);
+}
+
+body.mega-embed .mega-rail-chip {
+  font: inherit;
+  font-size: 0.72rem;
+  padding: 0.15rem 0.55rem;
+  border-radius: 999px;
+  border: 1px solid var(--border-button);
+  background: transparent;
+  color: var(--color-text-faint);
+  cursor: pointer;
+}
+
+body.mega-embed .mega-rail-chip[aria-pressed="true"] { color: var(--color-text); }
+body.mega-embed .mega-rail-chip.mega-kind-footnote[aria-pressed="true"] { border-color: var(--hyperlit-orange); }
+body.mega-embed .mega-rail-chip.mega-kind-highlight[aria-pressed="true"] { border-color: var(--hyperlit-pink); }
+body.mega-embed .mega-rail-chip.mega-kind-hypercite[aria-pressed="true"] { border-color: var(--hyperlit-aqua); }
+body.mega-embed .mega-rail-chip.mega-kind-citation[aria-pressed="true"] { border-color: var(--color-text-secondary); }
+body.mega-embed .mega-rail-chip:focus-visible { outline: 2px solid var(--color-accent); outline-offset: 2px; }
+
+/* Cards. ONE scroller per column (no inner scroll boxes — a wheel anywhere over the cards
+   moves the list); scroll anchoring stays on so cards arriving above don't move the view. */
+body.mega-embed .mega-rail-cards {
+  flex: 1;
+  min-height: 0;
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  overflow-anchor: auto;
+  display: flex;
+  flex-direction: column;
+  gap: 0.5rem;
+  padding: 0.65rem 0.65rem 50vh;
+}
+
+body.mega-embed .mega-rail-empty { font-size: 0.8rem; color: var(--color-text-faint); margin: 0.5rem 0; }
+
+body.mega-embed .mega-card {
+  position: relative; /* the pencil sits bottom-right */
+  flex: 0 0 auto;
+  border: 1px solid var(--border-subtle);
+  border-left-width: 3px;
+  border-radius: 0.5rem;
+  transition: border-color 120ms ease, box-shadow 120ms ease;
+}
+
+body.mega-embed .mega-card.mega-kind-footnote { border-left-color: var(--hyperlit-orange); }
+body.mega-embed .mega-card.mega-kind-highlight { border-left-color: var(--hyperlit-pink); }
+body.mega-embed .mega-card.mega-kind-hypercite { border-left-color: var(--hyperlit-aqua); }
+body.mega-embed .mega-card.mega-kind-citation { border-left-color: var(--color-text-secondary); }
+
+body.mega-embed .mega-card.is-pinned { box-shadow: 0 0 0 1px var(--border-button); }
+body.mega-embed .mega-card.is-editing { box-shadow: 0 0 0 1px var(--color-accent); }
+
+/* The compact head: kind + a 3-line summary. Clicking it expands / collapses the card. */
+body.mega-embed .mega-card-head {
+  display: flex;
+  flex-direction: column;
+  gap: 0.2rem;
+  width: 100%;
+  text-align: left;
+  font: inherit;
+  color: inherit;
+  background: transparent;
+  border: 0;
+  padding: 0.55rem 0.65rem;
+  font-size: 0.82rem;
+  line-height: 1.5;
+  cursor: pointer;
+}
+body.mega-embed .mega-card-head:focus-visible { outline: 2px solid var(--color-accent); outline-offset: -2px; border-radius: 0.5rem; }
+
+body.mega-embed .mega-card-kind {
+  font-size: 0.65rem;
+  text-transform: uppercase;
+  letter-spacing: 0.06em;
+  color: var(--color-label);
+}
+
+body.mega-embed .mega-card-summary {
+  color: var(--color-text-secondary);
+  display: -webkit-box;
+  -webkit-line-clamp: 3;
+  -webkit-box-orient: vertical;
+  overflow: hidden;
+}
+/* Expanded: the full content replaces the summary. */
+body.mega-embed .mega-card.is-expanded .mega-card-summary { display: none; }
+
+/* The container's base (#hyperlit-container: 16px, wrapping) so its content reads the same. */
+body.mega-embed .mega-card-body {
+  padding: 0 1em 0.65rem;
+  font-size: 16px;
+  overflow-wrap: break-word;
+}
+body.mega-embed .mega-card.is-expanded .mega-card-body { padding-bottom: 2.8rem; } /* room for the pencil */
+/* One scroller per column: the sub-book grows with its card instead of scrolling inside it. */
+body.mega-embed .mega-card-body .sub-book-content { max-height: none; overflow: visible; }
+
+/* The container's own pencil (hyperlitEditButton.css), placed in the card. */
+body.mega-embed .mega-card .hyperlit-edit-btn {
+  position: absolute;
+  right: 0.5rem;
+  bottom: 0.5rem;
+  z-index: 2;
+}
+
+/* Bands */
+body.mega-embed .mega-link-band {
+  fill: color-mix(in srgb, var(--color-text) 10%, transparent);
+  stroke: none;
+}
+body.mega-embed .mega-link-path {
+  fill: none;
+  stroke: color-mix(in srgb, var(--color-text) 35%, transparent);
+  stroke-width: 1;
+  stroke-linecap: round;
+}
+body.mega-embed .mega-link-band.is-active { fill: color-mix(in srgb, var(--color-text) 22%, transparent); }
+body.mega-embed .mega-link-path.is-active { stroke: color-mix(in srgb, var(--color-text) 70%, transparent); }
+body.mega-embed .mega-link-band.is-muted,
+body.mega-embed .mega-link-path.is-muted { opacity: 0.2; }
+
+/* Rail width handle (panelResizer makes it a .panel-resize-handle; it sits on the rail's left edge). */
+body.mega-embed .mega-rail-resize { left: 0; color: var(--color-text); }
+
+@media (prefers-reduced-motion: reduce) {
+  body.mega-embed .mega-card { transition: none; }
+}
+
+/* The REAL hyperlit container, when it does open in mega mode (AI-brain answers), docks INTO
+   the rail — full height, a column's width, no floating glass, no page dim — so it never covers
+   the text. !important beats the inline width/left the container's own resize writes. */
+body.mega-embed #hyperlit-container,
+body.mega-embed .hyperlit-container-stacked {
+  top: 0 !important;
+  right: 0 !important;
+  left: auto !important;
+  bottom: 0;
+  width: var(--mega-rail-w) !important;
+  max-width: none !important;
+  height: 100vh !important;
+  max-height: 100vh !important;
+  border-radius: 0;
+  border-left: 1px solid var(--border-faint);
+  background-color: var(--color-background);
+  -webkit-backdrop-filter: none;
+  backdrop-filter: none;
+}
+body.mega-embed #hyperlit-container.open,
+body.mega-embed .hyperlit-container-stacked.open {
+  box-shadow: none;
+}

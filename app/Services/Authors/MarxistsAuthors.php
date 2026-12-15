@@ -58,7 +58,7 @@ class MarxistsAuthors
     }
 
     /**
-     * @return list<array{name: string, slug: string, wikidata: string}>|null  null when anyone is unknown
+     * @return list<array{name: string, slug: string, wikidata: ?string}>|null  null when anyone is unknown
      */
     public static function identify(?string $credit): ?array
     {
@@ -69,7 +69,7 @@ class MarxistsAuthors
 
         $out = [];
         foreach ($names as $name) {
-            $known = self::KNOWN[AuthorKey::for($name)] ?? null;
+            $known = self::KNOWN[AuthorKey::for($name)] ?? self::held($name);
             if ($known === null) {
                 return null;
             }
@@ -78,6 +78,21 @@ class MarxistsAuthors
         }
 
         return array_values($out) ?: null;
+    }
+
+    /**
+     * A credit this map doesn't list, matched against an author we already HOLD (added with
+     * `marxists:add-author` or `authors:add`, which records every Wikidata spelling). An exact
+     * multi-token spelling held by exactly one author (AuthorRegistry::findByName); it never
+     * creates anyone, so a stranger in a credit still links nobody.
+     *
+     * @return array{0: string, 1: ?string}|null
+     */
+    private static function held(string $name): ?array
+    {
+        $author = app(AuthorRegistry::class)->findByName($name);
+
+        return $author ? [(string) $author->slug, $author->wikidata_qid ? (string) $author->wikidata_qid : null] : null;
     }
 
     /** Link the book to the people its credit names. @return list<string> the author slugs linked */

@@ -48,6 +48,8 @@ An archive is a public shelf plus an `archive_sources` row, and every feature of
 
 **By hand** (`source = maintainer`) — `authors:link {book} {slug} --role=`. For a book nothing else names an author for (`capital` is user-verified but has no canonical).
 
+**By printed credit, maintainer-confirmed** (`source = credit`) — for old uploads no canonical ever named (Samir Amin, Theotonio dos Santos). `authors:candidates [--min=2] [--creator=] [--lookup]` groups public, content-bearing root books on no author page by the names their `library.author` prints (split with `AuthorList::split`, compared through `AuthorKey`; "et al." and placeholder names dropped; harvested system rows left out unless `--include-system`), marks the names an author we hold already records, and with `--lookup` suggests Wikidata PEOPLE for the rest (`WikidataAuthorSource::searchPeople`, a suggestion only). The maintainer adds the right one (`authors:add amin --wikidata=Q…`), then `authors:link-credits [slug] [--creator=]` lists every book that would link, and `--apply` links them. A name links only as an exact multi-token spelling exactly ONE held author records (`AuthorRegistry::findByName`): never a bare surname, never a name two authors share, and nothing is ever created from a name. It never runs at import time, on purpose: a public upload credited "Karl Marx" must not land on /a/marx by that alone. Undo one with `authors:link {book} {slug} --unlink`. Shared plumbing: `App\Services\Authors\PrintedCreditScan`.
+
 To give Open Library canonicals ids at all, `OpenLibraryService` now requests `author_key` and returns `authorships` of `{name, open_library_author_key}`; `backfillOaFields` fills a name-only canonical's empty `authorships` when the same work is looked up again.
 
 ## Reviewing what we already hold
@@ -69,14 +71,13 @@ MIA is organised author-first, which is this model. `manifest.json` entries carr
 - `authors:refresh {slug?}` — re-pull from Wikidata; spellings and ids only grow.
 - `authors:link {book} {slug} --role= [--unlink]`.
 - `authors:remove {slug}` — the author, its links, shelf and page; books untouched.
-- `authors:backfill-canonical-ids`, `authors:link-verified`, `authors:reconcile` — above.
+- `authors:backfill-canonical-ids`, `authors:link-verified`, `authors:reconcile`, `authors:candidates`, `authors:link-credits` — above.
 
 ## Not built yet
 
 - **Owner-submitted links.** The owner of a user-uploaded book confirming "is this V. I. Lenin?" in the source container, with `source = user`. Planned to lean on the commoner score: an approved contribution raises it, and a trusted commoner's links are eventually accepted without review. Until then a non-admin's manifest `authors` is ignored and unverified uploads stay unlinked.
 - **The suggest-and-review lane** for books no id and no exact spelling can place (names like "Smith, J."), and for role fixes (the Penguin Capital's translator).
 - **`author:` in search** — parse `author:lenin` out of the homepage / shelf query, resolve it against `slug` + `alias_keys`, filter candidate books by `book_authors` before ranking, and still diversify through `SearchService::diversifyByBook`. Search WITHIN one author already works: it is the `/a/{slug}` page's search box.
-- **A works-list enumerator** for marxists.org Collected Works volumes and author indexes. Importing ONE work by pasting its link is built (`docs/marxists-import.md`); importing a whole author is not.
 - **Org / corporate authors from Wikidata**, "Translations by" sections, "more by this author" on a book.
 
 ## Tests

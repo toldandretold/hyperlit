@@ -58,21 +58,8 @@
   font-size: 14px;
 }
 
-#hyperlit-container blockquote {
-  font-size: 14px;
-  padding-top: .25em;
-  padding-bottom: .2em;
-  margin-left: 1em;
-  margin-right: 0;
-}
 
 .hypercite-citation-section .location-label {
   font-size: 0.85em;
 }
 
-/* Make tables in hyperlit-container horizontally scrollable */
-#hyperlit-container table {
-  display: block;
-  overflow-x: auto;
-  max-width: 100%;
-}

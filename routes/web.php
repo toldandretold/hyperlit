@@ -491,6 +491,12 @@ Route::get('/email/verify/{id}/{hash}', [\App\Http\Controllers\AuthController::c
     ->middleware('signed')
     ->name('verification.verify');
 
+// Mega-reader — wide-screen multi-column reader (library rail + framed real readers, each
+// with its own connections rail). Standalone, non-SPA; see MegaReaderController.
+Route::get('/mega/{book?}', [\App\Http\Controllers\MegaReaderController::class, 'show'])
+    ->where('book', '[A-Za-z0-9_-]+')
+    ->name('mega-reader');
+
 // Quantizer view — experimental two-column annotation visualization
 Route::get('/q/{book}', [QuantizerController::class, 'show'])
     ->where('book', '[A-Za-z0-9_-]+')

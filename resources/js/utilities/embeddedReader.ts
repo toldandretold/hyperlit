@@ -28,3 +28,31 @@ export function isEmbeddedReader(): boolean {
     return true;
   }
 }
+
+/**
+ * Is this reader a column of the mega-reader (`/mega/{book}`)?
+ *
+ * The host marks each of its iframes with `data-mega-frame`. Read from the FRAME ELEMENT rather
+ * than the URL so the answer survives an in-frame SPA navigation (which rewrites the URL and
+ * would drop a `?embed=` query). In mega mode annotation clicks never open the hyperlit
+ * container over the text — they go to the in-frame connections rail (`megaReader/rail.ts`),
+ * and following a hypercite asks the host for a new column (`postToMegaHost`).
+ */
+export function isMegaEmbed(): boolean {
+  try {
+    const frame = window.frameElement as HTMLElement | null;
+    return !!frame && frame.hasAttribute('data-mega-frame');
+  } catch {
+    return false;
+  }
+}
+
+/** Send a message to the mega-reader host page (same origin only). No-op when not mega-embedded. */
+export function postToMegaHost(message: { type: string } & Record<string, unknown>): void {
+  if (!isMegaEmbed()) return;
+  try {
+    window.parent.postMessage(message, window.location.origin);
+  } catch {
+    // Host gone (column closed mid-click) — nothing to tell.
+  }
+}

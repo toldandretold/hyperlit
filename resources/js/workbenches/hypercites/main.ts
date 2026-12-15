@@ -17,6 +17,7 @@ import {
 import { ReaderPane, type MarkSpec } from './panes';
 import { purgeBookFromIdb } from './idbPurge';
 import { downloadUrl } from '../shared/downloadUrl';
+import { followFrameTheme } from '../shared/frameTheme';
 
 interface ConsoleBoot {
   slug: string | null;
@@ -136,6 +137,7 @@ function initDetail(boot: ConsoleBoot): void {
   const titleEl = el<HTMLHeadingElement>('hx-title');
   if (titleEl && boot.scopeLabel) titleEl.textContent = boot.scopeLabel;
   initColumnResizers();
+  followFrameTheme(document.getElementById('hx-citing') as HTMLIFrameElement);
   const citingPane = new ReaderPane('hx-citing', 'hx-citing-placeholder', 'hx-citing-label');
   const citedPane = new ReaderPane('hx-cited', 'hx-cited-placeholder', 'hx-cited-label');
 

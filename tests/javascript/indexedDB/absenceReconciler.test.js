@@ -14,6 +14,8 @@ const mocks = vi.hoisted(() => ({
   delinkHypercite: vi.fn(async () => {}),
   queueNodeForSave: vi.fn(),
   state: { inFlight: false },
+  // A spy, so a test can wait for the retry to have ASKED rather than sleeping and hoping.
+  isPasteInProgress: vi.fn(),
 }));
 
 vi.mock('../../../resources/js/indexedDB/hypercites/read', () => ({
@@ -32,7 +34,7 @@ vi.mock('../../../resources/js/divEditor/editorState', () => ({
   queueNodeForSave: mocks.queueNodeForSave,
 }));
 vi.mock('../../../resources/js/utilities/operationState', () => ({
-  isPasteInProgress: () => mocks.state.inFlight,
+  isPasteInProgress: (...args) => mocks.isPasteInProgress(...args),
   isProgrammaticUpdateInProgress: () => false,
   getHandleHypercitePaste: () => false,
 }));
@@ -46,6 +48,7 @@ beforeEach(() => {
   document.body.innerHTML = '';
   vi.clearAllMocks();
   mocks.state.inFlight = false;
+  mocks.isPasteInProgress.mockImplementation(() => mocks.state.inFlight);
   mocks.updateHyperciteInIndexedDB.mockResolvedValue(true);
   mocks.getNodesByDataNodeIDs.mockResolvedValue([]);
 });
@@ -195,7 +198,13 @@ describe('reconcileAbsences — missing source <u>', () => {
   });
 });
 
-describe('reconcileAbsences — in-flight operation deferral (real timers: the retry path awaits a dynamic import)', () => {
+// Real timers: the retry path awaits a dynamic import, which fake timers cannot advance. So each
+// test WAITS FOR THE EVENT (vi.waitFor) instead of sleeping a fixed time — under a loaded full-suite
+// run the import took longer than the old 400ms sleep, the assertion ran first, and the late retry
+// then delinked inside the NEXT test.
+describe('reconcileAbsences — in-flight operation deferral', () => {
+  const settle = { timeout: 5000, interval: 10 };
+
   const candidates = [{
     bookId: 'bookb', lineId: '200', dataNodeID: 'dn1',
     missingSourceUs: [],
@@ -209,19 +218,21 @@ describe('reconcileAbsences — in-flight operation deferral (real timers: the r
     expect(mocks.delinkHypercite).not.toHaveBeenCalled();
 
     mocks.state.inFlight = false;
-    await new Promise((r) => setTimeout(r, 400)); // > RETRY_DELAY_MS
 
-    expect(mocks.delinkHypercite).toHaveBeenCalledWith('hypercite_c1', '/booka#hypercite_src');
+    await vi.waitFor(() => expect(mocks.delinkHypercite).toHaveBeenCalledWith('hypercite_c1', '/booka#hypercite_src'), settle);
+    expect(mocks.delinkHypercite).toHaveBeenCalledTimes(1);
   });
 
   it('gives up after one retry when the operation never clears (the next save re-collects)', async () => {
     mocks.state.inFlight = true;
 
     await reconcileAbsences(candidates);
-    await new Promise((r) => setTimeout(r, 500));
+    // The one retry has run when the operation has been asked about a second time; it returns
+    // straight after asking, scheduling nothing more.
+    await vi.waitFor(() => expect(mocks.isPasteInProgress).toHaveBeenCalledTimes(2), settle);
+    await new Promise((r) => setTimeout(r, 0));
 
     expect(mocks.delinkHypercite).not.toHaveBeenCalled();
-    mocks.state.inFlight = false;
-    await new Promise((r) => setTimeout(r, 250)); // drain any stray retry before the next test
+    expect(mocks.isPasteInProgress).toHaveBeenCalledTimes(2);
   });
 });

@@ -10,8 +10,108 @@
 
 import { containerState, registerListener } from './containerState';
 import { getCurrentContainer } from './containerActions';
-import { getHyperlitEditMode, toggleHyperlitEditMode, prepareContainerClose } from './core';
+import { getHyperlitEditMode, toggleHyperlitEditMode, prepareContainerClose, savePreviewNodes } from './core';
 import { ProgressOverlayConductor } from '../SPA/navigation/ProgressOverlayConductor.js';
+import { log } from '../utilities/logger';
+
+// ============================================================================
+// SUB-BOOK EDITOR PRIMITIVES
+// One definition of "start / pause / stop editing a sub-book", element-scoped so every
+// surface that edits one calls the same steps in the same order: the container's pencil,
+// a popped layer, the highlight + footnote post-open, and the mega-reader's rail cards.
+// Container-specific state (containerState restore flags, note listeners, the progress
+// overlay) stays with the caller.
+// ============================================================================
+
+export interface EditorBefore {
+  /** Was the divEditor observing something (the main book) before this attach? */
+  wasObserving: boolean;
+  /** window.isEditing before this attach. */
+  wasEditing: boolean;
+}
+
+/**
+ * Make `el` the live editor for sub-book `subBookId`: contenteditable on, the divEditor
+ * observing it (which flushes + stops any previous session), paste handling, and the edit
+ * toolbar pointed at it. Returns what was active before, for the caller to restore later.
+ */
+export async function attachSubBookEditor(el: HTMLElement, subBookId: string): Promise<EditorBefore> {
+  const { startObserving, isEditorObserving }: any = await import('../divEditor/index');
+  const before: EditorBefore = { wasObserving: !!isEditorObserving(), wasEditing: !!(window as any).isEditing };
+  if (!(window as any).isEditing) (window as any).isEditing = true;
+  el.contentEditable = 'true';
+  await startObserving(el, subBookId);
+  if (!el.dataset.pasteAttached) {
+    const { addPasteListener }: any = await import('../paste/index');
+    addPasteListener(el);
+    el.dataset.pasteAttached = 'true';
+  }
+  const { getEditToolbar }: any = await import('../editToolbar/index');
+  getEditToolbar()?.setBookId(subBookId);
+  getEditToolbar()?.setEditMode(true);
+  return before;
+}
+
+/**
+ * Pause the live sub-book editor because something is about to open ON TOP of it (a stacked
+ * layer, a nested rail column): every local edit buffer flushed to IndexedDB, the observer
+ * stopped, preview nodes saved. It does NOT wait for the server — the sync queue sends in the
+ * background and the history log replays a failed batch; only a teardown waits
+ * (prepareContainerClose).
+ */
+export async function pauseSubBookEditing(): Promise<void> {
+  const { flushInputDebounce, flushAllPendingSaves, stopObserving }: any = await import('../divEditor/index');
+  flushInputDebounce();
+  await flushAllPendingSaves();
+  const { getActiveEditSession }: any = await import('../divEditor/editSessionManager');
+  const activeSession = getActiveEditSession();
+  if (activeSession && activeSession.containerId !== 'main-content') {
+    await stopObserving();
+  }
+  await savePreviewNodes();
+}
+
+/** The pencil-off save: every edit flushed and sent (5s cap), behind the progress overlay. */
+export async function saveEditsWithProgress(): Promise<void> {
+  ProgressOverlayConductor.showSPATransition(50, 'Saving your changes...', true);
+  try {
+    await prepareContainerClose();
+    ProgressOverlayConductor.updateProgress(100, 'Save complete' as any);
+    await new Promise((resolve: any) => setTimeout(resolve, 150));
+  } finally {
+    await ProgressOverlayConductor.hide();
+  }
+}
+
+/**
+ * Stop editing sub-book `el` (already saved): the observer off — `stop: 'always'`, or only
+ * when the live session is THIS element (`'if-ours'`, when another surface may have taken
+ * it) — the edit-off integrity sweep, then contenteditable off. contenteditable goes off
+ * AFTER the observer is gone: the browser's text-node normalisation on that toggle produces
+ * childList mutations, which a live observer would save into the wrong book.
+ */
+export async function detachSubBookEditor(
+  el: HTMLElement,
+  subBookId: string,
+  trigger: string,
+  stop: 'always' | 'if-ours' = 'always',
+): Promise<void> {
+  const { stopObserving }: any = await import('../divEditor/index');
+  if (stop === 'always') {
+    await stopObserving();
+  } else {
+    const { getActiveEditSession }: any = await import('../divEditor/editSessionManager');
+    if (getActiveEditSession()?.divElement === el) await stopObserving();
+  }
+  try {
+    const { runIntegritySweep }: any = await import('../integrity/verifier');
+    const { previewSourceFor } = await import('./subBookState');
+    await runIntegritySweep(subBookId, el, trigger, { previewSource: previewSourceFor(subBookId) });
+  } catch (e) {
+    log.warn('Sub-book edit-off integrity sweep failed', 'hyperlitContainer/editMode.ts', e);
+  }
+  el.contentEditable = 'false';
+}
 
 // ============================================================================
 // EDIT BUTTON HELPERS
@@ -72,21 +172,9 @@ export async function handleEditButtonClick() {
     // Attach observer to the first editable sub-book
     const firstEditable = container.querySelector('.sub-book-content[data-user-can-edit="true"]');
     if (firstEditable) {
-      const subBookId = firstEditable.getAttribute('data-book-id');
-      const { startObserving, isEditorObserving }: any = await import('../divEditor/index');
-      if (!containerState.mainEditorWasActive) containerState.mainEditorWasActive = isEditorObserving();
-      if (!containerState.previousIsEditing) containerState.previousIsEditing = (window as any).isEditing;
-      if (!(window as any).isEditing) (window as any).isEditing = true;
-      firstEditable.contentEditable = 'true';
-      await startObserving(firstEditable, subBookId);
-      if (!firstEditable.dataset.pasteAttached) {
-        const { addPasteListener }: any = await import('../paste/index');
-        addPasteListener(firstEditable);
-        firstEditable.dataset.pasteAttached = 'true';
-      }
-      const { getEditToolbar: getToolbar }: any = await import('../editToolbar/index');
-      getToolbar()?.setBookId(subBookId);
-      getToolbar()?.setEditMode(true);
+      const before = await attachSubBookEditor(firstEditable, firstEditable.getAttribute('data-book-id'));
+      if (!containerState.mainEditorWasActive) containerState.mainEditorWasActive = before.wasObserving;
+      if (!containerState.previousIsEditing) containerState.previousIsEditing = before.wasEditing;
     }
   } else {
     // Re-entrancy guard: prevent race with concurrent close
@@ -94,42 +182,24 @@ export async function handleEditButtonClick() {
     containerState.isSavingEditToggle = true;
 
     try {
-      // Same save ceremony as saveAndCloseHyperlitContainer
-      ProgressOverlayConductor.showSPATransition(50, 'Saving your changes...', true);
-      try {
-        // Flush input debounce + SaveQueue + save preview_nodes
-        await prepareContainerClose();
-
-        ProgressOverlayConductor.updateProgress(100, 'Save complete' as any);
-        await new Promise((resolve: any) => setTimeout(resolve, 150));
-      } finally {
-        await ProgressOverlayConductor.hide();
-      }
+      // Same save ceremony as saveAndCloseHyperlitContainer: flush input debounce +
+      // SaveQueue, send (5s cap), save preview_nodes — behind the progress overlay.
+      await saveEditsWithProgress();
 
       const { detachNoteListeners }: any = await import('./noteListener.js');
       detachNoteListeners();
 
-      // Tear down observer (already flushed by prepareContainerClose)
-      const { stopObserving }: any = await import('../divEditor/index');
-      await stopObserving();
-
-      // Mirror editButton.js's exit-edit-mode integrity sweep for the
-      // sub-book whose edit mode we're exiting. Without this, sub-books
-      // could accumulate DOM-vs-IDB mismatches / orphaned nodes /
-      // duplicate ids and the user would never see the integrity modal —
-      // only the main book's #editButton triggers that path historically.
-      try {
-        const { runIntegritySweep }: any = await import('../integrity/verifier');
-        const editableSubBook = container?.querySelector('.sub-book-content[data-user-can-edit="true"]');
-        const subBookId = editableSubBook?.getAttribute('data-book-id');
-        if (editableSubBook && subBookId) {
-          const { previewSourceFor } = await import('./subBookState');
-          await runIntegritySweep(subBookId, editableSubBook, 'hyperlit-edit-btn-off', {
-            previewSource: previewSourceFor(subBookId),
-          });
-        }
-      } catch (e) {
-        console.warn('[integrity] sub-book edit-off sweep failed:', e);
+      // Observer off (already flushed above) + the edit-off integrity sweep for the
+      // sub-book being left — without it, sub-books could accumulate DOM-vs-IDB mismatches /
+      // orphaned nodes / duplicate ids the user would never see (only the main book's
+      // #editButton swept, historically).
+      const editableSubBook = container?.querySelector('.sub-book-content[data-user-can-edit="true"]');
+      const editableId = editableSubBook?.getAttribute('data-book-id');
+      if (editableSubBook && editableId) {
+        await detachSubBookEditor(editableSubBook, editableId, 'hyperlit-edit-btn-off', 'always');
+      } else {
+        const { stopObserving }: any = await import('../divEditor/index');
+        await stopObserving();
       }
 
       // Toggle contenteditable AFTER the observer is disconnected.
@@ -277,19 +347,8 @@ export async function applyCurrentEditModeToLayer() {
     // Attach observer to first editable sub-book
     const firstEditable = container.querySelector('.sub-book-content[data-user-can-edit="true"]');
     if (firstEditable) {
-      const subBookId = firstEditable.getAttribute('data-book-id');
-      const { startObserving, isEditorObserving }: any = await import('../divEditor/index');
-      if (!containerState.mainEditorWasActive) containerState.mainEditorWasActive = isEditorObserving();
-      firstEditable.contentEditable = 'true';
-      await startObserving(firstEditable, subBookId);
-      if (!firstEditable.dataset.pasteAttached) {
-        const { addPasteListener }: any = await import('../paste/index');
-        addPasteListener(firstEditable);
-        firstEditable.dataset.pasteAttached = 'true';
-      }
-      const { getEditToolbar: getToolbar }: any = await import('../editToolbar/index');
-      getToolbar()?.setBookId(subBookId);
-      getToolbar()?.setEditMode(true);
+      const before = await attachSubBookEditor(firstEditable, firstEditable.getAttribute('data-book-id'));
+      if (!containerState.mainEditorWasActive) containerState.mainEditorWasActive = before.wasObserving;
     }
   } else {
     // Edit OFF: restore (window as any).isEditing, hide toolbar if main was in read mode

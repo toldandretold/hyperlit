@@ -211,6 +211,10 @@ function wireHelp(): void {
 }
 
 async function boot(): Promise<void> {
+  // Only run on the stats page itself. Without this guard, importing the
+  // module anywhere (e.g. the headless TDZ probe) fires five admin API
+  // fetches and logs a spurious "load failed".
+  if (!el('mst-tiles')) return;
   wireHelp();
   try {
     const [summary, daily, top, topShelves, topDownloads] = await Promise.all([

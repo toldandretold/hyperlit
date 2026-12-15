@@ -14,6 +14,8 @@ usage:
                                                           <dest>/marxists_provenance.json; JSON summary on stdout
     stitch.py list <author listing url>                -> JSON: the works that listing links, one
                                                           address per work (reads the listing only)
+    stitch.py authors [<index url>]                    -> JSON: every author the site's own author
+                                                          index links (one page fetched)
 
 Polite by construction: sequential, MIN_DELAY seconds between network requests, an identifying
 User-Agent, each URL fetched once per run, hard caps on pages and images. Only marxists.org is ever
@@ -46,7 +48,13 @@ MAX_IMAGES = 300
 MAX_IMAGE_BYTES = 8 * 1024 * 1024
 
 # Links that are never part of a work's body even when they sit in a contents list.
-NOT_WORK = re.compile(r'/(glossary|download|admin|subject|reference/archive|xlang)/|/pics/|\.(gif|jpe?g|png|pdf|doc|epub|azw3?|mp3)$', re.I)
+NOT_WORK = re.compile(r'/(glossary|download|admin|subject|xlang)/|/pics/|\.(gif|jpe?g|png|pdf|doc|epub|azw3?|mp3)$', re.I)
+# An author's folder: the main archive (/archive/lenin/) or the Reference section, where the site
+# keeps the writers it does not class as Marxists, and Stalin, Mao and the anarchists besides
+# (/reference/archive/stalin/). A Reference page is a text when you ask for it; a LINK to one is
+# followed only from inside the same author's folder, so Capital's contents never pull in Hegel.
+AUTHOR_ROOT = re.compile(r'^(/(?:reference/)?archive/[^/]+/)')
+REFERENCE = re.compile(r'^/reference/archive/', re.I)
 # [1] (1) 1. * — and [*1]: The Poverty of Philosophy numbers Engels's notes to the 1885 edition
 # "[*1]", "[*2]" beside the editors' "[1]"; unrecognised, they stayed in the text as dead links.
 # Editors' letter notes run a…z, then aa, bb … zz (Theories of Surplus-Value, MECW).
@@ -86,9 +94,19 @@ def norm(url):
     return f'https://{HOST}{u.path}' if is_marxists_host(u.netloc) else bare
 
 
-def is_work_link(abs_url):
+def author_root(path):
+    """'/archive/lenin/' or '/reference/archive/stalin/' for a path inside one, else None."""
+    m = AUTHOR_ROOT.match(path or '')
+    return m.group(1) if m else None
+
+
+def is_work_link(abs_url, from_url=None):
     u = urlparse(abs_url)
-    return bool(is_marxists_host(u.netloc) and re.search(r'\.html?$', u.path, re.I) and not NOT_WORK.search(u.path))
+    if not (is_marxists_host(u.netloc) and re.search(r'\.html?$', u.path, re.I) and not NOT_WORK.search(u.path)):
+        return False
+    if REFERENCE.match(u.path):
+        return from_url is not None and author_root(urlparse(from_url).path) == author_root(u.path)
+    return True
 
 
 def sibling_pages(soup, url):
@@ -105,7 +123,7 @@ def sibling_pages(soup, url):
     found = []
     for a in (soup.body or soup).find_all('a', href=True):
         absu = urljoin(url, a['href'])
-        if not is_work_link(absu):
+        if not is_work_link(absu, url):
             continue
         n = norm(absu)
         rest = n[len(folder):] if n.startswith(folder) else None
@@ -432,7 +450,7 @@ def toc_links(soup, url):
             if not href or href.startswith('#') or href.startswith('mailto:'):
                 continue
             absu = urljoin(url, href)
-            if not is_work_link(absu):
+            if not is_work_link(absu, url):
                 continue
             n = norm(absu)
             if n == norm(url) or n in seen or n.endswith('/guide.htm'):
@@ -483,7 +501,7 @@ def collection_reason(soup, url):
     folders = set()
     for a in (copy.body or copy).find_all('a', href=True):
         absu = urljoin(url, a['href'])
-        if not is_work_link(absu):
+        if not is_work_link(absu, url):
             continue
         n = norm(absu)
         if not n.startswith(base_dir):
@@ -497,7 +515,7 @@ def collection_reason(soup, url):
     subfolders = set()
     for a in (copy.body or copy).find_all('a', href=True):
         absu = urljoin(url, a['href'])
-        if not is_work_link(absu):
+        if not is_work_link(absu, url):
             continue
         n = norm(absu)
         if n.startswith(base_dir) and '/' in n[len(base_dir):]:
@@ -567,10 +585,9 @@ class Lister:
 
     def list(self, listing_url, max_depth=1):
         listing_url = Stitcher.check_url(listing_url)
-        m = re.match(r'^(/archive/[^/]+/)', urlparse(listing_url).path)
-        if not m:
+        self.root = author_root(urlparse(listing_url).path)
+        if not self.root:
             raise StitchRefusal('not_an_author_listing', listing_url)
-        self.root = m.group(1)
         if self._harvest(listing_url, 0, max_depth) is None:
             raise StitchRefusal('page_unavailable', listing_url)
         return {'ok': True, 'listing': listing_url, 'root': self.root, 'works': list(self.works.values()),
@@ -583,7 +600,7 @@ class Lister:
         folders = {}     # '<prefix>/<year>/<slug>' -> [(url, title, file)]
         for a in (soup.body or soup).find_all('a', href=True):
             absu = urljoin(listing_url, a['href'])
-            if not is_work_link(absu):
+            if not is_work_link(absu, listing_url):
                 continue
             url = norm(absu)
             path = urlparse(url).path
@@ -816,7 +833,7 @@ class Stitcher:
                 absu = urljoin(page, a['href'])
                 frag = urldefrag(absu)[1]
                 n = norm(absu)
-                if frag and is_work_link(absu) and n.startswith(base_dir) and n not in spine and n not in extra:
+                if frag and is_work_link(absu, page) and n.startswith(base_dir) and n not in spine and n not in extra:
                     if self.fetcher.text(n) is not None:
                         extra.append(n)
         for e in extra:
@@ -1015,11 +1032,50 @@ def progress_writer(dest_dir):
     return write
 
 
+SITE_AUTHOR_INDEX = 'https://www.marxists.org/archive/index.htm'
+
+
+def site_authors(fetcher, index_url=SITE_AUTHOR_INDEX):
+    """Every author the site's own author index links, in the order it lists them.
+
+    An entry is a link to an author folder's front page (/archive/<name>/index.htm, or the same
+    under /reference/archive/). The index also links straight into works ("Utopia", a quotation as
+    the link text) and biographies; those are not an author's front page and are skipped. An
+    author listed twice (Lenin sits under two periods) is reported once, under its first name.
+    """
+    html = fetcher.text(index_url)
+    if html is None:
+        raise StitchRefusal('page_unavailable', index_url)
+    soup = BeautifulSoup(html, 'lxml')
+    seen, out = set(), []
+    for a in (soup.body or soup).find_all('a', href=True):
+        u = urlparse(urljoin(index_url, a['href']))
+        if not is_marxists_host(u.netloc):
+            continue
+        root = author_root(u.path)
+        if not root or u.path not in (root + 'index.htm', root + 'index.html', root):
+            continue
+        name = text_of(a)
+        if not name or len(name) > 80 or root in seen:
+            continue
+        seen.add(root)
+        out.append({'root': root, 'name': name, 'section': 'reference' if REFERENCE.match(root) else 'archive',
+                    'url': f'https://{HOST}{root}index.htm'})
+    return {'ok': True, 'index': index_url, 'authors': out}
+
+
 def public_metadata(meta):
     return {k: meta.get(k) for k in ('index_url', 'title', 'author', 'year', 'language', 'licence', 'note', 'info', 'siblings')}
 
 
 def main(argv):
+    if len(argv) >= 2 and argv[1] == 'authors':
+        try:
+            print(json.dumps(site_authors(NetworkFetcher(), argv[2] if len(argv) > 2 else SITE_AUTHOR_INDEX), ensure_ascii=False))
+            return 0
+        except StitchRefusal as refusal:
+            print(json.dumps({'ok': False, 'error': refusal.code, 'detail': refusal.detail}, ensure_ascii=False))
+            return 2
     if len(argv) < 3 or argv[1] not in ('metadata', 'build', 'list') or (argv[1] == 'build' and len(argv) < 4):
         print(__doc__, file=sys.stderr)
         return 1

@@ -251,6 +251,12 @@ class AppServiceProvider extends ServiceProvider
                 ->by('shelf-workbench|'.($request->user()?->id ?: $request->ip()));
         });
 
+        // Including other shelves in a shelf (ShelfSourcesController): a few presses, and the
+        // list the panel reads when it opens.
+        \Illuminate\Support\Facades\RateLimiter::for('shelf-sources', function ($request) {
+            return \Illuminate\Cache\RateLimiting\Limit::perMinute(60)
+                ->by('shelf-sources|'.($request->user()?->id ?: $request->ip()));
+        });
         \Illuminate\Support\Facades\RateLimiter::for('shelf-archive', function ($request) {
             return \Illuminate\Cache\RateLimiting\Limit::perMinute(60)
                 ->by('shelf-archive|'.($request->user()?->id ?: $request->ip()));

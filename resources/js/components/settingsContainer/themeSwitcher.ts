@@ -72,9 +72,31 @@ export function switchTheme(theme: any) {
 }
 
 /**
+ * Apply a theme chosen in ANOTHER document — another /mega column (each is its own framed
+ * reader) or another tab — without saving it again (that document already did). The `storage`
+ * event fires in every other same-origin document when the shared preference changes, so the
+ * theme is one setting however many readers are open.
+ */
+let followingOtherDocuments = false;
+function followThemeAcrossDocuments() {
+  if (followingOtherDocuments) return;
+  followingOtherDocuments = true;
+  window.addEventListener('storage', (e) => {
+    if (e.key !== THEME_STORAGE_KEY || !e.newValue || e.newValue === currentTheme) return;
+    if (!Object.values(THEMES).includes(e.newValue)) return;
+    currentTheme = e.newValue;
+    applyThemeClass(e.newValue);
+    if (e.newValue === THEMES.VIBE) import('./vibeCSS/index').then(m => m.applyVibeCSS());
+    else import('./vibeCSS/index').then(m => m.removeVibeCSS());
+    window.dispatchEvent(new CustomEvent('themechange', { detail: { theme: e.newValue } }));
+  });
+}
+
+/**
  * Initialize theme from localStorage on page load
  */
 export function initializeTheme() {
+  followThemeAcrossDocuments();
   const savedTheme = localStorage.getItem(THEME_STORAGE_KEY);
 
   if (savedTheme && Object.values(THEMES).includes(savedTheme)) {

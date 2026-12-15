@@ -149,6 +149,30 @@ export const test = base.extend({
       await page.routeWebSocket((url) => url.host === hmrHost, () => {});
     }
 
+    // Hide Laravel Herd's AI Assistant widget. Herd (aiAssistant.enabled in its
+    // herd.json) injects `herd-studio/loader.js` into every page it serves, which
+    // mounts `#herd-ai-host` — dev-environment furniture, not Hyperlit. At the
+    // mobile viewport it sits over the bottom of the screen and intercepts
+    // clicks: open-book-flyout's `#openbook-search-input` click timed out 30s
+    // with "<div id="herd-ai-host"> intercepts pointer events" (2026-12-15).
+    // Hidden by CSS rather than by blocking the loader, so its script still
+    // loads (no console-error noise for the error gates).
+    await page.addInitScript(() => {
+      const css = '#herd-ai-host{display:none!important;pointer-events:none!important}';
+      const install = () => {
+        if (document.getElementById('e2e-hide-herd-ai')) return;
+        const style = document.createElement('style');
+        style.id = 'e2e-hide-herd-ai';
+        style.textContent = css;
+        (document.head || document.documentElement).appendChild(style);
+      };
+      if (document.readyState === 'loading') {
+        document.addEventListener('DOMContentLoaded', install, { once: true });
+      } else {
+        install();
+      }
+    });
+
     // Pages-mode sweep: E2E_READING_MODE=paginated runs the whole suite with
     // the paginated reading preference set (npm run test:e2e:pages). The
     // fixtures/readingMode.teardown.js global teardown clears the pref from

@@ -322,6 +322,45 @@ test('modify_shelf drives the full shelf lifecycle', function () {
 
 
 
+test('modify_shelf includes a whole shelf by its /a/ address, and excludes it again', function () {
+    $user = $this->seedUser();
+    $token = annotToken($user);
+    $admin = DB::connection('pgsql_admin');
+    // ShelfSources works on pgsql_admin (its writes commit), so these fixtures are committed too.
+    $topic = (string) \Illuminate\Support\Str::uuid();
+    $source = (string) \Illuminate\Support\Str::uuid();
+    $slug = 'mcpsrc-' . \Illuminate\Support\Str::lower(\Illuminate\Support\Str::random(8));
+    $book = 'mcpsrc_' . \Illuminate\Support\Str::lower(\Illuminate\Support\Str::random(10));
+    try {
+        foreach ([[$topic, $user->name, 'private'], [$source, 'someone_else', 'public']] as [$id, $creator, $vis]) {
+            $admin->table('shelves')->insert(['id' => $id, 'creator' => $creator, 'name' => 'McpSrc ' . $id, 'slug' => 'mcpsrc-' . substr($id, 0, 8),
+                'visibility' => $vis, 'default_sort' => 'recent', 'created_at' => now(), 'updated_at' => now()]);
+        }
+        $admin->table('archive_sources')->insert(['id' => (string) \Illuminate\Support\Str::uuid(), 'shelf_id' => $source, 'slug' => $slug,
+            'display_name' => 'McpSrc Archive', 'created_at' => now(), 'updated_at' => now()]);
+        $admin->table('library')->insert(['book' => $book, 'title' => 'McpSrc Book', 'visibility' => 'public', 'has_nodes' => true,
+            'creator' => 'someone_else', 'timestamp' => round(microtime(true) * 1000), 'raw_json' => '{}']);
+        $admin->table('shelf_items')->insert(['shelf_id' => $source, 'book' => $book, 'added_at' => now()]);
+
+        $include = annotCall($this, $token, 'modify_shelf', ['action' => 'include_shelf', 'shelf_id' => $topic, 'source' => "/a/{$slug}"]);
+        expect($include->json('result.isError'))->not->toBeTrue()
+            ->and($admin->table('shelf_items')->where('shelf_id', $topic)->where('book', $book)->value('via_shelf'))->toBe($source);
+
+        $unknown = annotCall($this, $token, 'modify_shelf', ['action' => 'include_shelf', 'shelf_id' => $topic, 'source' => '/a/mcpsrc-nothing']);
+        expect($unknown->json('result.isError'))->toBeTrue();
+
+        $exclude = annotCall($this, $token, 'modify_shelf', ['action' => 'exclude_shelf', 'shelf_id' => $topic, 'source' => $source]);
+        expect($exclude->json('result.isError'))->not->toBeTrue()
+            ->and($admin->table('shelf_items')->where('shelf_id', $topic)->exists())->toBeFalse();
+    } finally {
+        $admin->table('shelf_sources')->whereIn('shelf_id', [$topic, $source])->delete();
+        $admin->table('shelf_items')->whereIn('shelf_id', [$topic, $source])->delete();
+        $admin->table('archive_sources')->where('slug', $slug)->delete();
+        $admin->table('shelves')->whereIn('id', [$topic, $source])->delete();
+        $admin->table('library')->where('book', $book)->delete();
+    }
+});
+
 /* ─── suggested edits ─────────────────────────────────────────────── */
 
 test('create_highlight with suggested_replacement stores the {before, after} pair as pending', function () {

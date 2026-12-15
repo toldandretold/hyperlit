@@ -14,6 +14,25 @@ class ShelfCacheInvalidator
      */
     public function flush(string $shelfId): void
     {
+        // A shelf that INCLUDES this one (shelf_sources) holds its books too, through the
+        // shelf_items trigger, so its renders are stale whenever this one's are.
+        $seen = [];
+        $queue = [$shelfId];
+        while ($queue) {
+            $id = array_shift($queue);
+            if (isset($seen[$id])) {
+                continue;
+            }
+            $seen[$id] = true;
+            $this->flushOne($id);
+            foreach (DB::connection('pgsql_admin')->table('shelf_sources')->where('source_shelf_id', $id)->pluck('shelf_id') as $parent) {
+                $queue[] = (string) $parent;
+            }
+        }
+    }
+
+    private function flushOne(string $shelfId): void
+    {
         $pattern = 'shelf_' . $shelfId . '_%';
 
         $deleted = DB::connection('pgsql_admin')->table('nodes')

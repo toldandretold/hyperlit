@@ -72,7 +72,7 @@ class MarxistsBulkImporter
      */
     public function listAuthor(string $author, bool $dryRun = false): array
     {
-        $config = MarxistsArchive::AUTHORS[$author] ?? null;
+        $config = MarxistsArchive::author($author);
         if ($config === null) {
             return ['ok' => false, 'error' => 'unknown_author'];
         }
@@ -195,7 +195,7 @@ class MarxistsBulkImporter
             return $this->settle($work, self::STATUS_FAILED, 'page unavailable');
         }
 
-        $config = MarxistsArchive::AUTHORS[$work->author] ?? ['default_credit' => null];
+        $config = MarxistsArchive::author($work->author) ?? ['default_credit' => null];
         $credit = $metadata->data['author_credit'] ?? null ?: $config['default_credit'];
         $authorString = $metadata->author() ?: $config['default_credit'];
 
@@ -331,11 +331,11 @@ class MarxistsBulkImporter
      */
     public function addWorks(string $author, array $urls): array
     {
-        $config = MarxistsArchive::AUTHORS[$author] ?? null;
+        $config = MarxistsArchive::author($author);
         if ($config === null) {
             return [];
         }
-        $root = preg_match('#^(https://www\.marxists\.org/archive/[^/]+/)#', $config['listing'], $m) ? $m[1] : null;
+        $root = MarxistsArchive::rootOf($config['listing']);
         $out = [];
         foreach ($urls as $raw) {
             $id = $this->normaliser->parse(trim($raw));

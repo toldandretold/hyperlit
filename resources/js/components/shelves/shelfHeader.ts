@@ -9,6 +9,7 @@ import { drainResponse } from '../../utilities/drainResponse';
 import { log } from '../../utilities/logger';
 import { HEART_SVG, wireShelfLikeButton } from './shelfLike';
 import { createShelfArchiveButton, type ShelfArchiveButton } from './shelfArchiveButton';
+import { createShelfSourcesButton, type ShelfSourcesButton } from './shelfSourcesButton';
 import DOMPurify from 'dompurify';
 
 let currentHeader: any = null;
@@ -321,6 +322,7 @@ export function showShelfHeader(opts: any) {
     let shareBtn: any = null;
     let likeBtn: HTMLButtonElement | null = null;
     let archiveBtn: ShelfArchiveButton | null = null;
+    let sourcesBtn: ShelfSourcesButton | null = null;
 
     if (!isSystemShelf) {
         visIcon = document.createElement('span');
@@ -430,6 +432,17 @@ export function showShelfHeader(opts: any) {
                 mountPicker: (row) => titleRow.after(row),
             });
             titleRow.appendChild(archiveBtn.el);
+        }
+
+        // --- Include other shelves (owner, ordinary custom shelves) — docs/shelf-sources.md ---
+        if (isOwner && shelfId && opts.kind === 'user') {
+            sourcesBtn = createShelfSourcesButton({
+                shelfId: String(shelfId),
+                mountRow: (row) => titleRow.after(row),
+                // Re-render the shelf's books at the current sort.
+                onChanged: () => header.querySelector('.shelf-sort-select')?.dispatchEvent(new Event('change')),
+            });
+            titleRow.appendChild(sourcesBtn.el);
         }
 
         // --- Delete button (owner only, custom shelves) ---

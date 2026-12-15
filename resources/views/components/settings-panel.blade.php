@@ -46,6 +46,9 @@
     <div class="settings-row settings-reading-mode-row">
       <button type="button" id="scrollModeButton" class="settings-button">Scroll</button>
       <button type="button" id="paginatedModeButton" class="settings-button">Pages<sup class="settings-pages-asterisk" aria-hidden="true">*</sup></button>
+      {{-- The wide reader (/mega/{book}): reader pages on desktops / tablets only — revealed by
+           settingsContainer/index.ts; inside /mega it is active and leads back to the reader. --}}
+      <button type="button" id="megaModeButton" class="settings-button" hidden>MEGA</button>
     </div>
 
     <!-- Honest heads-up shown while Pages mode is active (dismissable, once per

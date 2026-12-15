@@ -9,6 +9,8 @@
  * with that sub-book's highlights as cards, and so on — infinitely.
  */
 
+import { createBandOverlay } from '../connectors/bandOverlay';
+
 document.addEventListener('DOMContentLoaded', () => {
   const data = window.__quantizerData;
   if (!data) return;
@@ -320,8 +322,9 @@ function createCascade(columnsEl, bookPane, cardsPane, connector0) {
       // Remove DOM elements
       if (lvl.svgWrap && lvl.svgWrap.parentNode) lvl.svgWrap.remove();
       if (lvl.cardsPane && lvl.cardsPane.parentNode) lvl.cardsPane.remove();
-      // Clean up scroll listener
+      // Clean up scroll listener + the level's band overlay
       if (lvl.scrollCleanup) lvl.scrollCleanup();
+      if (lvl.connector) lvl.connector.destroy();
     }
     updateGridColumns();
     // Redraw all remaining connectors
@@ -534,97 +537,36 @@ function buildAnnotationsFromSubBookData(hyperlights, footnotes, expandedEl) {
 
 // ─── SVG connectors ────────────────────────────────────────
 
-function createSvgNode(name, attrs = {}) {
-  const node = document.createElementNS('http://www.w3.org/2000/svg', name);
-  for (const [key, value] of Object.entries(attrs)) {
-    node.setAttribute(key, String(value));
-  }
-  return node;
-}
-
 function createConnectorOverlay(leftPane, rightPane, svgEl) {
-  let rafId = 0;
   let activeId = '';
-  const bandInset = 4;
 
-  const redrawNow = () => {
-    rafId = 0;
-    const rootRect = svgEl.getBoundingClientRect();
-    const width = Math.max(1, Math.round(rootRect.width));
-    const height = Math.max(1, Math.round(rootRect.height));
-    svgEl.setAttribute('viewBox', `0 0 ${width} ${height}`);
-    svgEl.innerHTML = '';
-
+  const provide = () => {
     const leftRect = leftPane.getBoundingClientRect();
     const rightRect = rightPane.getBoundingClientRect();
-    const leftX = leftRect.right - rootRect.left;
-    const rightX = rightRect.left - rootRect.left;
-    if (rightX <= leftX + 12) return;
-
     const cardsByAnn = new Map();
     for (const card of rightPane.querySelectorAll('[data-annotation-id]')) {
       cardsByAnn.set(card.getAttribute('data-annotation-id'), card);
     }
-
-    const marks = leftPane.querySelectorAll('[data-annotation-id]');
-    let drawn = 0;
-
-    for (const mark of marks) {
-      if (drawn >= 50) break;
-      const annId = mark.getAttribute('data-annotation-id');
-      if (!annId) continue;
-      const card = cardsByAnn.get(annId);
+    const pairs = [];
+    for (const mark of leftPane.querySelectorAll('[data-annotation-id]')) {
+      const id = mark.getAttribute('data-annotation-id');
+      const card = id ? cardsByAnn.get(id) : null;
       if (!card) continue;
-
-      const markRect = mark.getBoundingClientRect();
-      const cardRect = card.getBoundingClientRect();
-
-      if (markRect.bottom < leftRect.top && cardRect.bottom < rightRect.top) continue;
-      if (markRect.top > leftRect.bottom && cardRect.top > rightRect.bottom) continue;
-
-      const lTop = Math.max(0, Math.min(height, (markRect.top - rootRect.top) + bandInset));
-      const lBot = Math.max(0, Math.min(height, (markRect.bottom - rootRect.top) - bandInset));
-      const rTop = Math.max(0, Math.min(height, (cardRect.top - rootRect.top) + bandInset));
-      const rBot = Math.max(0, Math.min(height, (cardRect.bottom - rootRect.top) - bandInset));
-      const dx = rightX - leftX;
-      if (dx < 12 || Math.abs(lBot - lTop) < 2 || Math.abs(rBot - rTop) < 2) continue;
-
-      const c1x = leftX + dx * 0.38;
-      const c2x = rightX - dx * 0.38;
-      const isActive = activeId && annId === activeId;
-      const cls = isActive ? ' is-active' : (activeId ? ' is-muted' : '');
-
-      svgEl.append(
-        createSvgNode('path', {
-          d: `M ${leftX} ${lTop} C ${c1x} ${lTop}, ${c2x} ${rTop}, ${rightX} ${rTop} L ${rightX} ${rBot} C ${c2x} ${rBot}, ${c1x} ${lBot}, ${leftX} ${lBot} Z`,
-          class: `quantizer-link-band${cls}`,
-        }),
-        createSvgNode('path', {
-          d: `M ${leftX} ${lTop} C ${c1x} ${lTop}, ${c2x} ${rTop}, ${rightX} ${rTop}`,
-          class: `quantizer-link-path${cls}`,
-        }),
-        createSvgNode('path', {
-          d: `M ${leftX} ${lBot} C ${c1x} ${lBot}, ${c2x} ${rBot}, ${rightX} ${rBot}`,
-          class: `quantizer-link-path${cls}`,
-        }),
-      );
-      drawn++;
+      const state = activeId ? (id === activeId ? 'active' : 'muted') : '';
+      pairs.push({ id, a: mark.getBoundingClientRect(), b: card.getBoundingClientRect(), state });
     }
+    return { leftX: leftRect.right, rightX: rightRect.left, pairs };
   };
 
-  const redraw = () => {
-    if (rafId) return;
-    rafId = requestAnimationFrame(redrawNow);
-  };
+  const overlay = createBandOverlay(svgEl, provide, {
+    classPrefix: 'quantizer-link',
+    listenTo: [leftPane, rightPane],
+    observe: [leftPane, rightPane],
+  });
 
-  const setActive = (id) => { activeId = id; redraw(); };
+  const setActive = (id) => { activeId = id; overlay.redraw(); };
 
-  leftPane.addEventListener('scroll', redraw, { passive: true });
-  rightPane.addEventListener('scroll', redraw, { passive: true });
-  window.addEventListener('resize', redraw);
-  redraw();
-
-  return { redraw, setActive };
+  return { redraw: overlay.redraw, setActive, destroy: overlay.destroy };
 }
 
 

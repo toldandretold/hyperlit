@@ -15,17 +15,18 @@ class ModifyShelfTool extends HyperlitTool
 
     protected string $name = 'modify_shelf';
 
-    protected string $description = 'Create, rename or delete one of the user\'s shelves, add/remove a book, or pin/unpin a book to the top of a shelf. Actions: create (name required), rename (shelf_id + name), delete (shelf_id), add_book / remove_book / pin / unpin (shelf_id + book). Shelf ids come from list_shelves. The Likes shelf is managed via like_book, never here.';
+    protected string $description = 'Create, rename or delete one of the user\'s shelves, add/remove a book, pin/unpin a book to the top of a shelf, or include a whole other shelf (its public books join, and follow it). Actions: create (name required), rename (shelf_id + name), delete (shelf_id), add_book / remove_book / pin / unpin (shelf_id + book), include_shelf / exclude_shelf (shelf_id + source: a shelf uuid or an /a/ archive address such as /a/marxists-org). Shelf ids come from list_shelves. The Likes shelf is managed via like_book, never here.';
 
     public function schema(JsonSchema $schema): array
     {
         return [
-            'action' => $schema->string()->enum(['create', 'rename', 'delete', 'add_book', 'remove_book', 'pin', 'unpin'])
+            'action' => $schema->string()->enum(['create', 'rename', 'delete', 'add_book', 'remove_book', 'pin', 'unpin', 'include_shelf', 'exclude_shelf'])
                 ->required()->description('What to do.'),
             'shelf_id' => $schema->string()->description('Target shelf uuid (all actions except create).'),
             'name' => $schema->string()->description('Shelf name (create / rename).'),
             'book' => $schema->string()->description('Book id or slug (add_book / remove_book / pin / unpin).'),
             'visibility' => $schema->string()->enum(['private', 'public'])->description('create only. Default private.'),
+            'source' => $schema->string()->description('include_shelf / exclude_shelf: the shelf to include — its uuid or /a/ address.'),
         ];
     }
 
@@ -36,11 +37,12 @@ class ModifyShelfTool extends HyperlitTool
         }
 
         $request->validate([
-            'action' => 'required|in:create,rename,delete,add_book,remove_book,pin,unpin',
+            'action' => 'required|in:create,rename,delete,add_book,remove_book,pin,unpin,include_shelf,exclude_shelf',
             'shelf_id' => 'required_unless:action,create|uuid',
             'name' => 'required_if:action,create,rename|string|max:255',
             'book' => 'required_if:action,add_book,remove_book,pin,unpin|string',
             'visibility' => 'nullable|in:private,public',
+            'source' => 'required_if:action,include_shelf,exclude_shelf|string|max:500',
         ]);
 
         $user = $this->user($request);
@@ -68,6 +70,15 @@ class ModifyShelfTool extends HyperlitTool
             }
         }
 
+        $sourceId = null;
+        if (in_array($action, ['include_shelf', 'exclude_shelf'], true)) {
+            $source = \App\Services\Shelves\ShelfSources::resolve((string) $request->get('source'));
+            if (! $source) {
+                return Response::error('No shelf or archive page "' . $request->get('source') . '". Give a shelf uuid (list_shelves) or an /a/ address.');
+            }
+            $sourceId = (string) $source->id;
+        }
+
         $result = match ($action) {
             'create' => InternalCall::call(ShelfController::class, 'store', [
                 'name' => $request->get('name'),
@@ -83,6 +94,8 @@ class ModifyShelfTool extends HyperlitTool
             'remove_book' => InternalCall::call(ShelfController::class, 'removeItem', [], $user, [$shelfId, $book]),
             'pin' => InternalCall::call(ShelfController::class, 'pin', ['book' => $book], $user, [$shelfId]),
             'unpin' => InternalCall::call(ShelfController::class, 'unpin', [], $user, [$shelfId, $book]),
+            'include_shelf' => InternalCall::call(\App\Http\Controllers\ShelfSourcesController::class, 'store', ['source' => $sourceId], $user, [$shelfId]),
+            'exclude_shelf' => InternalCall::call(\App\Http\Controllers\ShelfSourcesController::class, 'destroy', [], $user, [$shelfId, $sourceId]),
         };
 
         if ($error = $this->errorFrom($result, "{$action} on the shelf")) {
@@ -94,6 +107,8 @@ class ModifyShelfTool extends HyperlitTool
         }
 
         return Response::json(array_merge(['action' => $action, 'done' => true],
-            $action === 'create' ? ['shelf' => $json['shelf'] ?? $json] : []));
+            $action === 'create' ? ['shelf' => $json['shelf'] ?? $json] : [],
+            isset($json['sources']) ? array_filter(['included_shelves' => $json['sources'], 'books_added' => $json['added'] ?? null,
+                'books_removed' => $json['removed'] ?? null], fn ($v) => $v !== null) : []));
     }
 }

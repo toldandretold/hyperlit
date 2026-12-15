@@ -6,6 +6,8 @@
  */
 
 import { log } from '../../utilities/logger';
+import { attachGridResizers } from '../shared/panelResizer';
+import { followFrameTheme } from '../shared/frameTheme';
 import { csrfHeaders as sharedCsrfHeaders } from '../shared/http';
 import { downloadBundle as downloadCaseBundle } from '../shared/bundleDownload';
 import { drainResponse } from '../../utilities/drainResponse';
@@ -636,5 +638,14 @@ el<HTMLButtonElement>('mt-reconvert').addEventListener('click', () => void recon
 el<HTMLButtonElement>('mt-retract').addEventListener('click', () => void retractSelected());
 el<HTMLButtonElement>('mt-resolve').addEventListener('click', () => void resolveSelected('reconverted'));
 el<HTMLButtonElement>('mt-dismiss').addEventListener('click', () => void resolveSelected('dismissed'));
+
+// Drag-resizable panes (the collapsed list owns its own template) + the reader's theme.
+{
+  const columns = el<HTMLDivElement>('mt-columns');
+  attachGridResizers(columns, 'wb-widths:conversion', {
+    suspended: () => columns.classList.contains('mt-collapsed'),
+  });
+  followFrameTheme(el<HTMLIFrameElement>('mt-reader'));
+}
 
 void loadQueue();

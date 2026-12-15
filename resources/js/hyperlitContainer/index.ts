@@ -296,6 +296,24 @@ export async function handleUnifiedContentClick(element: any, highlightIds: any 
       return;
     }
 
+    // MEGA-READER: a framed column of /mega/{book} never opens the container over the text.
+    // Clicks — and just-created highlights / footnotes — go to the in-frame connections rail
+    // (megaReader/rail.ts): a card in place (edited there, with the container's own pencil), a
+    // nested rail column for anything inside a card, or a new BOOK column for a hypercite into
+    // another book. No hash update, no container stack. AI-brain answers still use the
+    // container, docked over the rail by megaRail.css.
+    if (element && !isBackNavigation && !options.brainModeHighlightId) {
+      const { isMegaEmbed } = await import('../utilities/embeddedReader');
+      if (isMegaEmbed()) {
+        const { routeMegaClick } = await import('../megaReader/rail');
+        if (await routeMegaClick(contentTypes, element, { newHighlightIds, isNewFootnote })) {
+          if (focusPreserver) focusPreserver.remove();
+          containerState.isProcessingClick = false;
+          return;
+        }
+      }
+    }
+
     // The single in-book element id this container scrolls the reader back to (the exact thing the
     // user clicked, precise-element first). Computed from the LIVE content types — while we still
     // have each type's `.element` — and stored on the layer so back/forward/refresh can reuse it.
@@ -544,23 +562,11 @@ async function pushStackedLayer(element: any, highlightIds: any, newHighlightIds
 
   const currentDepth = getDepth();
 
-  // --- 1. Pause current layer: flush saves, stop editor, detach listeners ---
-  const { flushInputDebounce, flushAllPendingSaves }: any = await import('../divEditor/index');
-  flushInputDebounce();
-  await flushAllPendingSaves();
-
-  const { getActiveEditSession }: any = await import('../divEditor/editSessionManager');
-  const activeSession = getActiveEditSession();
-  if (activeSession && activeSession.containerId !== 'main-content') {
-    const { stopObserving }: any = await import('../divEditor/index');
-    await stopObserving();
-  }
-
+  // --- 1. Pause current layer: local saves flushed, editor stopped, previews saved
+  // (no server wait — shared with the mega-reader's nested columns), then listeners off ---
+  const { pauseSubBookEditing } = await import('./editMode');
+  await pauseSubBookEditing();
   detachNoteListeners();
-
-  // Save preview_nodes for current layer's sub-books before pausing them
-  const { savePreviewNodes }: any = await import('./core.js');
-  await savePreviewNodes();
 
   // --- 2. Snapshot module state ---
   const savedModuleState = saveModuleState();

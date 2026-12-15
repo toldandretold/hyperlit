@@ -20,7 +20,7 @@ class AuthorLinker
     public const ROLES = ['author', 'translator', 'editor', 'introduction', 'compiler'];
 
     /** Who asserted a link. */
-    public const SOURCES = ['manifest', 'canonical', 'maintainer', 'import'];
+    public const SOURCES = ['manifest', 'canonical', 'maintainer', 'import', 'credit'];
 
     /**
      * Canonical links strong enough to carry an author identity. "Citation

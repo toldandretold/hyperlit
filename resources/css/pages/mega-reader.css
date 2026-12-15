@@ -1,0 +1,201 @@
+/* Page entry: mega-reader.blade.php (/mega/{book?}) — standalone host page.
+ * Theme tokens only; the book columns are iframes of the real reader, styled by the reader.
+ */
+@import url('../theme/variables.css');
+@import url('../theme/light-theme.css') layer(light-theme);
+@import url('../theme/sepia-theme.css') layer(sepia-theme);
+@import url('/public/fonts/inter/inter.css');
+
+html.mega-root, html.mega-root body { height: 100%; margin: 0; }
+
+body.mega-host {
+  background: var(--color-background);
+  color: var(--color-text);
+  font-family: var(--font-family-base);
+  overflow: hidden;
+}
+
+#mega-shell {
+  display: flex;
+  height: 100vh;
+  width: 100vw;
+}
+
+/* ── Library rail ─────────────────────────────── */
+#mega-library {
+  flex: 0 0 260px;
+  position: relative;
+  /* Above the cross-column bands (.mega-cross-svg, z 20): when the row of columns scrolls
+     sideways, a band whose far end is scrolled off to the left runs UNDER the library. */
+  z-index: 21;
+  background: var(--color-background);
+  display: flex;
+  flex-direction: column;
+  min-height: 0;
+  border-right: 1px solid var(--border-faint);
+}
+body.mega-lib-collapsed #mega-library { flex-basis: 40px !important; }
+body.mega-lib-collapsed #mega-lib-resize { display: none; }
+#mega-lib-resize { left: 100%; }
+body.mega-lib-collapsed .mega-lib-body,
+body.mega-lib-collapsed .mega-lib-home { display: none; }
+body.mega-lib-collapsed .mega-lib-toggle { transform: rotate(180deg); }
+
+.mega-lib-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.5rem;
+  padding: 0.6rem 0.65rem;
+}
+.mega-lib-home { color: var(--color-text); text-decoration: none; font-weight: 600; font-size: 0.9rem; }
+.mega-lib-toggle,
+.mega-col-close,
+.mega-col-open {
+  font: inherit;
+  background: transparent;
+  color: var(--color-text-secondary);
+  border: 1px solid var(--border-button);
+  border-radius: 0.35rem;
+  width: 1.75rem;
+  height: 1.75rem;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  cursor: pointer;
+  text-decoration: none;
+  flex: 0 0 auto;
+}
+.mega-lib-toggle:hover, .mega-col-close:hover, .mega-col-open:hover { color: var(--color-text); }
+:is(.mega-lib-toggle, .mega-col-close, .mega-col-open, .mega-lib-item, select):focus-visible {
+  outline: 2px solid var(--color-accent);
+  outline-offset: 2px;
+}
+
+.mega-lib-body { display: flex; flex-direction: column; gap: 0.5rem; padding: 0 0.65rem 0.65rem; min-height: 0; flex: 1; }
+.mega-lib-field { display: flex; flex-direction: column; gap: 0.2rem; font-size: 0.7rem; color: var(--color-label); text-transform: uppercase; letter-spacing: 0.05em; }
+.mega-lib-field select {
+  font: inherit;
+  text-transform: none;
+  letter-spacing: normal;
+  font-size: 0.82rem;
+  color: var(--color-text);
+  background: var(--color-background);
+  border: 1px solid var(--border-button);
+  border-radius: 0.35rem;
+  padding: 0.3rem 0.4rem;
+}
+.mega-lib-list { flex: 1; overflow-y: auto; overscroll-behavior: contain; display: flex; flex-direction: column; gap: 0.25rem; margin-top: 0.25rem; }
+.mega-lib-item {
+  font: inherit;
+  font-size: 0.8rem;
+  line-height: 1.4;
+  text-align: left;
+  color: var(--color-text);
+  background: transparent;
+  border: 1px solid transparent;
+  border-radius: 0.4rem;
+  padding: 0.4rem 0.5rem;
+  cursor: pointer;
+}
+.mega-lib-item:hover { border-color: var(--border-subtle); }
+.mega-lib-item.is-open { border-color: var(--color-accent); }
+.mega-lib-search { display: flex; gap: 0.3rem; }
+.mega-lib-search input {
+  flex: 1;
+  min-width: 0;
+  font: inherit;
+  font-size: 0.82rem;
+  color: var(--color-text);
+  background: var(--color-background);
+  border: 1px solid var(--border-button);
+  border-radius: 0.35rem;
+  padding: 0.3rem 0.45rem;
+}
+.mega-lib-search select {
+  font: inherit;
+  font-size: 0.75rem;
+  color: var(--color-text);
+  background: var(--color-background);
+  border: 1px solid var(--border-button);
+  border-radius: 0.35rem;
+}
+.mega-lib-search :focus-visible { outline: 2px solid var(--color-accent); outline-offset: 1px; }
+.mega-lib-item { display: flex; flex-direction: column; gap: 0.15rem; }
+.mega-lib-item-snippet { font-size: 0.74rem; color: var(--color-text-secondary); display: -webkit-box; -webkit-line-clamp: 3; -webkit-box-orient: vertical; overflow: hidden; }
+.mega-lib-item-sub { font-size: 0.68rem; color: var(--color-label); }
+.mega-lib-more {
+  font: inherit;
+  font-size: 0.78rem;
+  margin: 0.4rem 0;
+  padding: 0.3rem;
+  color: var(--color-text-secondary);
+  background: transparent;
+  border: 1px dashed var(--border-button);
+  border-radius: 0.4rem;
+  cursor: pointer;
+}
+.mega-lib-note { font-size: 0.8rem; color: var(--color-text-faint); margin: 0.5rem 0; }
+
+/* ── Book columns ─────────────────────────────── */
+#mega-columns {
+  flex: 1;
+  display: flex;
+  min-width: 0;
+  overflow-x: auto;
+}
+.mega-empty { margin: auto; color: var(--color-text-faint); }
+
+.mega-col {
+  flex: 1 1 0;
+  min-width: 320px;
+  display: flex;
+  flex-direction: column;
+  min-height: 0;
+}
+.mega-col-head {
+  display: flex;
+  align-items: center;
+  gap: 0.5rem;
+  padding: 0.4rem 0.5rem;
+  border-bottom: 1px solid var(--border-faint);
+}
+.mega-col-title { flex: 1; min-width: 0; font-size: 0.82rem; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.mega-frame { flex: 1; width: 100%; border: 0; background: var(--color-background); }
+
+/* Columns beyond the last MAX_EXPANDED fold into spines; click one to close what's after it. */
+.mega-col.is-spine { flex: 0 0 40px; min-width: 40px; cursor: pointer; border-right: 1px solid var(--border-faint); }
+.mega-col.is-spine .mega-frame,
+.mega-col.is-spine .mega-col-open { display: none; }
+.mega-col.is-spine .mega-col-head { flex-direction: column; border-bottom: 0; height: 100%; }
+.mega-col.is-spine .mega-col-title { writing-mode: vertical-rl; transform: rotate(180deg); flex: 1; }
+
+.mega-gutter { flex: 0 0 56px; position: relative; cursor: col-resize; touch-action: none; }
+/* The gutter IS the handle (panelResizer adds .panel-resize-handle) — undo its absolute placement. */
+.mega-gutter.panel-resize-handle { position: relative; top: auto; bottom: auto; width: auto; margin-left: 0; }
+.mega-gutter.panel-resize-handle::after { left: calc(50% - 1px); }
+
+/* Cross-column bands: one full-viewport svg per link, above the frames, never interactive. */
+.mega-cross-svg {
+  position: fixed;
+  inset: 0;
+  width: 100vw;
+  height: 100vh;
+  pointer-events: none;
+  z-index: 20;
+}
+.mega-cross-band { fill: color-mix(in srgb, var(--hyperlit-aqua) 18%, transparent); }
+.mega-cross-path { fill: none; stroke: color-mix(in srgb, var(--hyperlit-aqua) 70%, transparent); stroke-width: 1.25; stroke-linecap: round; }
+/* Every hypercite between two side-by-side books is banded; the one just followed is lit. */
+.mega-cross-band.is-muted { fill: color-mix(in srgb, var(--hyperlit-aqua) 8%, transparent); }
+.mega-cross-path.is-muted { stroke: color-mix(in srgb, var(--hyperlit-aqua) 30%, transparent); }
+/* A click on a passage whose partner is already open re-pairs the band and lights it. */
+.mega-cross-svg.is-flash { animation: mega-cross-flash 900ms ease-out 1; }
+@keyframes mega-cross-flash {
+  0% { filter: drop-shadow(0 0 0 transparent); opacity: 1; }
+  25% { filter: drop-shadow(0 0 6px var(--hyperlit-aqua)); opacity: 1; }
+  100% { filter: drop-shadow(0 0 0 transparent); opacity: 1; }
+}
+@media (prefers-reduced-motion: reduce) { .mega-cross-svg.is-flash { animation: none; } }
+
+.mega-lib-field[hidden] { display: none; }

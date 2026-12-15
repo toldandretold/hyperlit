@@ -64,6 +64,13 @@ function marxCleanup(): void
         marxDb()->table('shelves')->where('id', $archiveShelf)->delete();
     }
 
+    // Authors added with marxists:add-author in these tests.
+    $added = marxDb()->table('authors')->where('slug', 'LIKE', 'marxtest-%')->pluck('id');
+    marxDb()->table('book_authors')->whereIn('author_id', $added)->delete();
+    marxDb()->table('authors')->whereIn('id', $added)->delete();
+    marxDb()->table('marxists_sources')->where('slug', 'LIKE', 'marxtest-%')->delete();
+    marxDb()->table('marxists_works')->where('url', 'LIKE', '%/archive/marxtest-%')->delete();
+
     foreach (glob(resource_path('markdown/marxtest_*')) ?: [] as $dir) {
         File::deleteDirectory($dir);
     }
@@ -78,6 +85,7 @@ beforeEach(function () {
 });
 afterEach(function () {
     $this->cleanupApiFixtures();
+    marxCleanup();
     foreach (glob(resource_path('markdown/marxtest_*')) ?: [] as $dir) {
         File::deleteDirectory($dir);
     }
@@ -507,6 +515,10 @@ test('another version of the same work is still imported, and the ledger says so
     expect($work->same_title_as)->toBe($penguin)
         ->and($work->book)->not->toBe($penguin);
 
+    // The status names the pair rather than just counting it.
+    $this->artisan('marxists:status', ['author' => 'marx'])
+        ->expectsOutputToContain("(same title as /{$penguin})")->assertExitCode(0);
+
     expect(MarxistsBulkImporter::titleKey('Capital: A Critique of Political Economy, Volume One'))->toBe('capital')
         ->and(MarxistsBulkImporter::titleKey('Capital (Penguin Classics)'))->toBe('capital')
         ->and(MarxistsBulkImporter::titleKey('The Civil War in France'))->not->toBe(MarxistsBulkImporter::titleKey('The Class Struggles in France'));
@@ -825,4 +837,48 @@ test('marxists:add records pages by hand, only inside that author\'s own folder'
         marxDb()->table('marxists_works')->where('url', 'https://www.marxists.org/archive/kautsky/1881/state/1-statesoc.htm')
             ->where('created_at', '>', now()->subMinutes(5))->delete();
     }
+});
+
+
+test('marxists:add-author makes a Reference-section author listable, with no code change', function () {
+    $this->artisan('marxists:add-author', ['folder' => 'https://www.marxists.org/reference/archive/marxtest-stalin/index.htm',
+        '--name' => 'Marxtest Joseph Stalin', '--selected' => 'https://www.marxists.org/reference/archive/marxtest-stalin/works/sw/index.htm'])
+        ->expectsOutputToContain('marxists:list marxtest-stalin')->assertExitCode(0);
+
+    $config = \App\Services\Marxists\MarxistsArchive::author('marxtest-stalin');
+    expect($config['listing'])->toBe('https://www.marxists.org/reference/archive/marxtest-stalin/index.htm')
+        ->and($config['selected'])->toBe('https://www.marxists.org/reference/archive/marxtest-stalin/works/sw/index.htm')
+        ->and($config['default_credit'])->toBe('Marxtest Joseph Stalin')
+        ->and(array_key_exists('marxtest-stalin', \App\Services\Marxists\MarxistsArchive::authors()))->toBeTrue()
+        ->and(marxDb()->table('authors')->where('slug', 'marxtest-stalin')->value('display_name'))->toBe('Marxtest Joseph Stalin');
+
+    // Its own folder takes pages by hand; another author's Reference folder does not.
+    $added = app(\App\Services\Marxists\MarxistsBulkImporter::class)->addWorks('marxtest-stalin', [
+        'https://www.marxists.org/reference/archive/marxtest-stalin/works/1913/03.htm',
+        'https://www.marxists.org/reference/archive/hegel/works/hl/index.htm',
+    ]);
+    expect(array_values($added))->toBe(['added', "not in marxtest-stalin's archive folder"]);
+
+    // A folder that is not an author's, a Selected Works page elsewhere, no identity, a built-in key.
+    $this->artisan('marxists:add-author', ['folder' => 'history/etol', '--name' => 'X Y'])->assertExitCode(1);
+    $this->artisan('marxists:add-author', ['folder' => 'archive/marxtest-guevara', '--name' => 'Marxtest Che Guevara',
+        '--selected' => 'https://www.marxists.org/archive/lenin/works/sw/index.htm'])->assertExitCode(1);
+    $this->artisan('marxists:add-author', ['folder' => 'archive/marxtest-guevara'])->assertExitCode(1);
+    $this->artisan('marxists:add-author', ['folder' => 'archive/lenin', '--name' => 'V. I. Lenin'])->assertExitCode(1);
+    expect(\App\Console\Commands\MarxistsAddAuthorCommand::folder('guevara'))->toBe('archive/guevara/')
+        ->and(\App\Console\Commands\MarxistsAddAuthorCommand::folder('/reference/archive/mao/'))->toBe('reference/archive/mao/');
+});
+
+test('a credit the name map lacks links to an author we already hold, never to a stranger', function () {
+    $registry = app(\App\Services\Authors\AuthorRegistry::class);
+    $stalin = $registry->ensure('marxtest-stalin', 'Marxtest Joseph Stalin');
+    $registry->addAliases($stalin, ['Marxtest J. V. Stalin']);
+
+    expect(array_column(MarxistsAuthors::identify('Marxtest J. V. Stalin') ?? [], 'slug'))->toBe(['marxtest-stalin'])
+        ->and(MarxistsAuthors::identify('Marxtest J. V. Stalin, Marxtest Nobody Known'))->toBeNull();
+
+    // A spelling two held authors share means neither.
+    $other = $registry->ensure('marxtest-stalin-two', 'Marxtest Someone Else');
+    $registry->addAliases($other, ['Marxtest J. V. Stalin']);
+    expect(MarxistsAuthors::identify('Marxtest J. V. Stalin'))->toBeNull();
 });

@@ -153,6 +153,17 @@ export class ReaderPane {
     }
   }
 
+  /**
+   * Cancel every pending timer WITHOUT touching the frame — for a host that is about to remove
+   * the iframe element (the mega-reader's ✕). Unlike clear(), no about:blank navigation, so no
+   * joint-history entry is written for a frame that is going away.
+   */
+  dispose(): void {
+    this.nextGeneration('nav');
+    this.nextGeneration('mark');
+    this.current = '';
+  }
+
   clear(placeholderText: string): void {
     this.nextGeneration('nav');
     this.nextGeneration('mark');

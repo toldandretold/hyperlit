@@ -157,6 +157,14 @@ Schedule::command('authors:reconcile')
     ->withoutOverlapping()
     ->onOneServer();
 
+// Shelves that include other shelves (docs/shelf-sources.md): the shelf_items trigger follows
+// every add and remove; this catches books whose VISIBILITY changed since. After the author
+// pages are reconciled, since those are the shelves most often included.
+Schedule::command('shelves:sync-sources')
+    ->dailyAt('06:05')
+    ->withoutOverlapping()
+    ->onOneServer();
+
 // Commoner score ("hectares tilled"): writes every user's snapshot — total,
 // per-source counts, computed_at — which is exactly what the Stats overlay's
 // Tillage reads. Daily stats by design: the live count costs two corpus-wide

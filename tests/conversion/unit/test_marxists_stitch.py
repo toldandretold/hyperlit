@@ -606,3 +606,50 @@ def test_a_single_page_reports_the_other_parts_in_its_folder_that_it_links():
 
     meta, _ = stitch.Stitcher(stitch.DictFetcher({folder + 'index.htm': page})).metadata(folder + 'index.htm')
     assert meta['siblings'] == []
+
+
+# ---------------------------------------------------------------- the Reference section
+
+REF = 'https://www.marxists.org/reference/archive/stalin/'
+
+
+def test_a_reference_section_author_is_a_listing_and_its_pages_are_texts():
+    assert stitch.Stitcher.check_url(REF + 'works/1924/foundations-leninism/index.htm') \
+        == REF + 'works/1924/foundations-leninism/index.htm'
+    listing = '''<html><body><h1>Stalin</h1>
+    <a href="works/1924/foundations-leninism/index.htm">The Foundations of Leninism</a>
+    <a href="works/1913/03.htm">Marxism and the National Question</a>
+    <a href="/reference/archive/hegel/index.htm">Hegel</a>
+    </body></html>'''
+    result = stitch.Lister(stitch.DictFetcher({REF + 'index.htm': listing})).list(REF + 'index.htm')
+    assert result['root'] == '/reference/archive/stalin/'
+    assert sorted(w['url'] for w in result['works']) == [REF + 'works/1913/03.htm', REF + 'works/1924/foundations-leninism/index.htm']
+
+
+def test_a_reference_page_is_followed_only_from_inside_its_own_authors_folder():
+    hegel = 'https://www.marxists.org/reference/archive/hegel/works/hl/index.htm'
+    assert not stitch.is_work_link(hegel, 'https://www.marxists.org/archive/marx/works/1867-c1/index.htm')
+    assert not stitch.is_work_link(hegel)
+    assert stitch.is_work_link(REF + 'works/1913/ch02.htm', REF + 'works/1913/index.htm')
+    assert stitch.is_work_link('https://www.marxists.org/archive/lenin/works/1917/staterev/index.htm', REF + 'works/1924/x.htm')
+
+
+def test_the_sites_author_index_lists_each_author_folder_once_and_skips_links_into_works():
+    index = '''<html><body>
+    <a href="marx/index.htm">Karl Marx &amp; Fredrick Engels</a>
+    <a href="../archive/lenin/works/1895/misc/engels-bio.htm">Engels Biography</a>
+    <a href="lenin/index.htm">Vladimir Lenin</a>
+    <a href="../reference/archive/stalin/index.htm">Josef Stalin</a>
+    <a href="../reference/archive/more/works/utopia/index.html">Thomas More</a>
+    <a href="../reference/archive/malcolm-x/index.htm">I don't believe in fighting today in any one front, but on all fronts. In fact I'm a Black Nationalist.</a>
+    <a href="lenin/index.htm">Vladimir Lenin</a>
+    <a href="https://example.org/archive/x/index.htm">Elsewhere</a>
+    </body></html>'''
+    result = stitch.site_authors(stitch.DictFetcher({stitch.SITE_AUTHOR_INDEX: index}))
+    assert [(a['root'], a['name'], a['section']) for a in result['authors']] == [
+        ('/archive/marx/', 'Karl Marx & Fredrick Engels', 'archive'),
+        ('/archive/lenin/', 'Vladimir Lenin', 'archive'),
+        ('/reference/archive/stalin/', 'Josef Stalin', 'reference'),
+    ]
+    with pytest.raises(stitch.StitchRefusal):
+        stitch.site_authors(stitch.DictFetcher({}))

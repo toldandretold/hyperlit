@@ -59,8 +59,14 @@ for (const file of entries) {
   }
 }
 
+// Exit EXPLICITLY. The imported entry chunks start intervals/timers and open handles at
+// module-init (pollers, idle callbacks, happy-dom's own timers), which keep node's event loop
+// alive forever — the probe used to print its ✓ and then hang, stalling verify:full after it.
+try { await w.happyDOM.abort(); w.close(); } catch { /* best-effort teardown */ }
+
 if (tdz) {
   console.error(`\n${tdz} entry chunk(s) crash at module-init with a circular-import TDZ.`);
   process.exit(1);
 }
 console.log(`✓ TDZ probe: ${entries.length} entry chunks init cleanly (no circular-import TDZ).`);
+process.exit(0);

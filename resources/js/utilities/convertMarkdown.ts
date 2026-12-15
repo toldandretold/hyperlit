@@ -1,4 +1,3 @@
-// import { processFootnotes} from './footnotes.js';
 import { book } from '../app';
 
 /**
@@ -22,17 +21,11 @@ import { book } from '../app';
  * node with a `chunk_id` for IndexedDB.
  */
 export function parseMarkdownIntoChunksInitial(markdown: any) {
-  // Process footnotes first to have them ready
-  const footnoteData = processFootnotes(markdown);
-  console.log("Footnote Data:", footnoteData);
-  (footnoteData as any).pairs.forEach((pair: any) => {
-    if (!pair.definition.content) {
-      console.warn(
-        `Missing content for footnote with id "${pair.reference.id}" at definition line ${pair.definition.lineNumber}`
-      );
-    }
-  });
-  
+  // Footnote pairs used to come from `processFootnotes` (utilities/footnotes.js), which was
+  // deleted long ago while this call stayed — every call here threw a ReferenceError.
+  // Footnotes are server-derived now (the `footnotes` store), so nodes built from raw
+  // markdown carry none.
+
   // Convert the markdown to HTML using your conversion function.
   const html = convertMarkdownToHtml(markdown);
 
@@ -79,21 +72,6 @@ export function parseMarkdownIntoChunksInitial(markdown: any) {
       footnotes: [] // Here we'll store our paired footnotes.
     };
     
-    // Add footnotes that belong to this node.
-    const nodeFootnotes = (footnoteData as any).pairs.filter((pair: any) => {
-      // This assumes each node corresponds to one line, so we match on nodeNumber
-      return pair.reference.lineNumber === nodeNumber;
-    });
-    
-    if (nodeFootnotes.length > 0) {
-      node.footnotes = nodeFootnotes.map((pair: any) => ({
-        id: pair.reference.id,
-        content: pair.definition.content || "",
-        referenceLine: pair.reference.lineNumber,
-        definitionLine: pair.definition.lineNumber
-      }));
-    }
-
     nodes.push(node);
 
     if ((index + 1) % chunkSize === 0) {

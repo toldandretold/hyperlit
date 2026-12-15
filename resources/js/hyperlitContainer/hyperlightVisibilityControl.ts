@@ -21,6 +21,7 @@ import { trapModalFocus } from '../utilities/modalFocusTrap';
 import { alertDialog } from '../components/dialog/dialog';
 import { log } from '../utilities/logger';
 import type { HyperlightRecord, LibraryRecord } from '../indexedDB/types';
+import { CONTENT_SURFACE_SEL } from './surfaces';
 
 const LOG_PATH = '/hyperlitContainer/hyperlightVisibilityControl.ts';
 
@@ -126,7 +127,7 @@ function openPanel(control: HTMLElement): void {
   // closest(), not getElementById: a highlight-in-a-highlight renders in a
   // STACKED layer (.hyperlit-container-stacked) — the overlay must cover the
   // layer the control actually lives in, not the base container beneath it.
-  const host = control.closest<HTMLElement>('#hyperlit-container, .hyperlit-container-stacked');
+  const host = control.closest<HTMLElement>(CONTENT_SURFACE_SEL);
 
   // Panel is already display:block, so it is laid out and measurable right here.
   if (panel) orientPanel(control, panel, host);

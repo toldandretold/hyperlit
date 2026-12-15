@@ -259,6 +259,11 @@ Route::middleware('auth:sanctum')->group(function () {
         Route::get('/{id}/archive', [ShelfController::class, 'archiveStatus'])->middleware('throttle:shelf-archive');
         Route::post('/{id}/archive', [ShelfController::class, 'createArchive'])->middleware('throttle:shelf-archive');
         Route::put('/{id}/archive/page-settings', [ShelfController::class, 'updateArchivePageSettings'])->middleware('throttle:shelf-archive');
+        // Shelves this shelf includes (docs/shelf-sources.md).
+        Route::get('/{id}/sources', [\App\Http\Controllers\ShelfSourcesController::class, 'index'])->middleware('throttle:shelf-sources');
+        Route::post('/{id}/sources', [\App\Http\Controllers\ShelfSourcesController::class, 'store'])->middleware('throttle:shelf-sources');
+        Route::delete('/{id}/sources/{source}', [\App\Http\Controllers\ShelfSourcesController::class, 'destroy'])
+            ->whereUuid('source')->middleware('throttle:shelf-sources');
     });
 
     // Likes — logged-in only; one per (book, user), rolled up to the root book

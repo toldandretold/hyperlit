@@ -11,6 +11,7 @@
 
 import { confirmDialog } from '../../components/dialog/dialog';
 import { log } from '../../utilities/logger';
+import { attachGridResizers } from '../shared/panelResizer';
 import { drainResponse } from '../../utilities/drainResponse';
 import {
   api,
@@ -2744,5 +2745,9 @@ function wireFilters(): void {
 
 wireFilters();
 loadSavedFilters();
+{
+  const columns = document.querySelector<HTMLElement>('.st-columns');
+  if (columns) attachGridResizers(columns, 'wb-widths:study', { min: 220 });
+}
 void loadBooks();
 if (state.slug) void loadBook();

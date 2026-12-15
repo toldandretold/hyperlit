@@ -2,11 +2,11 @@
   "meta": {
     "dbName": "MarkdownDB",
     "dbVersion": 28,
-    "fnCount": 2094,
-    "moduleCount": 435,
+    "fnCount": 2100,
+    "moduleCount": 436,
     "storeCount": 10,
     "tableCount": 10,
-    "edgeCount": 4363,
+    "edgeCount": 4375,
     "sources": [
       "exported functions (TS AST)",
       "indexedDB layer + hyperlights/hypercites/divEditor (DOM↔IDB modules)",
@@ -2619,6 +2619,14 @@
       "kind": "fn",
       "stage": "components",
       "module": "components/shelves/shelfSortAndSearch",
+      "leaf": false
+    },
+    {
+      "id": "components/shelves/shelfSourcesButton:createShelfSourcesButton",
+      "label": "createShelfSourcesButton",
+      "kind": "fn",
+      "stage": "components",
+      "module": "components/shelves/shelfSourcesButton",
       "leaf": false
     },
     {
@@ -11168,6 +11176,14 @@
       "leaf": true
     },
     {
+      "id": "hyperlitContainer/contentTypes/hyperlightHandler:attachHighlightDeleteHandler",
+      "label": "attachHighlightDeleteHandler",
+      "kind": "fn",
+      "stage": "hyperlitContainer",
+      "module": "hyperlitContainer/contentTypes/hyperlightHandler",
+      "leaf": false
+    },
+    {
       "id": "hyperlitContainer/contentTypes/hyperlightHandler:dismissDeletedHighlight",
       "label": "dismissDeletedHighlight",
       "kind": "fn",
@@ -11360,6 +11376,14 @@
       "leaf": false
     },
     {
+      "id": "hyperlitContainer/editMode:attachSubBookEditor",
+      "label": "attachSubBookEditor",
+      "kind": "fn",
+      "stage": "hyperlitContainer",
+      "module": "hyperlitContainer/editMode",
+      "leaf": false
+    },
+    {
       "id": "hyperlitContainer/editMode:attachSubBookFocusSwitcher",
       "label": "attachSubBookFocusSwitcher",
       "kind": "fn",
@@ -11370,6 +11394,14 @@
     {
       "id": "hyperlitContainer/editMode:buildEditButtonHtml",
       "label": "buildEditButtonHtml",
+      "kind": "fn",
+      "stage": "hyperlitContainer",
+      "module": "hyperlitContainer/editMode",
+      "leaf": true
+    },
+    {
+      "id": "hyperlitContainer/editMode:detachSubBookEditor",
+      "label": "detachSubBookEditor",
       "kind": "fn",
       "stage": "hyperlitContainer",
       "module": "hyperlitContainer/editMode",
@@ -11392,12 +11424,28 @@
       "leaf": false
     },
     {
+      "id": "hyperlitContainer/editMode:pauseSubBookEditing",
+      "label": "pauseSubBookEditing",
+      "kind": "fn",
+      "stage": "hyperlitContainer",
+      "module": "hyperlitContainer/editMode",
+      "leaf": true
+    },
+    {
       "id": "hyperlitContainer/editMode:placeCursorAtEnd",
       "label": "placeCursorAtEnd",
       "kind": "fn",
       "stage": "hyperlitContainer",
       "module": "hyperlitContainer/editMode",
       "leaf": false
+    },
+    {
+      "id": "hyperlitContainer/editMode:saveEditsWithProgress",
+      "label": "saveEditsWithProgress",
+      "kind": "fn",
+      "stage": "hyperlitContainer",
+      "module": "hyperlitContainer/editMode",
+      "leaf": true
     },
     {
       "id": "hyperlitContainer/editMode:toggleContentEditableInPlace",
@@ -19628,6 +19676,15 @@
       ]
     },
     {
+      "id": "components/shelves/shelfSourcesButton",
+      "label": "components/shelves/shelfSourcesButton",
+      "stage": "components",
+      "band": "components",
+      "fnIds": [
+        "components/shelves/shelfSourcesButton:createShelfSourcesButton"
+      ]
+    },
+    {
       "id": "components/shelves/shelfTabs",
       "label": "components/shelves/shelfTabs",
       "stage": "components",
@@ -21886,6 +21943,7 @@
       "stage": "hyperlitContainer",
       "band": "capture",
       "fnIds": [
+        "hyperlitContainer/contentTypes/hyperlightHandler:attachHighlightDeleteHandler",
         "hyperlitContainer/contentTypes/hyperlightHandler:dismissDeletedHighlight",
         "hyperlitContainer/contentTypes/hyperlightHandler:removeHighlightBlock"
       ]
@@ -21942,11 +22000,15 @@
       "band": "capture",
       "fnIds": [
         "hyperlitContainer/editMode:applyCurrentEditModeToLayer",
+        "hyperlitContainer/editMode:attachSubBookEditor",
         "hyperlitContainer/editMode:attachSubBookFocusSwitcher",
         "hyperlitContainer/editMode:buildEditButtonHtml",
+        "hyperlitContainer/editMode:detachSubBookEditor",
         "hyperlitContainer/editMode:focusTopmostEditableElement",
         "hyperlitContainer/editMode:handleEditButtonClick",
+        "hyperlitContainer/editMode:pauseSubBookEditing",
         "hyperlitContainer/editMode:placeCursorAtEnd",
+        "hyperlitContainer/editMode:saveEditsWithProgress",
         "hyperlitContainer/editMode:toggleContentEditableInPlace"
       ]
     },
@@ -27062,6 +27124,12 @@
       "dataPath": true
     },
     {
+      "id": "components/shelves/shelfHeader:showShelfHeader__call__components/shelves/shelfSourcesButton:createShelfSourcesButton",
+      "source": "components/shelves/shelfHeader:showShelfHeader",
+      "target": "components/shelves/shelfSourcesButton:createShelfSourcesButton",
+      "rel": "call"
+    },
+    {
       "id": "components/shelves/shelfHeader:showShelfHeader__call__components/shelves/shelfTabs:closeTab",
       "source": "components/shelves/shelfHeader:showShelfHeader",
       "target": "components/shelves/shelfTabs:closeTab",
@@ -27178,6 +27246,12 @@
     {
       "id": "components/shelves/shelfSortAndSearch:showSortBar__domwrite__dom",
       "source": "components/shelves/shelfSortAndSearch:showSortBar",
+      "target": "dom",
+      "rel": "domwrite"
+    },
+    {
+      "id": "components/shelves/shelfSourcesButton:createShelfSourcesButton__domwrite__dom",
+      "source": "components/shelves/shelfSourcesButton:createShelfSourcesButton",
       "target": "dom",
       "rel": "domwrite"
     },
@@ -34600,6 +34674,12 @@
       "rel": "domread"
     },
     {
+      "id": "dom__domread__hyperlitContainer/contentTypes/hyperlightHandler:attachHighlightDeleteHandler",
+      "source": "dom",
+      "target": "hyperlitContainer/contentTypes/hyperlightHandler:attachHighlightDeleteHandler",
+      "rel": "domread"
+    },
+    {
       "id": "dom__domread__hyperlitContainer/contentTypes/hyperlightHandler:dismissDeletedHighlight",
       "source": "dom",
       "target": "hyperlitContainer/contentTypes/hyperlightHandler:dismissDeletedHighlight",
@@ -40061,6 +40141,12 @@
       "rel": "domwrite"
     },
     {
+      "id": "hyperlitContainer/contentTypes/hyperlightHandler:attachHighlightDeleteHandler__domwrite__dom",
+      "source": "hyperlitContainer/contentTypes/hyperlightHandler:attachHighlightDeleteHandler",
+      "target": "dom",
+      "rel": "domwrite"
+    },
+    {
       "id": "hyperlitContainer/contentTypes/hyperlightHandler:dismissDeletedHighlight__call__hyperlitContainer/contentTypes/hyperlightHandler:removeHighlightBlock",
       "source": "hyperlitContainer/contentTypes/hyperlightHandler:dismissDeletedHighlight",
       "target": "hyperlitContainer/contentTypes/hyperlightHandler:removeHighlightBlock",
@@ -40327,19 +40413,6 @@
       "dataPath": true
     },
     {
-      "id": "hyperlitContainer/editMode:applyCurrentEditModeToLayer__call__divEditor/index:isEditorObserving",
-      "source": "hyperlitContainer/editMode:applyCurrentEditModeToLayer",
-      "target": "divEditor/index:isEditorObserving",
-      "rel": "call"
-    },
-    {
-      "id": "hyperlitContainer/editMode:applyCurrentEditModeToLayer__call__divEditor/index:startObserving",
-      "source": "hyperlitContainer/editMode:applyCurrentEditModeToLayer",
-      "target": "divEditor/index:startObserving",
-      "rel": "call",
-      "dataPath": true
-    },
-    {
       "id": "hyperlitContainer/editMode:applyCurrentEditModeToLayer__call__editToolbar/index:getEditToolbar",
       "source": "hyperlitContainer/editMode:applyCurrentEditModeToLayer",
       "target": "editToolbar/index:getEditToolbar",
@@ -40356,6 +40429,13 @@
       "source": "hyperlitContainer/editMode:applyCurrentEditModeToLayer",
       "target": "hyperlitContainer/core:getHyperlitEditMode",
       "rel": "call"
+    },
+    {
+      "id": "hyperlitContainer/editMode:applyCurrentEditModeToLayer__call__hyperlitContainer/editMode:attachSubBookEditor",
+      "source": "hyperlitContainer/editMode:applyCurrentEditModeToLayer",
+      "target": "hyperlitContainer/editMode:attachSubBookEditor",
+      "rel": "call",
+      "dataPath": true
     },
     {
       "id": "hyperlitContainer/editMode:applyCurrentEditModeToLayer__call__hyperlitContainer/editMode:attachSubBookFocusSwitcher",
@@ -40383,14 +40463,39 @@
       "rel": "call"
     },
     {
-      "id": "hyperlitContainer/editMode:applyCurrentEditModeToLayer__call__paste/index:addPasteListener",
+      "id": "hyperlitContainer/editMode:applyCurrentEditModeToLayer__domwrite__dom",
       "source": "hyperlitContainer/editMode:applyCurrentEditModeToLayer",
+      "target": "dom",
+      "rel": "domwrite"
+    },
+    {
+      "id": "hyperlitContainer/editMode:attachSubBookEditor__call__divEditor/index:isEditorObserving",
+      "source": "hyperlitContainer/editMode:attachSubBookEditor",
+      "target": "divEditor/index:isEditorObserving",
+      "rel": "call"
+    },
+    {
+      "id": "hyperlitContainer/editMode:attachSubBookEditor__call__divEditor/index:startObserving",
+      "source": "hyperlitContainer/editMode:attachSubBookEditor",
+      "target": "divEditor/index:startObserving",
+      "rel": "call",
+      "dataPath": true
+    },
+    {
+      "id": "hyperlitContainer/editMode:attachSubBookEditor__call__editToolbar/index:getEditToolbar",
+      "source": "hyperlitContainer/editMode:attachSubBookEditor",
+      "target": "editToolbar/index:getEditToolbar",
+      "rel": "call"
+    },
+    {
+      "id": "hyperlitContainer/editMode:attachSubBookEditor__call__paste/index:addPasteListener",
+      "source": "hyperlitContainer/editMode:attachSubBookEditor",
       "target": "paste/index:addPasteListener",
       "rel": "call"
     },
     {
-      "id": "hyperlitContainer/editMode:applyCurrentEditModeToLayer__domwrite__dom",
-      "source": "hyperlitContainer/editMode:applyCurrentEditModeToLayer",
+      "id": "hyperlitContainer/editMode:attachSubBookEditor__domwrite__dom",
+      "source": "hyperlitContainer/editMode:attachSubBookEditor",
       "target": "dom",
       "rel": "domwrite"
     },
@@ -40450,6 +40555,24 @@
       "rel": "domwrite"
     },
     {
+      "id": "hyperlitContainer/editMode:detachSubBookEditor__call__divEditor/editSessionManager:getActiveEditSession",
+      "source": "hyperlitContainer/editMode:detachSubBookEditor",
+      "target": "divEditor/editSessionManager:getActiveEditSession",
+      "rel": "call"
+    },
+    {
+      "id": "hyperlitContainer/editMode:detachSubBookEditor__call__divEditor/index:stopObserving",
+      "source": "hyperlitContainer/editMode:detachSubBookEditor",
+      "target": "divEditor/index:stopObserving",
+      "rel": "call"
+    },
+    {
+      "id": "hyperlitContainer/editMode:detachSubBookEditor__call__hyperlitContainer/subBookState:previewSourceFor",
+      "source": "hyperlitContainer/editMode:detachSubBookEditor",
+      "target": "hyperlitContainer/subBookState:previewSourceFor",
+      "rel": "call"
+    },
+    {
       "id": "hyperlitContainer/editMode:focusTopmostEditableElement__call__hyperlitContainer/containerActions:getCurrentContainer",
       "source": "hyperlitContainer/editMode:focusTopmostEditableElement",
       "target": "hyperlitContainer/containerActions:getCurrentContainer",
@@ -40460,19 +40583,6 @@
       "source": "hyperlitContainer/editMode:focusTopmostEditableElement",
       "target": "hyperlitContainer/editMode:placeCursorAtEnd",
       "rel": "call"
-    },
-    {
-      "id": "hyperlitContainer/editMode:handleEditButtonClick__call__divEditor/index:isEditorObserving",
-      "source": "hyperlitContainer/editMode:handleEditButtonClick",
-      "target": "divEditor/index:isEditorObserving",
-      "rel": "call"
-    },
-    {
-      "id": "hyperlitContainer/editMode:handleEditButtonClick__call__divEditor/index:startObserving",
-      "source": "hyperlitContainer/editMode:handleEditButtonClick",
-      "target": "divEditor/index:startObserving",
-      "rel": "call",
-      "dataPath": true
     },
     {
       "id": "hyperlitContainer/editMode:handleEditButtonClick__call__divEditor/index:stopObserving",
@@ -40493,17 +40603,17 @@
       "rel": "call"
     },
     {
-      "id": "hyperlitContainer/editMode:handleEditButtonClick__call__hyperlitContainer/core:prepareContainerClose",
-      "source": "hyperlitContainer/editMode:handleEditButtonClick",
-      "target": "hyperlitContainer/core:prepareContainerClose",
-      "rel": "call",
-      "dataPath": true
-    },
-    {
       "id": "hyperlitContainer/editMode:handleEditButtonClick__call__hyperlitContainer/core:toggleHyperlitEditMode",
       "source": "hyperlitContainer/editMode:handleEditButtonClick",
       "target": "hyperlitContainer/core:toggleHyperlitEditMode",
       "rel": "call"
+    },
+    {
+      "id": "hyperlitContainer/editMode:handleEditButtonClick__call__hyperlitContainer/editMode:attachSubBookEditor",
+      "source": "hyperlitContainer/editMode:handleEditButtonClick",
+      "target": "hyperlitContainer/editMode:attachSubBookEditor",
+      "rel": "call",
+      "dataPath": true
     },
     {
       "id": "hyperlitContainer/editMode:handleEditButtonClick__call__hyperlitContainer/editMode:attachSubBookFocusSwitcher",
@@ -40513,10 +40623,23 @@
       "dataPath": true
     },
     {
+      "id": "hyperlitContainer/editMode:handleEditButtonClick__call__hyperlitContainer/editMode:detachSubBookEditor",
+      "source": "hyperlitContainer/editMode:handleEditButtonClick",
+      "target": "hyperlitContainer/editMode:detachSubBookEditor",
+      "rel": "call"
+    },
+    {
       "id": "hyperlitContainer/editMode:handleEditButtonClick__call__hyperlitContainer/editMode:focusTopmostEditableElement",
       "source": "hyperlitContainer/editMode:handleEditButtonClick",
       "target": "hyperlitContainer/editMode:focusTopmostEditableElement",
       "rel": "call"
+    },
+    {
+      "id": "hyperlitContainer/editMode:handleEditButtonClick__call__hyperlitContainer/editMode:saveEditsWithProgress",
+      "source": "hyperlitContainer/editMode:handleEditButtonClick",
+      "target": "hyperlitContainer/editMode:saveEditsWithProgress",
+      "rel": "call",
+      "dataPath": true
     },
     {
       "id": "hyperlitContainer/editMode:handleEditButtonClick__call__hyperlitContainer/editMode:toggleContentEditableInPlace",
@@ -40544,22 +40667,48 @@
       "rel": "call"
     },
     {
-      "id": "hyperlitContainer/editMode:handleEditButtonClick__call__hyperlitContainer/subBookState:previewSourceFor",
-      "source": "hyperlitContainer/editMode:handleEditButtonClick",
-      "target": "hyperlitContainer/subBookState:previewSourceFor",
-      "rel": "call"
-    },
-    {
-      "id": "hyperlitContainer/editMode:handleEditButtonClick__call__paste/index:addPasteListener",
-      "source": "hyperlitContainer/editMode:handleEditButtonClick",
-      "target": "paste/index:addPasteListener",
-      "rel": "call"
-    },
-    {
       "id": "hyperlitContainer/editMode:handleEditButtonClick__domwrite__dom",
       "source": "hyperlitContainer/editMode:handleEditButtonClick",
       "target": "dom",
       "rel": "domwrite"
+    },
+    {
+      "id": "hyperlitContainer/editMode:pauseSubBookEditing__call__divEditor/editSessionManager:getActiveEditSession",
+      "source": "hyperlitContainer/editMode:pauseSubBookEditing",
+      "target": "divEditor/editSessionManager:getActiveEditSession",
+      "rel": "call"
+    },
+    {
+      "id": "hyperlitContainer/editMode:pauseSubBookEditing__call__divEditor/index:flushAllPendingSaves",
+      "source": "hyperlitContainer/editMode:pauseSubBookEditing",
+      "target": "divEditor/index:flushAllPendingSaves",
+      "rel": "call"
+    },
+    {
+      "id": "hyperlitContainer/editMode:pauseSubBookEditing__call__divEditor/index:flushInputDebounce",
+      "source": "hyperlitContainer/editMode:pauseSubBookEditing",
+      "target": "divEditor/index:flushInputDebounce",
+      "rel": "call"
+    },
+    {
+      "id": "hyperlitContainer/editMode:pauseSubBookEditing__call__divEditor/index:stopObserving",
+      "source": "hyperlitContainer/editMode:pauseSubBookEditing",
+      "target": "divEditor/index:stopObserving",
+      "rel": "call"
+    },
+    {
+      "id": "hyperlitContainer/editMode:pauseSubBookEditing__call__hyperlitContainer/core:savePreviewNodes",
+      "source": "hyperlitContainer/editMode:pauseSubBookEditing",
+      "target": "hyperlitContainer/core:savePreviewNodes",
+      "rel": "call",
+      "dataPath": true
+    },
+    {
+      "id": "hyperlitContainer/editMode:saveEditsWithProgress__call__hyperlitContainer/core:prepareContainerClose",
+      "source": "hyperlitContainer/editMode:saveEditsWithProgress",
+      "target": "hyperlitContainer/core:prepareContainerClose",
+      "rel": "call",
+      "dataPath": true
     },
     {
       "id": "hyperlitContainer/editMode:toggleContentEditableInPlace__call__hyperlitContainer/containerActions:getCurrentContainer",
@@ -41215,12 +41364,6 @@
       "rel": "write"
     },
     {
-      "id": "hyperlitContainer/index:handleUnifiedContentClick__call__divEditor/editSessionManager:getActiveEditSession",
-      "source": "hyperlitContainer/index:handleUnifiedContentClick",
-      "target": "divEditor/editSessionManager:getActiveEditSession",
-      "rel": "call"
-    },
-    {
       "id": "hyperlitContainer/index:handleUnifiedContentClick__call__divEditor/index:flushAllPendingSaves",
       "source": "hyperlitContainer/index:handleUnifiedContentClick",
       "target": "divEditor/index:flushAllPendingSaves",
@@ -41236,12 +41379,6 @@
       "id": "hyperlitContainer/index:handleUnifiedContentClick__call__divEditor/index:isEditorObserving",
       "source": "hyperlitContainer/index:handleUnifiedContentClick",
       "target": "divEditor/index:isEditorObserving",
-      "rel": "call"
-    },
-    {
-      "id": "hyperlitContainer/index:handleUnifiedContentClick__call__divEditor/index:stopObserving",
-      "source": "hyperlitContainer/index:handleUnifiedContentClick",
-      "target": "divEditor/index:stopObserving",
       "rel": "call"
     },
     {
@@ -41300,13 +41437,6 @@
       "rel": "call"
     },
     {
-      "id": "hyperlitContainer/index:handleUnifiedContentClick__call__hyperlitContainer/core:savePreviewNodes",
-      "source": "hyperlitContainer/index:handleUnifiedContentClick",
-      "target": "hyperlitContainer/core:savePreviewNodes",
-      "rel": "call",
-      "dataPath": true
-    },
-    {
       "id": "hyperlitContainer/index:handleUnifiedContentClick__call__hyperlitContainer/core:setHyperlitEditMode",
       "source": "hyperlitContainer/index:handleUnifiedContentClick",
       "target": "hyperlitContainer/core:setHyperlitEditMode",
@@ -41329,6 +41459,13 @@
       "id": "hyperlitContainer/index:handleUnifiedContentClick__call__hyperlitContainer/detection:detectHypercites",
       "source": "hyperlitContainer/index:handleUnifiedContentClick",
       "target": "hyperlitContainer/detection:detectHypercites",
+      "rel": "call",
+      "dataPath": true
+    },
+    {
+      "id": "hyperlitContainer/index:handleUnifiedContentClick__call__hyperlitContainer/editMode:pauseSubBookEditing",
+      "source": "hyperlitContainer/index:handleUnifiedContentClick",
+      "target": "hyperlitContainer/editMode:pauseSubBookEditing",
       "rel": "call",
       "dataPath": true
     },
@@ -53056,6 +53193,11 @@
     },
     {
       "source": "components/shelves/shelfHeader",
+      "target": "components/shelves/shelfSourcesButton",
+      "kind": "static"
+    },
+    {
+      "source": "components/shelves/shelfHeader",
       "target": "components/shelves/bookVisibility",
       "kind": "lazy"
     },
@@ -55471,11 +55613,6 @@
     },
     {
       "source": "hyperlitContainer/contentTypes/hyperlightHandler",
-      "target": "divEditor/index",
-      "kind": "lazy"
-    },
-    {
-      "source": "hyperlitContainer/contentTypes/hyperlightHandler",
       "target": "editToolbar/index",
       "kind": "lazy"
     },
@@ -55496,12 +55633,12 @@
     },
     {
       "source": "hyperlitContainer/contentTypes/hyperlightHandler",
-      "target": "hyperlitContainer/subBookLoader",
+      "target": "hyperlitContainer/editMode",
       "kind": "lazy"
     },
     {
       "source": "hyperlitContainer/contentTypes/hyperlightHandler",
-      "target": "paste/index",
+      "target": "hyperlitContainer/subBookLoader",
       "kind": "lazy"
     },
     {
@@ -55883,11 +56020,6 @@
       "source": "hyperlitContainer/index",
       "target": "indexedDB/index",
       "kind": "static"
-    },
-    {
-      "source": "hyperlitContainer/index",
-      "target": "divEditor/editSessionManager",
-      "kind": "lazy"
     },
     {
       "source": "hyperlitContainer/index",
@@ -58160,6 +58292,6 @@
       ]
     ],
     "breakerCount": 7,
-    "lazyCount": 326
+    "lazyCount": 322
   }
 }

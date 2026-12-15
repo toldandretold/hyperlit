@@ -1,7 +1,8 @@
 /* Larger touch targets for footnotes inside containers —
    nested scrollable divs need bigger invisible tap zones on mobile */
 #hyperlit-container sup[fn-count-id]::before,
-.hyperlit-container-stacked sup[fn-count-id]::before {
+.hyperlit-container-stacked sup[fn-count-id]::before,
+.mega-card-body sup[fn-count-id]::before {
     top: -16px;
     left: -16px;
     right: -16px;
@@ -11,7 +12,8 @@
 
 @media (hover: none) and (pointer: coarse) {
     #hyperlit-container sup[fn-count-id]::before,
-    .hyperlit-container-stacked sup[fn-count-id]::before {
+    .hyperlit-container-stacked sup[fn-count-id]::before,
+    .mega-card-body sup[fn-count-id]::before {
         pointer-events: none;
     }
 }

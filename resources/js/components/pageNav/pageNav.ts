@@ -61,7 +61,10 @@ let lastActiveWheelAt = 0; // last SIGNIFICANT wheel motion (tail dribble exclud
 const WHEEL_EXEMPT_SEL =
   '#hyperlit-container, #toc-container, #user-container, #source-container, '
   + '#newbook-container, #settings-container, #search-results-container, '
-  + '#citation-toolbar-results, .shelf-preview-overlay, #search-toolbar, #edit-toolbar';
+  + '#citation-toolbar-results, .shelf-preview-overlay, #search-toolbar, #edit-toolbar, '
+  // The mega-reader's connections rail scrolls its own cards — in paginated mode a wheel
+  // there must scroll the rail, not turn the page.
+  + '#mega-rail';
 
 function isTypingContext(e: KeyboardEvent): boolean {
   const target = e.target;

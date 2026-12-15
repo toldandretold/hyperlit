@@ -59,6 +59,8 @@ import {
 
 import TogglePerimeterButtons from '../togglePerimeterButtons/togglePerimeterButtons';
 
+import { initMegaRail, destroyMegaRail } from '../../megaReader/rail';
+
 import {
   initializeEditButtonListeners,
   destroyEditButtonListeners
@@ -413,6 +415,17 @@ export function registerAllComponents() {
     name: 'audioPlayer',
     initFn: initAudioPlayer,
     destroyFn: destroyAudioPlayer,
+    pages: ['reader'],
+    dependencies: [],
+    required: false
+  });
+
+  // Mega-reader connections rail: only does anything when this reader is a column of
+  // /mega/{book} (isMegaEmbed) — re-inits on every reader entry so in-frame SPA nav keeps it.
+  buttonRegistry.register({
+    name: 'megaRail',
+    initFn: initMegaRail,
+    destroyFn: destroyMegaRail,
     pages: ['reader'],
     dependencies: [],
     required: false

@@ -57,6 +57,7 @@ return [
     // Prefixed namespaces (one word each, pages live a segment deeper)
     '3d',        // docuverse
     'q',         // quantizer
+    'mega',      // mega-reader (/mega/{book} — multi-column reader)
     'u',         // user pages
     'based',     // standalone sub-book view
     'dev',       // developer tools (/dev/conversion-tests)

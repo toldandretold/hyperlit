@@ -81,10 +81,15 @@ export function handleSelection(): void {
     const selectionRange = selection.getRangeAt(0);
 
     // Suppress buttons when selecting inside citation/reference containers,
-    // or inside the translation card (selecting its text to copy it).
+    // or inside the translation card (selecting its text to copy it), or inside the mega-reader's
+    // connections rail OUTSIDE a loaded sub-book: card summaries are plain text with no
+    // [data-book-id], so a highlight there would resolve to the MAIN book and store foreign
+    // node ids against it. Inside a card's real sub-book (.sub-book-content[data-book-id])
+    // the highlight belongs to that sub-book, exactly as in the container.
     const anchor = selectionRange.commonAncestorContainer;
     const anchorEl = (anchor.nodeType === Node.TEXT_NODE ? anchor.parentElement : anchor) as HTMLElement | null;
-    if (anchorEl?.closest('.hypercites-section, .citations-section, .hypercite-citation-section, #translation-popover')) {
+    const inRailOutsideSubBook = !!anchorEl?.closest('#mega-rail') && !anchorEl?.closest('.sub-book-content[data-book-id]');
+    if (inRailOutsideSubBook || anchorEl?.closest('.hypercites-section, .citations-section, .hypercite-citation-section, #translation-popover')) {
       document.getElementById("hyperlight-buttons")!.style.display = "none";
       return;
     }

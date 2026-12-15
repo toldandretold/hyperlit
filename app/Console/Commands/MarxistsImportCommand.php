@@ -32,7 +32,7 @@ class MarxistsImportCommand extends Command
     public function handle(MarxistsBulkImporter $importer): int
     {
         $author = (string) $this->argument('author');
-        if (! isset(MarxistsArchive::AUTHORS[$author])) {
+        if (MarxistsArchive::author($author) === null) {
             $this->error("Unknown author \"{$author}\". Run marxists:list to see them.");
 
             return self::FAILURE;

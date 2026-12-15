@@ -55,7 +55,15 @@ class MarxistsStatusCommand extends Command
 
         $versions = $scope($db->table('marxists_works'))->whereNotNull('same_title_as')->count();
         if ($versions) {
-            $this->line("{$versions} imported work(s) share a title with another book by the same author (another version).");
+            $this->line("{$versions} imported work(s) share a title with another book by the same author (another version):");
+            // Name them: a bare count leaves the maintainer guessing which two to open.
+            $pairs = $scope($db->table('marxists_works as w'), 'w.author')->whereNotNull('w.same_title_as')
+                ->leftJoin('library as l', 'l.book', '=', 'w.book')
+                ->orderBy('w.id')->limit(15)->get(['l.title', 'w.url', 'w.book', 'w.same_title_as']);
+            foreach ($pairs as $p) {
+                $this->line(sprintf('  "%s"  /%s  (same title as /%s)  %s', (string) ($p->title ?? '?'), (string) $p->book,
+                    (string) $p->same_title_as, str_replace('https://www.marxists.org', '', (string) $p->url)));
+            }
         }
 
         $problems = $scope($db->table('marxists_works'))

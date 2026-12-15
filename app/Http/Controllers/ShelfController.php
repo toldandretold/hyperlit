@@ -762,10 +762,11 @@ class ShelfController extends Controller
             return response()->json(['error' => 'This shelf is kept up to date automatically — books can\'t be added by hand.'], 422);
         }
 
-        // Upsert (ignore if already exists)
+        // Upsert (ignore if already exists). Adding by hand a book an included shelf already
+        // brought makes it a hand-added one: it stays if that shelf is later excluded.
         DB::connection('pgsql_admin')->table('shelf_items')->updateOrInsert(
             ['shelf_id' => $id, 'book' => $request->book],
-            ['added_at' => now()]
+            ['added_at' => now(), 'via_shelf' => null]
         );
 
         (new ShelfCacheInvalidator())->flush($id);
@@ -820,6 +821,17 @@ class ShelfController extends Controller
             });
 
             return response()->json(['success' => true, 'unliked' => true]);
+        }
+
+        // A book that came through an included shelf comes back on the next sync if it is
+        // removed here; say where it comes from instead (docs/shelf-sources.md).
+        $via = DB::connection('pgsql_admin')->table('shelf_items')
+            ->where('shelf_id', $id)->where('book', $book)->value('via_shelf');
+        if ($via) {
+            $from = DB::connection('pgsql_admin')->table('shelves')->where('id', $via)->value('name');
+            return response()->json([
+                'error' => 'This book comes from the included shelf "' . $from . '". Remove that shelf from this one to take its books away.',
+            ], 422);
         }
 
         DB::connection('pgsql_admin')->table('shelf_items')

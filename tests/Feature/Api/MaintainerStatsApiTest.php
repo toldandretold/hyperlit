@@ -34,8 +34,13 @@ test('summary and top-books aggregate the seeded corpus', function () {
     $creator = $this->apiUser();
     $book = $this->makeBook($creator, ['visibility' => 'public', 'title' => 'Stats Fixture Book']);
 
+    // Dates RELATIVE to today: /daily charts only the last 90 days, so the
+    // fixed 2026-09-14/15 this used to seed aged out of the window on 2026-12-14.
+    $dayA = now()->subDays(2)->toDateString();
+    $dayB = now()->subDay()->toDateString();
+
     $admin = DB::connection('pgsql_admin');
-    foreach ([['a', '2026-09-14'], ['b', '2026-09-15']] as [$reader, $day]) {
+    foreach ([['a', $dayA], ['b', $dayB]] as [$reader, $day]) {
         $admin->table('book_reads')->insert([
             'book' => $book,
             'anon_token' => 'tok_' . $reader . '_' . Str::random(6),
@@ -71,5 +76,5 @@ test('summary and top-books aggregate the seeded corpus', function () {
         ->and((float) $row['avg_depth_pct'])->toBe(50.0);
 
     $daily = $this->getJson('/api/maintainer/stats/daily')->assertOk()->json();
-    expect(collect($daily['views'])->firstWhere('day', '2026-09-15')['n'])->toBeGreaterThanOrEqual(1);
+    expect(collect($daily['views'])->firstWhere('day', $dayB)['n'] ?? 0)->toBeGreaterThanOrEqual(1);
 });

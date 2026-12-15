@@ -137,6 +137,49 @@ class MarxistsArchive
         return DB::connection('pgsql_admin');
     }
 
+    /**
+     * One author's listing config: written into AUTHORS, or added since with `marxists:add-author`
+     * (the `marxists_sources` table). Every caller asks here, never AUTHORS directly.
+     *
+     * @return array{listing: string, default_credit: ?string, label: string, selected?: string}|null
+     */
+    public static function author(string $slug): ?array
+    {
+        if (isset(self::AUTHORS[$slug])) {
+            return self::AUTHORS[$slug];
+        }
+        $row = self::db()->table('marxists_sources')->where('slug', $slug)->first();
+
+        return $row ? self::fromRow($row) : null;
+    }
+
+    /** @return array<string, array{listing: string, default_credit: ?string, label: string, selected?: string}> */
+    public static function authors(): array
+    {
+        $all = self::AUTHORS;
+        foreach (self::db()->table('marxists_sources')->orderBy('slug')->get() as $row) {
+            $all[$row->slug] ??= self::fromRow($row);
+        }
+
+        return $all;
+    }
+
+    /** The author folder a listing sits in: https://www.marxists.org/archive/x/ or …/reference/archive/x/. */
+    public static function rootOf(string $url): ?string
+    {
+        return preg_match('#^(https://www\.marxists\.org/(?:reference/)?archive/[^/]+/)#', $url, $m) ? $m[1] : null;
+    }
+
+    private static function fromRow(object $row): array
+    {
+        return array_filter([
+            'label' => (string) $row->label,
+            'listing' => (string) $row->listing_url,
+            'selected' => $row->selected_url ? (string) $row->selected_url : null,
+            'default_credit' => $row->default_credit !== null ? (string) $row->default_credit : null,
+        ], fn ($v, $k) => $v !== null || $k === 'default_credit', ARRAY_FILTER_USE_BOTH);
+    }
+
     /** The archive's shelf, creating the shelf and its /a/ page on first use. */
     public static function ensureShelf(): string
     {

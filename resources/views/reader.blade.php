@@ -26,6 +26,15 @@
     if(h&&(h.indexOf('hypercite_')===0||h.indexOf('HL_')===0||/(^|_)Fn\d/.test(h)||/^\d+(\.\d+)?$/.test(h)))
       document.documentElement.classList.add('dl-pending');})();
 </script>
+{{-- /mega/{book} column (iframe[data-mega-frame]): a hypercite link clicked before the rail has
+     mounted would be followed NATIVELY — the column silently becomes the other book, unknown to
+     the host. Swallow it until resources/js/megaReader/rail.ts sets __megaRailReady (it then
+     opens the link's card; the host opens columns). Mirrors isMegaEmbed() in embeddedReader.ts. --}}
+<script>
+  (function(){try{var f=window.frameElement;if(!f||!f.hasAttribute('data-mega-frame'))return;}catch(e){return;}
+    document.addEventListener('click',function(e){if(window.__megaRailReady)return;
+      var a=e.target&&e.target.closest&&e.target.closest('a[href*="#hypercite_"]');if(a)e.preventDefault();},true);})();
+</script>
 
 @if(!empty($textPageCanonicalBookPath ?? null))
 {{-- Deep-section entry (/{book}/text?page=N): tidy the address bar to the

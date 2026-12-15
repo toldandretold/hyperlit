@@ -1453,14 +1453,19 @@ class UserHomeServerController extends Controller
         $visibility = $request->visibility;
         $sort = $request->sort;
 
-        // "recent" = default book, no synthetic needed
+        // "recent" = the default home book, no synthetic needed — but it must EXIST. Only the
+        // /u/ page render used to generate it, so a caller that never rendered that page
+        // (the mega-reader's library rail) was handed the id of a book with no nodes.
         if ($sort === 'recent') {
             if ($visibility === 'all') {
                 $bookName = $sanitizedUsername . 'All';
+                $this->generateAllUserHomeBookIfNeeded($username);
             } elseif ($visibility === 'private') {
                 $bookName = $sanitizedUsername . 'Private';
+                $this->generateUserHomeBookIfNeeded($username, true, 'private');
             } else {
                 $bookName = $sanitizedUsername;
+                $this->generateUserHomeBookIfNeeded($username, true, 'public');
             }
             return response()->json(['bookId' => $bookName]);
         }

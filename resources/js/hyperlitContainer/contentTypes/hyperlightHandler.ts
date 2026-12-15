@@ -71,6 +71,66 @@ export async function dismissDeletedHighlight(highlightId: string): Promise<void
   }
 }
 
+/**
+ * The delete / hide button on a highlight's author row (`.delete-highlight-btn`), delegated on
+ * `root`: confirm → delete (own) or hide (book owner) → `onDeleted(id)` to retire whatever UI
+ * was showing it. Shared by the container (onDeleted = dismissDeletedHighlight) and the
+ * mega-reader's rail cards (onDeleted removes the card) so both ask, act and fail the same way.
+ * `listen` lets the container register the listener for cleanup on close.
+ */
+export function attachHighlightDeleteHandler(
+  root: Element,
+  onDeleted: (highlightId: string) => Promise<void>,
+  listen: (el: Element, type: string, fn: (e: any) => void) => void = (el, type, fn) => el.addEventListener(type, fn),
+): void {
+  const handler = async (e: any) => {
+    const button = e.target.closest('.delete-highlight-btn');
+    if (!button) return;
+
+    const highlightId = button.getAttribute('data-highlight-id');
+    const action = button.getAttribute('data-action'); // 'delete' or 'hide'
+    if (!highlightId || button.dataset.busy === 'true') return;
+
+    const [{ deleteHighlightById, hideHighlightById }, { confirmDialog, alertDialog }]: any = await Promise.all([
+      import('../../hyperlights/index'),
+      import('../../components/dialog/dialog'),
+    ]);
+
+    // Confirm first: this is irreversible (a delete destroys the highlight's
+    // sub-book and everything written in it) and the trash sits a thumb's width
+    // from the Public/Private pill, so a mis-tap used to be unrecoverable.
+    const confirmed = await confirmDialog({
+      title: action === 'hide' ? 'Delete this highlight?' : 'Delete your highlight?',
+      message: action === 'hide'
+        ? 'It will be hidden for everyone, along with its annotation.'
+        : 'The highlight and everything written under it go with it. This cannot be undone.',
+      confirmLabel: 'Delete',
+      danger: true,
+    });
+    if (!confirmed) return;
+
+    button.dataset.busy = 'true';
+    try {
+      if (action === 'hide') {
+        // Book owner hiding someone else's highlight - sets hidden=true
+        await hideHighlightById(highlightId);
+      } else {
+        // User deleting their own highlight - permanent removal
+        await deleteHighlightById(highlightId);
+      }
+      await onDeleted(highlightId);
+    } catch (err) {
+      button.dataset.busy = 'false';
+      log.error('Highlight delete failed', '/hyperlitContainer/contentTypes/hyperlightHandler.ts', err as any);
+      await alertDialog({
+        title: "Couldn't delete that highlight",
+        message: (err as Error)?.message ?? 'Unknown error',
+      });
+    }
+  };
+  listen(root, 'click', handler);
+}
+
 export const hyperlightHandler: ContentTypeHandler = {
   type: 'highlight',
   priority: 5,
@@ -296,28 +356,19 @@ export const hyperlightHandler: ContentTypeHandler = {
           // Attach editor observer only to the first user-owned sub-book
           if (needsEditor && loader) {
             if (subBookEl) {
-              const { startObserving, isEditorObserving }: any = await import('../../divEditor/index');
+              const { attachSubBookEditor } = await import('../editMode');
+              const before = await attachSubBookEditor(subBookEl, subBookId);
               // Capture the main-editor restore flags ONLY on a genuine first
               // attach. During an in-place content swap (arrow nav) the globals
               // are container-owned — window.isEditing is true BECAUSE of the
               // container's edit session — and capturing them here would make
               // the eventual close restore edit mode onto the MAIN book.
               if (!ctx.options?.isContentSwap) {
-                if (!containerState.mainEditorWasActive) containerState.mainEditorWasActive = isEditorObserving();
-                if (!containerState.previousIsEditing) containerState.previousIsEditing = (window as any).isEditing;
-              }
-              if (!(window as any).isEditing) (window as any).isEditing = true;
-              await startObserving(subBookEl, subBookId);
-              if (!subBookEl.dataset.pasteAttached) {
-                const { addPasteListener }: any = await import('../../paste/index');
-                addPasteListener(subBookEl);
-                subBookEl.dataset.pasteAttached = 'true';
+                if (!containerState.mainEditorWasActive) containerState.mainEditorWasActive = before.wasObserving;
+                if (!containerState.previousIsEditing) containerState.previousIsEditing = before.wasEditing;
               }
               ctx.subBookEditor.attached = true;
               console.log(`✏️ Sub-book editor activated for highlight: ${subBookId}`);
-              const { getEditToolbar: getToolbar }: any = await import('../../editToolbar/index');
-              getToolbar()?.setBookId(subBookId);
-              getToolbar()?.setEditMode(true);
 
               const firstNode = subBookEl.querySelector('.chunk p, .chunk [id]');
               if (firstNode) {
@@ -336,53 +387,10 @@ export const hyperlightHandler: ContentTypeHandler = {
 
       // Attach delete/hide button listeners using event delegation on container
       // This prevents listener accumulation - one listener handles all buttons
-      setTimeout(async () => {
-        const { deleteHighlightById, hideHighlightById }: any = await import('../../hyperlights/index');
+      setTimeout(() => {
         const container = getCurrentContainer();
         if (container) {
-          const { confirmDialog, alertDialog }: any = await import('../../components/dialog/dialog');
-
-          const handler = async (e: any) => {
-            const button = e.target.closest('.delete-highlight-btn');
-            if (!button) return;
-
-            const highlightId = button.getAttribute('data-highlight-id');
-            const action = button.getAttribute('data-action'); // 'delete' or 'hide'
-            if (!highlightId || button.dataset.busy === 'true') return;
-
-            // Confirm first: this is irreversible (a delete destroys the highlight's
-            // sub-book and everything written in it) and the trash sits a thumb's width
-            // from the Public/Private pill, so a mis-tap used to be unrecoverable.
-            const confirmed = await confirmDialog({
-              title: action === 'hide' ? 'Delete this highlight?' : 'Delete your highlight?',
-              message: action === 'hide'
-                ? 'It will be hidden for everyone, along with its annotation.'
-                : 'The highlight and everything written under it go with it. This cannot be undone.',
-              confirmLabel: 'Delete',
-              danger: true,
-            });
-            if (!confirmed) return;
-
-            button.dataset.busy = 'true';
-            try {
-              if (action === 'hide') {
-                // Book owner hiding someone else's highlight - sets hidden=true
-                await hideHighlightById(highlightId);
-              } else {
-                // User deleting their own highlight - permanent removal
-                await deleteHighlightById(highlightId);
-              }
-              await dismissDeletedHighlight(highlightId);
-            } catch (err) {
-              button.dataset.busy = 'false';
-              log.error('Highlight delete failed', '/hyperlitContainer/contentTypes/hyperlightHandler.ts', err as any);
-              await alertDialog({
-                title: "Couldn't delete that highlight",
-                message: (err as Error)?.message ?? 'Unknown error',
-              });
-            }
-          };
-          registerListener(container, 'click', handler);
+          attachHighlightDeleteHandler(container, dismissDeletedHighlight, (el, type, fn) => registerListener(el, type, fn));
         }
       }, 200);
 

@@ -21,16 +21,16 @@ class MarxistsListCommand extends Command
     public function handle(MarxistsBulkImporter $importer): int
     {
         $author = $this->argument('author');
-        if (! $author || ! isset(MarxistsArchive::AUTHORS[$author])) {
+        if (! $author || MarxistsArchive::author($author) === null) {
             $this->line('Authors this import can list:');
-            foreach (MarxistsArchive::AUTHORS as $key => $config) {
+            foreach (MarxistsArchive::authors() as $key => $config) {
                 $this->line("  {$key}  —  {$config['label']}  ({$config['listing']})");
             }
 
             return $author ? self::FAILURE : self::SUCCESS;
         }
 
-        $this->line('Reading ' . MarxistsArchive::AUTHORS[$author]['listing'] . ' …');
+        $this->line('Reading ' . MarxistsArchive::author($author)['listing'] . ' …');
         $result = $importer->listAuthor($author, (bool) $this->option('dry-run'));
         if (! $result['ok']) {
             $this->error('Could not read the listing: ' . $result['error']);

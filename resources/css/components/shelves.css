@@ -389,6 +389,57 @@
 .shelf-archive-cancel { border-color: transparent; opacity: 0.7; }
 .shelf-archive-note { flex-basis: 100%; margin: 0; opacity: 0.6; font-size: 0.85em; }
 
+.shelf-header-sources-btn {
+  cursor: pointer;
+  opacity: 0.6;
+  display: flex;
+  align-items: center;
+  background: none;
+  border: 0;
+  padding: 0;
+  color: var(--color-text);
+  transition: opacity 0.2s ease;
+}
+.shelf-header-sources-btn:hover,
+.shelf-header-sources-btn:focus-visible,
+.shelf-header-sources-btn[aria-expanded="true"] { opacity: 1; }
+.shelf-header-sources-btn svg { width: 18px; height: 18px; }
+
+.shelf-header-sources-row { margin: 6px 0 10px; font-size: 0.9em; }
+.shelf-sources-list { list-style: none; margin: 0 0 8px; padding: 0; }
+.shelf-sources-list li { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 8px; padding: 2px 0; }
+.shelf-sources-list a { color: inherit; }
+.shelf-sources-count, .shelf-sources-empty { opacity: 0.6; }
+.shelf-sources-form { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; }
+.shelf-sources-input {
+  flex: 1 1 220px;
+  min-width: 0;
+  background: transparent;
+  color: inherit;
+  font: inherit;
+  border: 1px solid var(--color-text);
+  border-radius: 6px;
+  padding: 4px 8px;
+}
+.shelf-sources-add,
+.shelf-sources-close,
+.shelf-sources-remove {
+  font: inherit;
+  cursor: pointer;
+  border-radius: 6px;
+  padding: 4px 10px;
+  border: 1px solid var(--color-text);
+  background: transparent;
+  color: inherit;
+}
+.shelf-sources-remove { padding: 1px 8px; font-size: 0.85em; opacity: 0.7; }
+.shelf-sources-close { border-color: transparent; opacity: 0.7; }
+.shelf-sources-add:disabled, .shelf-sources-remove:disabled { opacity: 0.4; cursor: progress; }
+.shelf-sources-status { margin: 6px 0 0; opacity: 0.75; }
+.shelf-sources-status[data-state="ok"] { color: var(--color-accent); opacity: 1; }
+.shelf-sources-status[data-state="bad"] { color: #d73a49; opacity: 1; }
+.shelf-sources-note { margin: 4px 0 0; opacity: 0.6; font-size: 0.85em; }
+
 .shelf-header-delete-btn {
   cursor: pointer;
   opacity: 0.6;

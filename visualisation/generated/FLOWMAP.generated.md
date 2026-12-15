@@ -2,7 +2,7 @@
 
 # Full-stack data map — Hyperlit
 
-**MarkdownDB** schema v28 · 2094 functions in 435 modules · 10 object stores · 10 PG tables · 4363 edges
+**MarkdownDB** schema v28 · 2100 functions in 436 modules · 10 object stores · 10 PG tables · 4375 edges
 
 Data moves DOM (bottom) → functions → IndexedDB object stores → PostgreSQL tables (top), via JS here and PHP at the API seam. Interactive (collapse/expand by module): `visualisation/generated/full-stack-data-map.html`.
 
@@ -316,6 +316,7 @@ Data moves DOM (bottom) → functions → IndexedDB object stores → PostgreSQL
 | `showShelfPreview` | `components/shelves/shelfPreview` | — | — | read/write | — |
 | `removeSortBar` | `components/shelves/shelfSortAndSearch` | — | — | read/write | — |
 | `showSortBar` | `components/shelves/shelfSortAndSearch` | — | — | read/write | — |
+| `createShelfSourcesButton` | `components/shelves/shelfSourcesButton` | — | — | write | — |
 | `clearActiveShelf` | `components/shelves/shelfTabs` | — | `localStorage` | read/write | — |
 | `closeTab` | `components/shelves/shelfTabs` | — | `localStorage` | read/write | `↓route:/api/shelves` |
 | `destroyShelfTabs` | `components/shelves/shelfTabs` | — | — | read/write | — |
@@ -1225,6 +1226,7 @@ Data moves DOM (bottom) → functions → IndexedDB object stores → PostgreSQL
 | `enableButtonEl` | `hyperlitContainer/contentBuilders/sourceAccessButton` | — | — | read/write | — |
 | `lockButtonEl` | `hyperlitContainer/contentBuilders/sourceAccessButton` | — | — | read/write | — |
 | `privateLockIcon` | `hyperlitContainer/contentBuilders/sourceAccessButton` | — | — | — | — |
+| `attachHighlightDeleteHandler` | `hyperlitContainer/contentTypes/hyperlightHandler` | — | — | read/write | — |
 | `dismissDeletedHighlight` | `hyperlitContainer/contentTypes/hyperlightHandler` | — | — | read | — |
 | `removeHighlightBlock` | `hyperlitContainer/contentTypes/hyperlightHandler` | — | — | read/write | — |
 | `getHandler` | `hyperlitContainer/contentTypes/registry` | — | — | — | — |
@@ -1249,11 +1251,15 @@ Data moves DOM (bottom) → functions → IndexedDB object stores → PostgreSQL
 | `detectHyperciteCitation` | `hyperlitContainer/detection` | — | — | read | — |
 | `detectHypercites` | `hyperlitContainer/detection` | `hypercites` | — | read | — |
 | `applyCurrentEditModeToLayer` | `hyperlitContainer/editMode` | — | — | read/write | — |
+| `attachSubBookEditor` | `hyperlitContainer/editMode` | — | — | write | — |
 | `attachSubBookFocusSwitcher` | `hyperlitContainer/editMode` | — | — | read/write | — |
 | `buildEditButtonHtml` | `hyperlitContainer/editMode` | — | — | — | — |
+| `detachSubBookEditor` | `hyperlitContainer/editMode` | — | — | — | — |
 | `focusTopmostEditableElement` | `hyperlitContainer/editMode` | — | — | read | — |
 | `handleEditButtonClick` | `hyperlitContainer/editMode` | — | — | read/write | — |
+| `pauseSubBookEditing` | `hyperlitContainer/editMode` | — | — | — | — |
 | `placeCursorAtEnd` | `hyperlitContainer/editMode` | — | — | read | — |
+| `saveEditsWithProgress` | `hyperlitContainer/editMode` | — | — | — | — |
 | `toggleContentEditableInPlace` | `hyperlitContainer/editMode` | — | — | read | — |
 | `closeReferenceContainer` | `hyperlitContainer/footnotesCitations` | — | — | — | — |
 | `destroyFootnoteCitationListeners` | `hyperlitContainer/footnotesCitations` | — | — | — | — |
@@ -2107,7 +2113,7 @@ Data moves DOM (bottom) → functions → IndexedDB object stores → PostgreSQL
 
 ## Import cycles & dynamic imports
 
-**Static-import cycles (TDZ crash risk): 0** · cycles masked by a dynamic import: 6 · dynamic cycle-breakers (debt): 7 · lazy-loads (code-split): 326
+**Static-import cycles (TDZ crash risk): 0** · cycles masked by a dynamic import: 6 · dynamic cycle-breakers (debt): 7 · lazy-loads (code-split): 322
 
 Only *static-import* rings can crash with a TDZ "Cannot access X before initialization". A **cycle-breaker** is a back-edge deferred to runtime with `await import()` because a static import there would form a ring — so it does not crash, but the **masked cycle** is still real coupling debt (a bidirectional dependency that ideally becomes one-way via events/DI). A **lazy-load** is a dynamic import with no cycle (genuine code-splitting — the JS-loading-optimisation surface).
 
@@ -2300,13 +2306,12 @@ These are acyclic *only* because a back-edge is deferred with `await import()`; 
 - `hyperlitContainer/contentBuilders/displayHypercites/citationPanelButtons` → `hyperlitContainer/core`
 - `hyperlitContainer/contentBuilders/displayHypercites/hyperciteContent` → `hyperlitContainer/utils`
 - `hyperlitContainer/contentBuilders/displayHyperlights` → `hyperlitContainer/utils`
-- `hyperlitContainer/contentTypes/hyperlightHandler` → `divEditor/index`
 - `hyperlitContainer/contentTypes/hyperlightHandler` → `editToolbar/index`
 - `hyperlitContainer/contentTypes/hyperlightHandler` → `hyperlights/index`
 - `hyperlitContainer/contentTypes/hyperlightHandler` → `hyperlitContainer/brainQuery`
 - `hyperlitContainer/contentTypes/hyperlightHandler` → `hyperlitContainer/core`
+- `hyperlitContainer/contentTypes/hyperlightHandler` → `hyperlitContainer/editMode`
 - `hyperlitContainer/contentTypes/hyperlightHandler` → `hyperlitContainer/subBookLoader`
-- `hyperlitContainer/contentTypes/hyperlightHandler` → `paste/index`
 - `hyperlitContainer/core` → `SPA/navigation/utils/structureDetection`
 - `hyperlitContainer/core` → `footnotes/footnoteAnnotations`
 - `hyperlitContainer/core` → `hyperlitContainer/brainQuery`
@@ -2330,7 +2335,6 @@ These are acyclic *only* because a back-edge is deferred with `await import()`; 
 - `hyperlitContainer/history` → `hyperlitContainer/containerState`
 - `hyperlitContainer/history` → `hyperlitContainer/noteListener`
 - `hyperlitContainer/history` → `pageLoad/currentLazyLoaderState`
-- `hyperlitContainer/index` → `divEditor/editSessionManager`
 - `hyperlitContainer/index` → `divEditor/index`
 - `hyperlitContainer/index` → `hyperlights/markGroup`
 - `hyperlitContainer/stack` → `SPA/navigation/ProgressOverlayConductor`

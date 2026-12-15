@@ -126,6 +126,13 @@ export class SettingsContainerManager extends (ContainerManager as any) {
       this.syncPagesWarning(true);
       return;
     }
+    // The wide reader: into /mega/{book} at the current place, or back out of it.
+    if (e.target.closest("#megaModeButton")) {
+      e.preventDefault();
+      e.stopPropagation();
+      void import('../../megaReader/entry').then((m) => m.toggleMegaReader());
+      return;
+    }
     // Dismiss the Pages-mode caveat (once per user — persisted).
     if (e.target.closest("#pagesModeWarningClose")) {
       e.preventDefault();
@@ -248,6 +255,14 @@ export class SettingsContainerManager extends (ContainerManager as any) {
     const readingMode = getReadingMode();
     document.getElementById("scrollModeButton")?.classList.toggle("active", readingMode === READING_MODES.SCROLL);
     document.getElementById("paginatedModeButton")?.classList.toggle("active", readingMode === READING_MODES.PAGINATED);
+    // MEGA: shown on reader pages on desktops / tablets; active inside the wide reader.
+    const megaButton = document.getElementById("megaModeButton");
+    if (megaButton) {
+      const { megaButtonState } = await import('../../megaReader/entry');
+      const { shown, active } = megaButtonState();
+      megaButton.hidden = !shown;
+      megaButton.classList.toggle("active", active);
+    }
     // Show the Pages-mode caveat whenever pages mode is the active preference
     // (parent's innerHTML reset restores it hidden each open; re-evaluate here).
     this.syncPagesWarning(readingMode === READING_MODES.PAGINATED);

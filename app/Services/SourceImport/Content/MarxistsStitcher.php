@@ -58,6 +58,17 @@ class MarxistsStitcher
         return $this->run(['list', $listingUrl], self::LIST_TIMEOUT);
     }
 
+    /**
+     * Every author the site's own author index links (one page read): what the bulk import could
+     * list next.
+     *
+     * @return array{ok: true, authors: list<array{root: string, name: string, section: string, url: string}>}|array{ok: false, error: string, detail: ?string}
+     */
+    public function siteAuthors(): array
+    {
+        return $this->run(['authors'], self::METADATA_TIMEOUT);
+    }
+
     private function run(array $args, int $timeout): array
     {
         $command = array_merge([$this->python(), base_path('app/Python/ingestion/marxists/stitch.py')], $args);
