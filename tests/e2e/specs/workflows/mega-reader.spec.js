@@ -562,6 +562,26 @@ test('the ↗ opens its card; the card opens the cited book as a column with a c
   await expect.poll(() => frame.evaluate(() => document.body.classList.contains('mega-rail-collapsed')), { message: 'A\'s rail folds' }).toBe(true);
   await expect(frame.locator('.mega-card.mega-kind-hypercite.is-expanded')).toHaveCount(0);
   await expect.poll(() => frameB.evaluate(() => document.body.classList.contains('mega-rail-collapsed'))).toBe(true);
+  // Minimised is a thin strip at the frame's edge with its toggle, like the library panel.
+  const railW = () => frame.evaluate(() => document.getElementById('mega-rail').getBoundingClientRect().width);
+  await expect.poll(railW).toBeLessThan(50);
+  await expect(frame.locator('.mega-rail-toggle')).toBeVisible();
+  // Where the lit band leaves A, relative to A's rail (host px; > 0 = right of the rail's edge).
+  const bandStart = () => page.evaluate(() => {
+    const band = document.querySelector('.mega-cross-svg path.mega-cross-band.is-active');
+    const f = document.querySelector('iframe.mega-frame');
+    const rail = f.contentDocument.getElementById('mega-rail').getBoundingClientRect();
+    return band ? Math.round(band.getBBox().x - (f.getBoundingClientRect().left + rail.left)) : null;
+  });
+  await expect.poll(bandStart, { message: 'minimised: the band runs from A\'s text' }).toBeLessThan(-50);
+  // Opened again (the toggle, any time): the band leaves from the ↗'s CARD, not across the rail.
+  await frame.locator('.mega-rail-toggle').click();
+  await expect.poll(railW).toBeGreaterThan(250);
+  await expect(frame.locator(`.mega-rail-col[data-level="0"] .mega-card[data-mega-key="hcc:/${BOOK_B}#${HYPERCITE}"] .mega-card-summary`))
+    .toContainText('Cited from B.');
+  await expect.poll(bandStart, { timeout: 5000, message: 'open: the band runs via the card' }).toBeGreaterThan(0);
+  await frame.locator('.mega-rail-toggle').click();
+  await expect.poll(railW).toBeLessThan(50);
   // Clicking an annotation in A's text brings its rail back.
   await frame.locator('.main-content sup[fn-count-id]').first().click();
   await expect.poll(() => frame.evaluate(() => document.body.classList.contains('mega-rail-collapsed'))).toBe(false);

@@ -15,6 +15,7 @@ import { generateDataNodeId } from '../utilities/IDfunctions';
 import { asChunkId } from '../utilities/idHelpers';
 import { setChunkLoadingInProgress, clearChunkLoadingInProgress } from '../lazyLoader/utilities/chunkLoadingState';
 import { log } from '../utilities/logger';
+import { trackSubBookRefresh } from '../utilities/subBookRefresh';
 
 import { subBookLoaders, enrichedSubBooks } from './subBookState.js';
 import { registerSubBookActions } from './subBookActions';
@@ -554,7 +555,8 @@ export async function loadSubBook(
 
     // Async enrichment — fetch fresh data from backend
     if (mode === 'edit') {
-      enrichSubBookFromDB(subBookId, { loader, containerDiv, previewNodeIds: [], scrollerDiv, hasMoreContent: true, nodes, bookId: subBookId, parentBook, itemId, type, creator });
+      // Tracked: a write into this sub-book waits for the refresh (utilities/subBookRefresh.ts).
+      trackSubBookRefresh(subBookId, enrichSubBookFromDB(subBookId, { loader, containerDiv, previewNodeIds: [], scrollerDiv, hasMoreContent: true, nodes, bookId: subBookId, parentBook, itemId, type, creator }));
     }
 
     return loader;
@@ -662,7 +664,8 @@ export async function loadSubBook(
 
   // Async enrichment — fetch fresh data from backend (always run, even for new sub-books,
   // so that if initial data was empty the enrichment can self-heal from server)
-  enrichSubBookFromDB(subBookId, { loader, containerDiv, previewNodeIds, scrollerDiv, hasMoreContent, nodes: existingNodesFromIDB || nodes, bookId: subBookId, parentBook, itemId, type, creator });
+  // Tracked: a write into this sub-book waits for the refresh (utilities/subBookRefresh.ts).
+  trackSubBookRefresh(subBookId, enrichSubBookFromDB(subBookId, { loader, containerDiv, previewNodeIds, scrollerDiv, hasMoreContent, nodes: existingNodesFromIDB || nodes, bookId: subBookId, parentBook, itemId, type, creator }));
 
   return loader;
 }

@@ -23,6 +23,7 @@ import { STRUCTURAL_BLOCK_TAGS } from '../utilities/blockElements';
 import { withPending, addNewlyCreatedHighlight, removeNewlyCreatedHighlight } from '../utilities/operationState';
 import { isBookStaleForEdit } from '../utilities/staleBookGate';
 import { isExternallyTranslated } from '../utilities/externalTranslation';
+import { isSubBookRefreshing, whenSubBookRefreshed } from '../utilities/subBookRefresh';
 import { verbose } from '../utilities/logger';
 
 // rangy is a global loaded via a <script> tag in the blade layout.
@@ -273,6 +274,16 @@ export async function createHighlightHandler(event: Event, bookId: BookId, optio
     return;
   }
 
+  // A sub-book (footnote / annotation) just opened may still be refreshing from the server —
+  // that refresh REWRITES its local rows and re-renders it, and would wipe a highlight saved
+  // now. Wait for it; it may also have replaced the selected DOM, so re-select the same text.
+  if (isSubBookRefreshing(bookId)) {
+    const live = window.getSelection();
+    const saved = live && live.rangeCount ? captureSelection(live.getRangeAt(0)) : null;
+    await whenSubBookRefreshed(bookId);
+    if (saved && !saved.startEl.isConnected) restoreSelection(saved, bookId);
+  }
+
   let selection = window.getSelection()!;
   let range: Range;
   try {
@@ -515,4 +526,66 @@ export async function createHighlightHandler(event: Event, bookId: BookId, optio
   }
 
   return { highlightId, charData: charDataByNode, nodeIds: Object.keys(charDataByNode), selectedText };
+}
+
+// ─── selection across a sub-book refresh ────────────────────
+
+interface SavedSelection {
+  startEl: HTMLElement;
+  startNode: string;
+  startOffset: number;
+  endNode: string;
+  endOffset: number;
+}
+
+/** A selection as (node, clean text offset) pairs — survives the node being re-rendered. */
+function captureSelection(range: Range): SavedSelection | null {
+  const startEl = range.startContainer.nodeType === 3
+    ? findContainerWithNumericalId(range.startContainer.parentElement)
+    : findContainerWithNumericalId(range.startContainer);
+  const endEl = range.endContainer.nodeType === 3
+    ? findContainerWithNumericalId(range.endContainer.parentElement)
+    : findContainerWithNumericalId(range.endContainer);
+  const startNode = startEl?.getAttribute('data-node-id');
+  const endNode = endEl?.getAttribute('data-node-id');
+  if (!startEl || !endEl || !startNode || !endNode) return null;
+  return {
+    startEl,
+    startNode,
+    startOffset: calculateCleanTextOffset(startEl, range.startContainer, range.startOffset),
+    endNode,
+    endOffset: calculateCleanTextOffset(endEl, range.endContainer, range.endOffset),
+  };
+}
+
+/** The text node + offset `clean` characters into `container`. */
+function pointAt(container: Element, clean: number): { node: Text; offset: number } | null {
+  const walker = document.createTreeWalker(container, NodeFilter.SHOW_TEXT);
+  let left = clean;
+  let last: Text | null = null;
+  for (let n = walker.nextNode() as Text | null; n; n = walker.nextNode() as Text | null) {
+    if (left <= n.length) return { node: n, offset: left };
+    left -= n.length;
+    last = n;
+  }
+  return last ? { node: last, offset: last.length } : null;
+}
+
+/** Re-select the saved text in the sub-book's re-rendered DOM. */
+function restoreSelection(saved: SavedSelection, bookId: string): void {
+  const scope = [...document.querySelectorAll('.sub-book-content[data-book-id]')]
+    .find((el) => el.getAttribute('data-book-id') === bookId) || document;
+  const byNode = (id: string): Element | null =>
+    [...scope.querySelectorAll('[data-node-id]')].find((el) => el.getAttribute('data-node-id') === id) || null;
+  const startEl = byNode(saved.startNode);
+  const endEl = byNode(saved.endNode);
+  const a = startEl && pointAt(startEl, saved.startOffset);
+  const b = endEl && pointAt(endEl, saved.endOffset);
+  if (!a || !b) return;
+  const range = document.createRange();
+  range.setStart(a.node, a.offset);
+  range.setEnd(b.node, b.offset);
+  const sel = window.getSelection();
+  sel?.removeAllRanges();
+  sel?.addRange(range);
 }

@@ -132,16 +132,55 @@ body.mega-embed .mega-rail-bands {
   z-index: 41;
 }
 
-body.mega-embed.mega-rail-collapsed #mega-rail,
 body.mega-embed.mega-rail-collapsed .mega-rail-bands,
 body.mega-embed.hyperlit-container-open .mega-rail-bands {
   display: none;
 }
 
+/* MINIMISED: the rail folds to a thin strip at the frame's right edge — just its toggle, like the
+   host's library panel. Following a hypercite / citation out of a card minimises it (rail.ts
+   clearAfterFollow) so the cross-column band runs text to text; the toggle (or clicking any
+   annotation in the text) opens it again. */
+body.mega-embed { --mega-rail-strip: 40px; }
+body.mega-embed.mega-rail-collapsed #mega-rail { width: var(--mega-rail-strip); }
+body.mega-embed.mega-rail-collapsed #mega-rail > :not(.mega-rail-chips),
+body.mega-embed.mega-rail-collapsed .mega-rail-chip { display: none; }
+/* The reader's own right-edge furniture (sync cloud top, pencil / contents bottom, the custom
+   scrollbar along the edge) sits over the strip — the toggle goes mid-height, left of the scrollbar. */
+body.mega-embed.mega-rail-collapsed .mega-rail-chips {
+  position: absolute;
+  top: 50%;
+  left: 4px;
+  transform: translateY(-50%);
+  padding: 0;
+  border-bottom: 0;
+}
+body.mega-embed.mega-rail-collapsed .mega-rail-toggle { transform: rotate(180deg); }
+/* The text stays centred and clear of the strip on both sides (the reader's width choice kept). */
+body.mega-embed.mega-rail-collapsed .reader-content-wrapper {
+  max-width: min(var(--mega-text-keep), calc(100vw - 2 * var(--mega-rail-strip) - 2.5rem)) !important;
+}
+body.mega-embed .mega-rail-toggle {
+  font: inherit;
+  width: 1.6rem;
+  height: 1.6rem;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  color: var(--color-text-secondary);
+  background: transparent;
+  border: 1px solid var(--border-button);
+  border-radius: 0.35rem;
+  cursor: pointer;
+}
+body.mega-embed .mega-rail-toggle:hover { color: var(--color-text); }
+body.mega-embed .mega-rail-toggle:focus-visible { outline: 2px solid var(--color-accent); outline-offset: 2px; }
+
 /* Filter chips */
 body.mega-embed .mega-rail-chips {
   display: flex;
   flex-wrap: wrap;
+  align-items: center;
   gap: 0.35rem;
   padding: 0.6rem 0.65rem;
   border-bottom: 1px solid var(--border-faint);

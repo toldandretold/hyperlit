@@ -670,6 +670,22 @@ export function initMegaRail(): void {
   chips.className = 'mega-rail-chips';
   chips.setAttribute('role', 'toolbar');
   chips.setAttribute('aria-label', 'Show connections');
+  // Minimise / expand the whole rail at any time (a thin strip, like the host's library).
+  const toggle = document.createElement('button');
+  toggle.type = 'button';
+  toggle.className = 'mega-rail-toggle';
+  toggle.textContent = '⟩';
+  chips.appendChild(toggle);
+  const syncToggle = (): void => {
+    const min = document.body.classList.contains('mega-rail-collapsed');
+    toggle.setAttribute('aria-expanded', String(!min));
+    toggle.title = min ? 'Show notes' : 'Minimise notes';
+    toggle.setAttribute('aria-label', toggle.title);
+  };
+  syncToggle();
+  const toggleObserver = new MutationObserver(syncToggle);
+  toggleObserver.observe(document.body, { attributes: true, attributeFilter: ['class'] });
+  toggle.addEventListener('click', () => void setRailMinimised(!document.body.classList.contains('mega-rail-collapsed')));
   for (const kind of ANCHOR_KINDS) {
     const chip = document.createElement('button');
     chip.type = 'button';
@@ -687,7 +703,7 @@ export function initMegaRail(): void {
   rail.append(edge, chips, colsEl);
   document.body.appendChild(rail);
 
-  state = { main, scroller, rail, colsEl, columns: [], filters, edit: null, teardown: [] };
+  state = { main, scroller, rail, colsEl, columns: [], filters, edit: null, teardown: [() => toggleObserver.disconnect()] };
   state.columns.push(new Column(0, main.id, main, scroller, null, ''));
   railWaiters.splice(0).forEach((w) => w());
   // The reader's text-width setting is an inline max-width on the wrapper — mirror it for the
@@ -1101,6 +1117,17 @@ function summaryText(entry: Entry): string {
     const quote = textOf(String(r.hypercitedText || ''));
     return clip(`${quote ? `“${quote}”` : ''}${cited ? ` — cited ${cited === 1 ? 'once' : `${cited} times`}` : ''}`);
   }
+  if (entry.key.startsWith('hcc:') && el) {
+    // An ↗ is a bare arrow: show the words it follows — what this text quotes from the other book.
+    const block = el.closest('[data-node-id]') || el.parentElement;
+    if (block) {
+      const range = document.createRange();
+      range.setStart(block, 0);
+      range.setEndBefore(el);
+      const before = range.toString().replace(/\s+/g, ' ').trim();
+      if (before) return before.length > 160 ? `…${before.slice(-159)}` : before;
+    }
+  }
   return clip(textOf(el?.textContent || ''));
 }
 
@@ -1498,13 +1525,20 @@ async function followLink(link: HTMLAnchorElement, column: Column, card: HTMLEle
   await clearAfterFollow(column);
 }
 
+/** Minimise (or expand) the rail. A card being edited is saved first — it is about to be hidden. */
+async function setRailMinimised(min: boolean): Promise<void> {
+  if (min && state?.edit) await exitCardEdit();
+  document.body.classList.toggle('mega-rail-collapsed', min);
+  state?.columns.forEach((c) => c.overlay.redraw());
+}
+
 /**
  * A link followed OUT of a hypercite / citation card into another book: that card has done its
- * job, and left open it would sit between the two books — the point now is the band running
- * straight from this text to the passage in the other book. So hypercite / citation cards
- * fold away (and their pins go). Footnotes and highlights are part of the READING — those stay
- * open, with any columns opened from them; only when none is open does the whole rail fold, so
- * the band runs text to text. Clicking anything in the text brings the rail back.
+ * job, so hypercite / citation cards fold away (and their pins go). Footnotes and highlights are
+ * part of the READING — those stay open, with any columns opened from them; only when none is
+ * open does the rail minimise to its strip, so the cross-column band runs straight from this
+ * text to the passage in the other book. While the rail is open, the host routes that band via
+ * the hypercite's card instead (main.ts railCardFor), never across the rail.
  */
 async function clearAfterFollow(column: Column): Promise<void> {
   const s = state;
@@ -1516,10 +1550,7 @@ async function clearAfterFollow(column: Column): Promise<void> {
     if (column.pinned === e.key) column.pin(null);
   }
   const reading = s.columns.some((c) => [...c.entries.values()].some((e) => e.expanded && !transient(e)));
-  if (!reading) {
-    document.body.classList.add('mega-rail-collapsed');
-    s.columns.forEach((c) => c.overlay.redraw());
-  }
+  if (!reading) await setRailMinimised(true);
 }
 
 /**

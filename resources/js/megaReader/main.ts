@@ -349,6 +349,30 @@ function lineBox(frame: HTMLIFrameElement, el: Element, which: 'start' | 'end'):
   return { x: f.left + (which === 'end' ? r.right : r.left), top: f.top + r.top, bottom: f.top + r.bottom };
 }
 
+/**
+ * The rail card standing for this end of a hypercite in `frame` — the ↗'s card (`hcc:<href>`) or
+ * the cited passage's (`hc:<id>`) — when that frame's rail is OPEN and lists it. Null otherwise.
+ */
+function railCardFor(frame: HTMLIFrameElement, el: Element, hc: string): Element | null {
+  const doc = frame.contentDocument;
+  if (!doc || doc.body.classList.contains('mega-rail-collapsed')) return null;
+  const key = el.tagName === 'A' ? `hcc:${el.getAttribute('href') || ''}` : `hc:${hc}`;
+  for (const card of doc.querySelectorAll('.mega-rail-col[data-level="0"] .mega-card')) {
+    if ((card as HTMLElement).dataset.megaKey === key) return (card as HTMLElement).offsetParent ? card : null;
+  }
+  return null;
+}
+
+/** A card's right edge as the band's leader, clipped to what the frame shows. */
+function cardEdge(frame: HTMLIFrameElement, card: Element): LineBox {
+  const r = card.getBoundingClientRect();
+  const f = frame.getBoundingClientRect();
+  const h = frame.contentWindow?.innerHeight || f.height;
+  const top = Math.max(0, r.top);
+  const bottom = Math.max(top + 1, Math.min(h, r.bottom));
+  return { x: f.left + r.right, top: f.top + top, bottom: f.top + bottom };
+}
+
 /** The hypercite id an ↗ points at (`…#hypercite_…`), or null. */
 function hcFromHref(a: Element): string | null {
   const m = (a.getAttribute('href') || '').match(/#(hypercite_[^?#&/]+)/);
@@ -405,14 +429,20 @@ function rebuildCrossBands(): void {
       return {
         leftX: from.frame.getBoundingClientRect().right,
         rightX: col.frame.getBoundingClientRect().left,
-        pairs: pairs.map((p) => ({
-          id: p.hc,
-          a: frameRect(from.frame, p.left),
-          b: frameRect(col.frame, p.right),
-          state: col.activeHc ? (p.hc === col.activeHc ? 'active' : 'muted') : 'active',
-          leader: lineBox(from.frame, p.left[p.left.length - 1]!, 'end'),
-          trailer: lineBox(col.frame, p.right[0]!, 'start'),
-        })),
+        pairs: pairs.map((p) => {
+          // The left book's notes rail sits BETWEEN the two books: while it is open the band
+          // leaves from this hypercite's CARD (the frame's own band already runs text → card),
+          // never across the rail over its footnotes and notes. Rail minimised → text to text.
+          const card = railCardFor(from.frame, p.left[0]!, p.hc);
+          return {
+            id: p.hc,
+            a: card ? frameRect(from.frame, [card]) : frameRect(from.frame, p.left),
+            b: frameRect(col.frame, p.right),
+            state: col.activeHc ? (p.hc === col.activeHc ? 'active' : 'muted') : 'active',
+            leader: card ? cardEdge(from.frame, card) : lineBox(from.frame, p.left[p.left.length - 1]!, 'end'),
+            trailer: lineBox(col.frame, p.right[0]!, 'start'),
+          };
+        }),
       };
     }, {
       classPrefix: 'mega-cross',
