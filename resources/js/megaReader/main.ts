@@ -526,6 +526,10 @@ window.addEventListener('message', (e: MessageEvent) => {
     rebuildCrossBands();
   } else if (e.data.type === 'mega:need') {
     fitColumn(col, Number(e.data.width) || 0);
+  } else if (e.data.type === 'mega:scroll') {
+    const dx = Number(e.data.dx);
+    // Instant, not smooth: a trackpad sends a stream of small deltas and each must land at once.
+    if (Number.isFinite(dx) && dx) columnsEl.scrollBy({ left: Math.max(-2000, Math.min(2000, dx)), behavior: 'instant' as ScrollBehavior });
   }
 });
 

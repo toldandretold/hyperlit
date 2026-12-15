@@ -67,9 +67,19 @@ export interface MegaNeedMessage {
   width: number;
 }
 
-export type MegaMessage = MegaOpenMessage | MegaReadyMessage | MegaRailMessage | MegaRevealMessage | MegaNeedMessage;
+/**
+ * Frame → host: a SIDEWAYS wheel / trackpad swipe over this frame that nothing in it can scroll —
+ * the host scrolls its row of columns by `dx` px. A frame never passes it on by itself: its rail
+ * scrollers contain overscroll, so a swipe over a nested note column moved nothing at all.
+ */
+export interface MegaScrollMessage {
+  type: 'mega:scroll';
+  dx: number;
+}
 
-const TYPES = new Set(['mega:open', 'mega:ready', 'mega:rail', 'mega:reveal', 'mega:need']);
+export type MegaMessage = MegaOpenMessage | MegaReadyMessage | MegaRailMessage | MegaRevealMessage | MegaNeedMessage | MegaScrollMessage;
+
+const TYPES = new Set(['mega:open', 'mega:ready', 'mega:rail', 'mega:reveal', 'mega:need', 'mega:scroll']);
 
 export function isMegaMessage(data: unknown): data is MegaMessage {
   return !!data && typeof data === 'object' && TYPES.has((data as { type?: unknown }).type as string);

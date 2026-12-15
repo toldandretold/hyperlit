@@ -278,6 +278,92 @@ test('the rail scrolls on its own and only follows a TEXT scroll', async ({ page
   expect(textScroll.total, 'long tasks while scrolling the text').toBeLessThan(BUDGET.scrollLongTaskTotal);
 });
 
+/** Footnote id for footnote number n of book A (the seeder's numbering). */
+const fnIdOf = (n) => `Fn${String(1790000000000 + n).padStart(13, '0')}_e2e${String(n).padStart(4, '0')}`;
+
+/**
+ * How far (px) the card for `key` sits from its anchor in the text, and whether the card is on
+ * screen. `anchorSel` finds the anchor; `colLevel` the card's rail column.
+ */
+const alignment = (frame, key, anchorSel, colLevel = 0) => frame.evaluate(([k, sel, lvl]) => {
+  const card = [...document.querySelectorAll(`.mega-rail-col[data-level="${lvl}"] .mega-card`)].find((c) => c.dataset.megaKey === k);
+  const anchor = document.querySelector(sel);
+  if (!card || !anchor) return { off: null, onScreen: false };
+  const c = card.getBoundingClientRect();
+  const a = (anchor.getClientRects()[0] || anchor.getBoundingClientRect());
+  return { off: Math.round(Math.abs(a.top - c.top)), onScreen: c.top >= 0 && c.top < innerHeight - 20 };
+}, [key, anchorSel, colLevel]);
+
+test('clicking a card brings its place in the text level with it, and the card stays put', async ({ page }) => {
+  const { frame } = await openMega(page);
+  await expect.poll(() => cardCount(frame, 'footnote'), { timeout: BUDGET.wholeBookListed }).toBe(FOOTNOTES);
+  const settled = async (key, anchorSel, lvl = 0) => {
+    await expect.poll(async () => {
+      const r = await alignment(frame, key, anchorSel, lvl);
+      return r.onScreen && r.off !== null && r.off <= 12 ? 'level' : JSON.stringify(r);
+    }, { timeout: 10000, message: `${key} level with its anchor` }).toBe('level');
+    // ...and it STAYS level: the rail does not "follow" the scroll the click itself caused.
+    await page.waitForTimeout(1200);
+    const r = await alignment(frame, key, anchorSel, lvl);
+    expect(r.onScreen && r.off <= 12, `${key} still level after settling: ${JSON.stringify(r)}`).toBe(true);
+  };
+
+  // A footnote a few screens down: its head expands it, and the text comes to it.
+  const fn12 = fnIdOf(12);
+  await frame.locator(`.mega-rail-col[data-level="0"] .mega-card[data-mega-key="fn:${fn12}"] .mega-card-head`).click();
+  await settled(`fn:${fn12}`, `.main-content sup#${fn12}`);
+
+  // The very next card clicks straight away (nothing moved under the pointer): a highlight.
+  await frame.locator('.mega-rail-col[data-level="0"] .mega-card[data-mega-key="hl:HL_e2emega_3"] .mega-card-head').click();
+  await settled('hl:HL_e2emega_3', '.main-content mark.HL_e2emega_3');
+
+  // A footnote whose place hasn't been rendered yet (the list is the whole book): navigated to.
+  const fn400 = fnIdOf(400);
+  const far = frame.locator(`.mega-rail-col[data-level="0"] .mega-card[data-mega-key="fn:${fn400}"]`);
+  await far.scrollIntoViewIfNeeded();
+  await far.locator('.mega-card-head').click();
+  await settled(`fn:${fn400}`, `.main-content sup#${fn400}`);
+
+  // Nested: a footnote in a highlight's note — its column's card brings the NOTE level with it.
+  await frame.locator('.mega-rail-col[data-level="0"] .mega-card[data-mega-key="hl:HL_e2emega_1"] .mega-card-head').click();
+  const note = frame.locator('.mega-rail-col[data-level="0"] .mega-card[data-mega-key="hl:HL_e2emega_3"]');
+  await note.locator('.mega-card-head').click();
+  await note.locator('.mega-card-head').click();
+  await expect(note.locator('sup[fn-count-id]')).toBeVisible({ timeout: 10000 });
+  await note.locator('sup[fn-count-id]').click();
+  const nested = frame.locator('.mega-rail-col[data-level="1"] .mega-card.mega-kind-footnote').first();
+  await expect(nested).toBeVisible({ timeout: 10000 });
+  const nestedKey = await nested.getAttribute('data-mega-key');
+  await nested.locator('.mega-card-head').click(); // collapse
+  await nested.locator('.mega-card-head').click(); // expand → align
+  await settled(nestedKey, `.mega-rail-col[data-level="0"] .mega-card[data-mega-key="hl:HL_e2emega_3"] sup[fn-count-id]`, 1);
+});
+
+test('a sideways swipe over any rail column — three deep included — scrolls the row of columns', async ({ page }) => {
+  await page.setViewportSize({ width: 1500, height: 950 });
+  const { frame } = await openMega(page);
+  // book → highlight → the footnote in its note → the citation in that footnote: three columns.
+  const hl = frame.locator('.mega-rail-col[data-level="0"] .mega-card[data-mega-key="hl:HL_e2emega_3"]');
+  await hl.locator('.mega-card-head').click();
+  await hl.locator('sup[fn-count-id]').click();
+  await openCitation(page, frame, 1, NOTE_FN_CITATION_REF, 'The Great Transformation');
+  const row = () => page.evaluate(() => { const c = document.getElementById('mega-columns'); return { left: Math.round(c.scrollLeft), max: c.scrollWidth - c.clientWidth }; });
+  await expect.poll(async () => (await row()).max, { message: 'the row overflows sideways' }).toBeGreaterThan(200);
+  for (const lvl of [2, 1, 0]) {
+    await page.evaluate(() => { const c = document.getElementById('mega-columns'); c.scrollLeft = c.scrollWidth; });
+    await page.waitForTimeout(300);
+    const box = await frame.locator(`.mega-rail-col[data-level="${lvl}"] .mega-rail-cards`).boundingBox();
+    const start = (await row()).left;
+    await page.mouse.move(Math.min(box.x + box.width / 2, 1480), box.y + 150);
+    for (let i = 0; i < 4; i++) { await page.mouse.wheel(-80, 0); await page.waitForTimeout(30); }
+    await expect.poll(async () => start - (await row()).left, { timeout: 3000, message: `swipe over level ${lvl} moves the row` }).toBeGreaterThan(200);
+    // ...and nothing pulls it back.
+    const moved = (await row()).left;
+    await page.waitForTimeout(1200);
+    expect(Math.abs((await row()).left - moved), `level ${lvl}: the row stays where the swipe left it`).toBeLessThan(5);
+  }
+});
+
 test('a footnote card edits in place with the pencil and the edit reaches Postgres', async ({ page }) => {
   const { frame } = await openMega(page);
   await expect.poll(() => cardCount(frame, 'footnote'), { timeout: BUDGET.wholeBookListed }).toBe(FOOTNOTES);

@@ -214,6 +214,9 @@ class Column {
   private loadingRecords: Promise<void> | null = null;
   pinned: string | null = null;
   following = true;
+  /** While the rail itself is moving the text (alignTo), a text scroll is not the reader's. */
+  private quiet = false;
+  private quietTimer = 0;
   private firstRendered = false;
 
   constructor(
@@ -293,6 +296,7 @@ class Column {
 
     if (level === 0) {
       const onText = (): void => {
+        if (this.quiet) return;
         this.following = true;
         this.scheduleFollow();
       };
@@ -305,6 +309,7 @@ class Column {
   }
 
   destroy(): void {
+    clearTimeout(this.quietTimer);
     this.cleanups.forEach((fn) => fn());
     this.io.disconnect();
     this.mo.disconnect();
@@ -516,6 +521,71 @@ class Column {
     this.pinned = key;
     for (const entry of this.entries.values()) entry.card?.classList.toggle('is-pinned', entry.key === key);
     this.overlay.redraw();
+  }
+
+  // ── align (a card clicked → its anchor in the text comes level with it) ──
+
+  /**
+   * Scroll the text this column annotates so `entry`'s anchor sits level with its card — the card
+   * stays where the reader clicked it and the text comes to it (the /q/ reading: scroll the notes,
+   * click one, see its place in the text). The column must not then "follow" the text scroll it
+   * just caused, which used to move the clicked card away and put the next one under the pointer.
+   * An anchor not rendered yet (the list holds the whole book) is navigated to first.
+   */
+  async alignTo(entry: Entry): Promise<void> {
+    const card = entry.card;
+    if (!card?.isConnected) return;
+    this.following = false;
+    this.hush();
+    let el = [...entry.els].find((x) => x.isConnected && this.scopeEl.contains(x)) || null;
+    if (!el && this.level === 0) el = await this.bringIntoText(entry);
+    if (!el || !card.isConnected) return;
+    const rects = el.getClientRects();
+    const top = (rects[0] || el.getBoundingClientRect()).top;
+    const delta = top - card.getBoundingClientRect().top;
+    if (Math.abs(delta) < 2) return;
+    this.hush();
+    this.anchorScroller.scrollBy({ top: delta, behavior: 'smooth' });
+  }
+
+  /** Quiet until the text has stopped moving (each scroll event pushes the end back). */
+  private hush(): void {
+    this.quiet = true;
+    const settle = (): void => {
+      clearTimeout(this.quietTimer);
+      this.quietTimer = window.setTimeout(() => {
+        this.quiet = false;
+        this.anchorScroller.removeEventListener('scroll', settle);
+      }, 250);
+    };
+    this.anchorScroller.addEventListener('scroll', settle, { passive: true });
+    this.cleanups.push(() => this.anchorScroller.removeEventListener('scroll', settle));
+    settle();
+  }
+
+  /** Navigate the reader to an anchor that isn't rendered yet; resolves with it (or null). */
+  private async bringIntoText(entry: Entry): Promise<Element | null> {
+    const targetId = entry.kind === 'hypercite' && entry.key.startsWith('hcc:') ? null : entry.id;
+    if (!targetId) return null;
+    try {
+      const [{ currentLazyLoader }, { navigateToInternalId }] = await Promise.all([
+        import('../pageLoad/currentLazyLoaderState'),
+        import('../scrolling/internalNav'),
+      ]);
+      if (!currentLazyLoader) return null;
+      this.hush();
+      await navigateToInternalId(targetId, currentLazyLoader, false, null, { suppressContainerOpen: true });
+    } catch (err) {
+      log.warn('Mega rail: could not bring the annotation into the text', FILE, err);
+      return null;
+    }
+    for (let i = 0; i < 20; i++) {
+      this.rescan();
+      const el = [...entry.els].find((x) => x.isConnected);
+      if (el) return el;
+      await new Promise((r) => setTimeout(r, 100));
+    }
+    return null;
   }
 
   // ── follow (column 0 only, text scroll only) ──
@@ -829,9 +899,38 @@ export function initMegaRail(): void {
     () => window.removeEventListener('backgroundDownloadComplete', onDownloaded),
   );
 
+  // Sideways swipes belong to the HOST's row of columns (see sidewaysWheel).
+  window.addEventListener('wheel', sidewaysWheel, { capture: true, passive: false });
+  state.teardown.push(() => window.removeEventListener('wheel', sidewaysWheel, { capture: true }));
+
   holdHashTarget(main);
   postToMegaHost({ type: 'mega:ready', book: main.id });
   log.init('Mega rail mounted', FILE);
+}
+
+/**
+ * A mostly-sideways wheel / trackpad swipe anywhere in this frame scrolls the HOST's row of
+ * columns (mega:scroll), unless something under the pointer can itself scroll that way (a wide
+ * table, a code block). Without it a swipe over the rail — a nested note three columns deep
+ * included — moved nothing: the rail's scrollers contain overscroll, so it never chained out of
+ * the frame. preventDefault also stops the browser reading the swipe as back / forward.
+ */
+function sidewaysWheel(e: WheelEvent): void {
+  const unit = e.deltaMode === 1 ? 16 : e.deltaMode === 2 ? window.innerWidth : 1;
+  const dx = e.deltaX * unit;
+  const dy = e.deltaY * unit;
+  // Shift+wheel is a sideways scroll on a mouse.
+  const sideways = Math.abs(dx) > Math.abs(dy) ? dx : (e.shiftKey && !dx ? dy : 0);
+  if (!sideways || e.ctrlKey) return;
+  for (let el = e.target instanceof Element ? e.target : null; el; el = el.parentElement) {
+    const room = el.scrollWidth - el.clientWidth;
+    if (room <= 2) continue;
+    const ox = getComputedStyle(el).overflowX;
+    if (ox !== 'auto' && ox !== 'scroll') continue;
+    if (sideways < 0 ? el.scrollLeft > 0 : el.scrollLeft < room - 1) return;
+  }
+  e.preventDefault();
+  postToMegaHost({ type: 'mega:scroll', dx: sideways });
 }
 
 /**
@@ -1482,21 +1581,19 @@ async function handleCardsClick(column: Column, e: MouseEvent): Promise<void> {
   if (!card || !entry) return;
 
   // The head toggles the card; anywhere else pins it.
+  // Either way the text comes level with the card (alignTo).
   if (target.closest('.mega-card-head')) {
     column.following = false;
     if (entry.expanded) await collapseCard(column, entry);
     else {
       column.pin(entry.key);
+      void column.alignTo(entry);
       await expandCard(column, entry);
     }
     return;
   }
-  if (column.pinned === entry.key) {
-    const el = [...entry.els].find((x) => x.isConnected);
-    el?.scrollIntoView({ block: 'center', behavior: 'smooth' });
-  } else {
-    column.pin(entry.key);
-  }
+  column.pin(entry.key);
+  await column.alignTo(entry);
 }
 
 async function followLink(link: HTMLAnchorElement, column: Column, card: HTMLElement | null): Promise<void> {
