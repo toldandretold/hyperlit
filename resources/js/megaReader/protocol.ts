@@ -59,7 +59,7 @@ export interface MegaRevealMessage {
 
 /**
  * Frame → host: the width (CSS px) this column needs so its text keeps its minimum AND its open
- * rail (every rail column) fits beside it; 0 when the rail is collapsed. The host widens the
+ * rail (every rail column) fits beside it; minimised, the text alone (+ its strip). The host widens the
  * column to it and the page scrolls sideways — the rail is never squeezed off the frame's edge.
  */
 export interface MegaNeedMessage {

@@ -48,6 +48,7 @@ const FN_CITATION_REF = 'Ref1790000000002_e2ef';
 const NOTE_FN_CITATION_REF = 'Ref1790000000003_e2eg';
 const HYPERCITE_NARROW = 'hypercite_e2emeganarrow';
 const HYPERCITE_DEEP = 'hypercite_e2emegadeep';
+const HYPERCITE_FN = 'hypercite_e2emegafn';
 // Mirrors SeedE2eMegaReader: a footnote on every paragraph divisible by 2 or 3 (lines 2..1100).
 const FOOTNOTES = 733;
 
@@ -648,6 +649,10 @@ test('the ↗ opens its card; the card opens the cited book as a column with a c
   await expect.poll(() => frame.evaluate(() => document.body.classList.contains('mega-rail-collapsed')), { message: 'A\'s rail folds' }).toBe(true);
   await expect(frame.locator('.mega-card.mega-kind-hypercite.is-expanded')).toHaveCount(0);
   await expect.poll(() => frameB.evaluate(() => document.body.classList.contains('mega-rail-collapsed'))).toBe(true);
+  // Every book shows the reader's ONE text width: a minimised column still claims room for its
+  // text, so it is never squeezed into whatever the open one leaves (the row scrolls instead).
+  const textW = (f) => f.evaluate(() => Math.round(document.querySelector('.reader-content-wrapper').getBoundingClientRect().width));
+  await expect.poll(async () => Math.abs((await textW(frame)) - (await textW(frameB))), { timeout: 5000, message: 'A and B text the same width' }).toBeLessThan(3);
   // Minimised is a thin strip at the frame's edge with its toggle, like the library panel.
   const railW = () => frame.evaluate(() => document.getElementById('mega-rail').getBoundingClientRect().width);
   await expect.poll(railW).toBeLessThan(50);
@@ -666,6 +671,8 @@ test('the ↗ opens its card; the card opens the cited book as a column with a c
   await expect(frame.locator(`.mega-rail-col[data-level="0"] .mega-card[data-mega-key="hcc:/${BOOK_B}#${HYPERCITE}"] .mega-card-summary`))
     .toContainText('Cited from B.');
   await expect.poll(bandStart, { timeout: 5000, message: 'open: the band runs via the card' }).toBeGreaterThan(0);
+  // A's rail open beside B's minimised one: still the same text width in both.
+  await expect.poll(async () => Math.abs((await textW(frame)) - (await textW(frameB))), { timeout: 5000, message: 'same text width with A\'s rail open' }).toBeLessThan(3);
   // Nothing open in the rail: the band layer is whole.
   const clip = () => page.evaluate(() => document.querySelector('.mega-cross-svg').style.clipPath || '');
   expect(await clip()).toBe('');
@@ -772,6 +779,35 @@ test('"See in source text" lands ON the cited passage, even deep in a long book'
   await expect.poll(() => bandCount(page), { timeout: 10000 }).toBeGreaterThan(0);
 });
 
+test('a hypercite INSIDE a footnote: following it keeps the footnote open, and the band runs out of that card', async ({ page }) => {
+  const { frame } = await openMega(page);
+  const fn5 = frame.locator(`.mega-rail-col[data-level="0"] .mega-card[data-mega-key="fn:${fnIdOf(5)}"]`);
+  await fn5.locator('.mega-card-head').click();
+  const arrow = fn5.locator(`a[href*="#${HYPERCITE_FN}"]`);
+  await expect(arrow).toBeVisible({ timeout: 15000 });
+  await arrow.click();
+  await expect(page.locator('.mega-col')).toHaveCount(2, { timeout: 10000 });
+  const frameB = await frameOf(page, BOOK_B);
+  await expect.poll(() => inView(frameB, `u#${HYPERCITE_FN}`), { timeout: 15000 }).toBe(true);
+  // The footnote is the reading: the rail stays open and the card stays expanded.
+  await page.waitForTimeout(800);
+  expect(await frame.evaluate(() => document.body.classList.contains('mega-rail-collapsed')), 'A keeps its rail').toBe(false);
+  await expect(fn5).toHaveClass(/is-expanded/);
+  // A band leaves from the ↗ in the CARD (its line, inside A's rail) into B's passage.
+  await expect.poll(() => page.evaluate((hc) => {
+    const f = document.querySelector('iframe.mega-frame');
+    const doc = f.contentDocument;
+    const fr = f.getBoundingClientRect();
+    const a = doc.querySelector(`#mega-rail a[href*="#${hc}"]`).getBoundingClientRect();
+    const rail = doc.getElementById('mega-rail').getBoundingClientRect();
+    const fb = document.querySelectorAll('iframe.mega-frame')[1].getBoundingClientRect();
+    const y = fr.top + (a.top + a.bottom) / 2;
+    const bands = [...document.querySelectorAll('.mega-cross-svg path.mega-cross-band')].map((b) => b.getBBox());
+    const hit = bands.find((b) => b.y <= y + 2 && b.y + b.height >= y - 2 && b.x >= fr.left + rail.left - 2 && b.x + b.width >= fb.left);
+    return hit ? 'from the card' : JSON.stringify({ y: Math.round(y), railLeft: Math.round(fr.left + rail.left), bands: bands.map((b) => [Math.round(b.x), Math.round(b.y), Math.round(b.width), Math.round(b.height)]) });
+  }, HYPERCITE_FN), { timeout: 10000 }).toBe('from the card');
+});
+
 test('a cited underline opens its card; the card opens its citer to the right, joined by a band', async ({ page }) => {
   const { frame: frameB } = await openMega(page, BOOK_B);
   const underline = frameB.locator(`u#${HYPERCITE}`);
@@ -818,9 +854,21 @@ test('two books side by side: a card opening in the right book widens its column
     return problems.join('; ') || 'ok';
   }), { timeout: 10000 }).toBe('ok');
 
-  // Collapsing B's rail gives the width back: the column shares the row again.
+  // Minimising B's rail gives back the RAIL's width — but not its text's: the column keeps room
+  // for the reader's text width (every book the same), never squeezed to what A leaves.
+  const minW = () => page.locator('.mega-col').nth(1).evaluate((el) => parseFloat(el.style.minWidth) || 0);
+  const open = await minW();
   await frameB.evaluate(() => document.body.classList.add('mega-rail-collapsed'));
-  await expect.poll(() => page.locator('.mega-col').nth(1).evaluate((el) => el.style.minWidth), { timeout: 5000 }).toBe('');
+  await expect.poll(minW, { timeout: 5000 }).toBeLessThan(open - 200);
+  const textB = await frameB.evaluate(() => {
+    const keep = document.createElement('div');
+    keep.style.cssText = 'position:absolute;visibility:hidden;width:var(--mega-text-keep)';
+    document.body.appendChild(keep);
+    const w = keep.getBoundingClientRect().width;
+    keep.remove();
+    return { keep: Math.round(w), text: Math.round(document.querySelector('.reader-content-wrapper').getBoundingClientRect().width) };
+  });
+  expect(Math.abs(textB.text - textB.keep), `B's text keeps the reader's width ${JSON.stringify(textB)}`).toBeLessThan(3);
 });
 
 /** Wait until `ref` is in the frame's IndexedDB (a note's references arrive with its sub-book sync). */

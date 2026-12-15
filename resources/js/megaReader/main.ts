@@ -349,6 +349,29 @@ function lineBox(frame: HTMLIFrameElement, el: Element, which: 'start' | 'end'):
   return { x: f.left + (which === 'end' ? r.right : r.left), top: f.top + r.top, bottom: f.top + r.bottom };
 }
 
+/** Where a frame's hypercites can be: its text, plus (left book, rail open) every loaded note. */
+function bandRoots(doc: Document, withRail: boolean): Element[] {
+  const main = doc.querySelector('.main-content');
+  const roots = main ? [main] : [];
+  if (withRail && !doc.body.classList.contains('mega-rail-collapsed')) {
+    for (const sub of doc.querySelectorAll('#mega-rail .sub-book-content')) {
+      // Nested sub-books are reached through their outermost one.
+      if (!sub.parentElement?.closest('#mega-rail .sub-book-content')) roots.push(sub);
+    }
+  }
+  return roots;
+}
+
+/** An element inside a rail card is drawn only while it shows in its column's scroller. */
+function shownInRail(frame: HTMLIFrameElement, el: Element): boolean {
+  const scroller = el.closest('.mega-rail-cards');
+  if (!scroller) return true;
+  const r = el.getBoundingClientRect();
+  const s = scroller.getBoundingClientRect();
+  const h = frame.contentWindow?.innerHeight || s.bottom;
+  return r.bottom > Math.max(0, s.top) && r.top < Math.min(h, s.bottom) && r.right > s.left && r.left < s.right;
+}
+
 /**
  * The rail card standing for this end of a hypercite in `frame` — the ↗'s card (`hcc:<href>`) or
  * the cited passage's (`hc:<id>`) — when that frame's rail is OPEN and lists it. Null otherwise.
@@ -433,6 +456,11 @@ function hcFromHref(a: Element): string | null {
  * id is an underlined passage rendered in the other. Matched by hypercite id (unique across
  * books), so it does not matter which book cites which, or whether the href names the book by
  * id or by slug. Only rendered chunks take part; the heartbeat picks up chunks as they load.
+ *
+ * The LEFT book's open notes count too: a hypercite (↗ or cited passage) can live in a footnote
+ * or a highlight's note, shown in a card of the left book's rail — which sits between the two
+ * books, so the band runs straight out of that card. (The right book's rail is on its far side;
+ * only its text takes part.)
  */
 function scanPairs(left: Column, right: Column): CrossPair[] {
   const now = performance.now();
@@ -442,20 +470,23 @@ function scanPairs(left: Column, right: Column): CrossPair[] {
   const pairs: CrossPair[] = [];
   if (lDoc && rDoc) {
     const seen = new Set<string>();
-    const collect = (citing: Document, cited: Document, citingIsLeft: boolean): void => {
-      const citedMain = cited.querySelector('.main-content');
-      if (!citedMain) return;
-      for (const a of citing.querySelectorAll('.main-content a[href*="#hypercite_"]')) {
-        const hc = hcFromHref(a);
-        if (!hc || seen.has(hc)) continue;
-        const passage = hyperciteParts(citedMain, hc);
-        if (!passage.length) continue;
-        seen.add(hc);
-        pairs.push(citingIsLeft ? { hc, left: [a], right: passage } : { hc, left: passage, right: [a] });
+    const lRoots = bandRoots(lDoc, true);
+    const rRoots = bandRoots(rDoc, false);
+    const collect = (citingRoots: Element[], citedRoots: Element[], citingIsLeft: boolean): void => {
+      if (!citedRoots.length) return;
+      for (const root of citingRoots) {
+        for (const a of root.querySelectorAll('a[href*="#hypercite_"]')) {
+          const hc = hcFromHref(a);
+          if (!hc || seen.has(hc)) continue;
+          const passage = citedRoots.flatMap((r) => hyperciteParts(r, hc));
+          if (!passage.length) continue;
+          seen.add(hc);
+          pairs.push(citingIsLeft ? { hc, left: [a], right: passage } : { hc, left: passage, right: [a] });
+        }
       }
     };
-    collect(lDoc, rDoc, true);
-    collect(rDoc, lDoc, false);
+    collect(lRoots, rRoots, true);
+    collect(rRoots, lRoots, false);
   }
   right.pairCache = { at: now, pairs };
   return pairs;
@@ -485,7 +516,10 @@ function rebuildCrossBands(): void {
           // leaves from this hypercite's CARD (the frame's own band already runs text → card),
           // never across the rail over its footnotes and notes. Rail minimised → text to text.
           // A card scrolled out of the rail has no band (one from the frame's edge points nowhere).
-          const card = railCardFor(from.frame, p.left[0]!, p.hc);
+          // An end that is itself IN the rail (a hypercite in a footnote / note) is the start.
+          const inRail = !!p.left[0]!.closest('#mega-rail');
+          if (inRail && !shownInRail(from.frame, p.left[p.left.length - 1]!)) return [];
+          const card = inRail ? null : railCardFor(from.frame, p.left[0]!, p.hc);
           if (card && !cardOnScreen(from.frame, card)) return [];
           return [{
             id: p.hc,

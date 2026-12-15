@@ -71,6 +71,11 @@ class SeedE2eMegaReader extends Command
 
     public const DEEP_LINE = 901;
 
+    /** A passage of B cited by an ↗ INSIDE A's footnote 5 (a hypercite living in a note). */
+    public const HYPERCITE_FN = 'hypercite_e2emegafn';
+
+    public const FN_TEXT = 'A passage of B that a footnote of A cites.';
+
     /** An author-date citation inside the first highlight's note (a sub-book). */
     public const CITATION_REF = 'Ref1790000000000_e2ec';
 
@@ -245,8 +250,11 @@ class SeedE2eMegaReader extends Command
                 // Footnote 3 carries an author-date citation of its own (its reference keyed by
                 // the footnote's sub-book, as the editor stores one written there).
                 $fnCite = $fnNumber === 3 ? ' (Luxemburg <a id="'.self::FN_CITATION_REF.'" class="citation-ref">1913</a>)' : '';
+                if ($fnNumber === 5) {
+                    $fnCite = ' Cites B.<a id="'.self::HYPERCITE_FN.'" href="/'.self::BOOK_B.'#'.self::HYPERCITE_FN.'" class="open-icon">↗</a>';
+                }
                 $subHtml = '<p data-node-id="'.$subNodeId.'" id="1">Footnote '.$fnNumber.' body text — a citation the reader can open, edit and highlight inside the rail.'.$fnCite.'</p>';
-                if ($fnCite) {
+                if ($fnNumber === 3) {
                     $fnCitationBook = $sub;
                 }
                 $footnotes[] = $fnId;
@@ -454,7 +462,12 @@ class SeedE2eMegaReader extends Command
             $this->node($book, 3, '<p id="3" data-node-id="'.$book.'_e2emega_3">'.self::POLY_TEXT.'</p>'),
             $this->node($book, 4, '<p id="4" data-node-id="'.$book.'_e2emega_4">B cites A back.<a id="'.self::HYPERCITE_BACK.'" href="/'.self::BOOK_A.'#'.self::HYPERCITE_BACK.'" class="open-icon">↗</a></p>'),
             $this->node($book, 5, '<p id="5" data-node-id="'.$book.'_e2emega_5">'.self::WIDE_TEXT.'</p>'),
+            $this->node($book, 6, '<p id="6" data-node-id="'.$book.'_e2emega_6">'.self::FN_TEXT.'</p>'),
         ]);
+        $fn5 = sprintf('Fn%013d_e2e%04d', 1790000000000 + 5, 5);
+        $db->table('hypercites')->insert($this->hyperciteRow($user, $book, self::HYPERCITE_FN, "{$book}_e2emega_6", 0, mb_strlen(self::FN_TEXT), self::FN_TEXT, [
+            '/'.self::BOOK_A.'/'.$fn5.'#'.self::HYPERCITE_FN,
+        ], 'couple'));
         $wideNode = "{$book}_e2emega_5";
         $narrowStart = mb_strpos(self::WIDE_TEXT, self::NARROW_TEXT);
         $db->table('hypercites')->insert($this->hyperciteRow($user, $book, self::HYPERCITE_WIDE, $wideNode, 0, mb_strlen(self::WIDE_TEXT), self::WIDE_TEXT, [

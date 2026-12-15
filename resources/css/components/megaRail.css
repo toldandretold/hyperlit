@@ -121,6 +121,8 @@ body.mega-embed .mega-need-probe {
   max-width: none; /* the reader caps body children at the viewport */
   width: calc(var(--mega-text-keep) + var(--mega-gutter) + var(--mega-rail-need) + 2.5rem);
 }
+/* Minimised: the text at the reader's width, clear of the strip on both sides (the rule below). */
+body.mega-embed .mega-need-probe.is-minimised { width: calc(var(--mega-text-keep) + 2 * var(--mega-rail-strip) + 2.5rem); }
 
 /* One full-viewport band layer per column (bandOverlay classPrefix 'mega-link'). */
 body.mega-embed .mega-rail-bands {

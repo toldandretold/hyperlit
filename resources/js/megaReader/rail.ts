@@ -123,15 +123,19 @@ function scheduleNeed(): void {
  * open rail column (nested highlight / footnote columns included) gets its full --mega-rail-w —
  * the host widens the column to it and scrolls its row, so no rail column is ever scrolled out
  * of sight inside the frame. Resolved by the CSS
- * itself (.mega-need-probe), so it can never disagree with the layout. Collapsed rail → 0 (the
- * column goes back to sharing the row).
+ * itself (.mega-need-probe), so it can never disagree with the layout. Minimised rail → the text
+ * alone (+ its strip).
  */
 function postNeed(): void {
   if (!state) return;
+  // Minimised, the column still needs its TEXT at the reader's chosen width (+ the strip): every
+  // book shows the user's one text-width setting, and a column that asked for nothing was
+  // squeezed to whatever the others left — one book's text half the width of the next.
+  const min = document.body.classList.contains('mega-rail-collapsed');
   let width = 0;
-  if (!document.body.classList.contains('mega-rail-collapsed')) {
+  {
     const probe = document.createElement('div');
-    probe.className = 'mega-need-probe';
+    probe.className = min ? 'mega-need-probe is-minimised' : 'mega-need-probe';
     probe.setAttribute('aria-hidden', 'true');
     document.body.appendChild(probe);
     width = Math.ceil(probe.getBoundingClientRect().width);
