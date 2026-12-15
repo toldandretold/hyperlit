@@ -28,6 +28,15 @@ export interface MegaOpenMessage {
    * the first whose book is open. The HOST decides — a frame's idea of what is open can be stale.
    */
   alternatives?: Array<{ book: string; target: string | null; hyperciteId: string | null; toSelector: string | null }>;
+  /** connectOnly: the host answers with `mega:connected` carrying this id. */
+  requestId?: string;
+}
+
+/** Host → frame: the answer to a connectOnly `mega:open` — was a book already open connected? */
+export interface MegaConnectedMessage {
+  type: 'mega:connected';
+  requestId: string;
+  connected: boolean;
 }
 
 /** Frame → host: the reader in this frame rendered / navigated to `book`. */
@@ -77,9 +86,9 @@ export interface MegaScrollMessage {
   dx: number;
 }
 
-export type MegaMessage = MegaOpenMessage | MegaReadyMessage | MegaRailMessage | MegaRevealMessage | MegaNeedMessage | MegaScrollMessage;
+export type MegaMessage = MegaOpenMessage | MegaReadyMessage | MegaRailMessage | MegaRevealMessage | MegaNeedMessage | MegaScrollMessage | MegaConnectedMessage;
 
-const TYPES = new Set(['mega:open', 'mega:ready', 'mega:rail', 'mega:reveal', 'mega:need', 'mega:scroll']);
+const TYPES = new Set(['mega:open', 'mega:ready', 'mega:rail', 'mega:reveal', 'mega:need', 'mega:scroll', 'mega:connected']);
 
 export function isMegaMessage(data: unknown): data is MegaMessage {
   return !!data && typeof data === 'object' && TYPES.has((data as { type?: unknown }).type as string);

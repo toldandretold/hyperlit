@@ -211,10 +211,19 @@ export function openRoot(book: string, label: string, target: string | null = nu
 function connectOrOpen(source: Column, msg: MegaOpenMessage): void {
   const i = columns.indexOf(source);
   if (i < 0) return;
+  // A connectOnly ask is answered either way: the frame shows the card only when nothing connected.
+  const answer = (connected: boolean): void => {
+    if (!msg.connectOnly || typeof msg.requestId !== 'string') return;
+    try {
+      source.frame.contentWindow?.postMessage({ type: 'mega:connected', requestId: msg.requestId, connected }, window.location.origin);
+    } catch {
+      // frame gone
+    }
+  };
   if (msg.connectOnly && Array.isArray(msg.alternatives) && msg.alternatives.length) {
     // Several candidates (an underline cited by several books): the first one open is the one.
     const alt = msg.alternatives.find((a) => a && typeof a.book === 'string' && columns.some((c) => c !== source && c.book === a.book));
-    if (!alt) return;
+    if (!alt) return answer(false);
     msg = { ...msg, book: alt.book, target: alt.target, hyperciteId: alt.hyperciteId, toSelector: alt.toSelector, alternatives: undefined };
   }
   const hc = msg.hyperciteId || msg.target || null;
@@ -226,14 +235,16 @@ function connectOrOpen(source: Column, msg: MegaOpenMessage): void {
     const boundary = j === i + 1 ? other : j === i - 1 ? source : null;
     if (boundary) boundary.activeHc = hc;
     connected(boundary, other, msg.target, msg.toSelector);
+    answer(true);
     return;
   }
   if (msg.book === source.book) {
     connected(null, source, msg.target, msg.toSelector);
+    answer(true);
     return;
   }
   // A click in the text opens its card first; only a link in that card opens a new column.
-  if (msg.connectOnly) return;
+  if (msg.connectOnly) return answer(false);
   openAfter(source, msg);
 }
 

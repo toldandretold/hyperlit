@@ -844,6 +844,8 @@ export function initMegaRail(): void {
       if (Array.isArray(e.data.openBooks)) openBooks = e.data.openBooks.filter((b) => typeof b === 'string');
     } else if (e.data.type === 'mega:reveal') {
       void revealInText(e.data.elementId || null, e.data.selector || null);
+    } else if (e.data.type === 'mega:connected') {
+      connectAnswers.get(String(e.data.requestId))?.(e.data.connected === true);
     }
   };
   window.addEventListener('message', onMessage);
@@ -1024,26 +1026,44 @@ export async function routeMegaClick(contentTypes: ContentTypeLike[], element: E
   if (!isNew) {
     const citation = contentTypes.find((ct) => ct.type === 'hypercite-citation');
     if (citation && typeof citation.targetBook === 'string' && citation.targetBook) {
-      // From the text: connect-only — the host lights the band if that book is open (it knows;
-      // this frame's list can be stale) and otherwise ignores it; the card below is the answer.
       const target = typeof citation.targetHyperciteId === 'string' ? citation.targetHyperciteId : null;
-      postToMegaHost({
-        type: 'mega:open',
+      const msg = {
+        type: 'mega:open' as const,
         book: citation.targetBook,
         target,
         hyperciteId: target,
         fromSelector: target ? `a[href*="#${cssEscape(target)}"]` : null,
         toSelector: target ? `#${cssEscape(target)}` : null,
-        connectOnly: !inRail,
-      });
-      if (inRail) return true;
+      };
+      // In a note (rail card): followed straight away. From the TEXT: connect-only — the host
+      // lights the band if that book is open (it knows; this frame's list can be stale) and
+      // says so; then the two books ARE the answer (rail minimised, no card). Otherwise the card.
+      if (inRail) {
+        postToMegaHost(msg);
+        return true;
+      }
+      if (await askHostToConnect(msg)) {
+        await clearAfterFollow(s.columns[0]!);
+        return true;
+      }
     }
     // An underlined (cited) passage: a citer already open in a column is connected.
     const hc = contentTypes.find((ct) => ct.type === 'hypercite');
     if (hc && typeof hc.hyperciteId === 'string' && (hc.relationshipStatus === 'couple' || hc.relationshipStatus === 'poly')) {
       // An overlapping segment carries every hypercite under it.
       const ids = Array.isArray(hc.hyperciteIds) && hc.hyperciteIds.length ? (hc.hyperciteIds as string[]) : [hc.hyperciteId];
-      if (await openCiter(ids, element, inRail ? 'follow' : 'connect-only') && inRail) return true;
+      if (inRail) {
+        if (await openCiter(ids, element, 'follow')) return true;
+      } else {
+        // One citer, already open: the books are the answer (rail minimised, no card). Several
+        // (an overlapped passage, a passage cited by several books): connected AND every card
+        // shown — the card is the only place listing the others.
+        const r = await openCiter(ids, element, 'connect-only');
+        if (r === 'connected' && ids.length === 1) {
+          await clearAfterFollow(s.columns[0]!);
+          return true;
+        }
+      }
     }
   }
 
@@ -1644,23 +1664,46 @@ async function setRailMinimised(min: boolean): Promise<void> {
 
 /**
  * A link followed OUT of a hypercite / citation card into another book: that card has done its
- * job, so hypercite / citation cards fold away (and their pins go). Footnotes and highlights are
- * part of the READING — those stay open, with any columns opened from them; only when none is
- * open does the rail minimise to its strip, so the cross-column band runs straight from this
- * text to the passage in the other book. While the rail is open, the host routes that band via
- * the hypercite's card instead (main.ts railCardFor), never across the rail.
+ * job, so hypercite / citation cards in its column fold away (and their pins go). WHERE the
+ * hypercite lives decides the rail (user, 2026-12-15):
+ *  - in the book's TEXT (a column-0 card) → the rail minimises, so the two books read as directly
+ *    linked, text to text — whatever else happens to be open in the rail;
+ *  - in a footnote / highlight's note (a nested column's card) → that note IS the book being read
+ *    here: the rail stays open, and the band leaves from the note (main.ts bandRoots).
+ * The reader can expand a minimised rail at any time (its toggle).
  */
 async function clearAfterFollow(column: Column): Promise<void> {
   const s = state;
   if (!s) return;
-  const transient = (e: Entry): boolean => e.kind === 'hypercite' || e.kind === 'citation';
   for (const e of [...column.entries.values()]) {
-    if (!transient(e)) continue;
+    if (e.kind !== 'hypercite' && e.kind !== 'citation') continue;
     if (e.expanded) await collapseCard(column, e);
     if (column.pinned === e.key) column.pin(null);
   }
-  const reading = s.columns.some((c) => [...c.entries.values()].some((e) => e.expanded && !transient(e)));
-  if (!reading) await setRailMinimised(true);
+  if (column.level === 0) await setRailMinimised(true);
+}
+
+const connectAnswers = new Map<string, (connected: boolean) => void>();
+let connectSeq = 0;
+
+/**
+ * Ask the host to connect (never open) — resolves with whether a book already open was
+ * connected. No answer (no host, a slow one) within 600ms counts as no: the card shows instead.
+ */
+function askHostToConnect(msg: { type: 'mega:open' } & Record<string, unknown>): Promise<boolean> {
+  const requestId = `mc${++connectSeq}`;
+  return new Promise((resolve) => {
+    const timer = window.setTimeout(() => {
+      connectAnswers.delete(requestId);
+      resolve(false);
+    }, 600);
+    connectAnswers.set(requestId, (connected) => {
+      clearTimeout(timer);
+      connectAnswers.delete(requestId);
+      resolve(connected);
+    });
+    postToMegaHost({ ...msg, connectOnly: true, requestId });
+  });
 }
 
 /**
@@ -1668,7 +1711,7 @@ async function clearAfterFollow(column: Column): Promise<void> {
  * when already open); several prefer one already open. `connect-only`: only a citer already open
  * in a column is acted on (its band lit) — nothing new opens.
  */
-async function openCiter(hyperciteIds: string[], element: Element, mode: 'follow' | 'connect-only'): Promise<boolean> {
+async function openCiter(hyperciteIds: string[], element: Element, mode: 'follow' | 'connect-only'): Promise<boolean | 'connected' | 'connected-many'> {
   const book = (element.closest('[data-book-id]') as HTMLElement | null)?.dataset.bookId || state?.main.id || '';
   const [{ openDatabase }, { parseCitedInLink }] = await Promise.all([
     import('../indexedDB/index'),
@@ -1687,9 +1730,9 @@ async function openCiter(hyperciteIds: string[], element: Element, mode: 'follow
   }
   if (!citers.length) return false;
   if (mode === 'connect-only') {
-    // Every citer is a candidate; the host connects the first one open in a column.
+    // Every citer is a candidate; the host connects the first one open in a column, and says.
     const first = citers[0]!;
-    postToMegaHost({
+    const connected = await askHostToConnect({
       type: 'mega:open',
       book: first.bookID,
       target: first.target,
@@ -1704,7 +1747,8 @@ async function openCiter(hyperciteIds: string[], element: Element, mode: 'follow
         toSelector: c.target ? `#${cssEscape(c.target)}, a[href*="#${cssEscape(c.hc)}"]` : `a[href*="#${cssEscape(c.hc)}"]`,
       })),
     });
-    return true;
+    if (!connected) return false;
+    return citers.length === 1 ? 'connected' : 'connected-many';
   }
   // Following (inside a card): one citer is followed; several prefer one already open.
   const chosen = citers.length === 1 ? citers[0] : citers.find((c) => openBooks.includes(c.bookID));

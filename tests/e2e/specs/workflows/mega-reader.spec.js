@@ -727,10 +727,17 @@ test('a ↗ clicked before the rail is up never turns the column into the other 
   await page.unroute(/\/pageLoad\/readerEntry\./);
 });
 
-test('two books already connected: clicking either end lights the band, it never opens a third column', async ({ page }) => {
+test('two books already connected: clicking either end lights the band and minimises the rail, never a third column', async ({ page }) => {
   const { frame } = await openMega(page);
+  const minimised = (f) => f.evaluate(() => document.body.classList.contains('mega-rail-collapsed'));
+  // A footnote is open in A's rail — following a hypercite from A's TEXT still minimises it:
+  // where the hypercite lives decides, not whatever else happens to be open.
+  const fn1 = frame.locator(`.mega-rail-col[data-level="0"] .mega-card[data-mega-key="fn:${fnIdOf(1)}"]`);
+  await fn1.locator('.mega-card-head').click();
+  await expect(fn1).toHaveClass(/is-expanded/);
   await viaCard(page, frame, frame.locator(`a#${HYPERCITE}`), 'a.see-in-source-btn');
   await expect(page.locator('.mega-col')).toHaveCount(2, { timeout: 10000 });
+  await expect.poll(() => minimised(frame), { message: 'A minimised despite the open footnote' }).toBe(true);
   const frameB = await frameOf(page, BOOK_B);
   await expect.poll(() => bandCount(page), { timeout: 15000 }).toBeGreaterThan(0);
 
@@ -741,18 +748,24 @@ test('two books already connected: clicking either end lights the band, it never
   await frame.evaluate(() => document.querySelector('.reader-content-wrapper').scrollBy(0, 4000));
   await expect.poll(() => inView(frame, `a#${HYPERCITE}`)).toBe(false);
   await underline.click();
-  // Its card opens (the container's content) AND, its citer being open, the band lights.
-  await expect(frameB.locator(`.mega-card.is-expanded[data-mega-key="hc:${HYPERCITE}"]`)).toBeVisible({ timeout: 10000 });
+  // Its citer being open, the two books ARE the answer: the band lights, B's rail stays
+  // minimised and no card opens (a card shows only when nothing open is connected).
   await page.waitForTimeout(1200);
+  expect(await minimised(frameB), 'B stays minimised').toBe(true);
+  await expect(frameB.locator(`.mega-card.is-expanded[data-mega-key="hc:${HYPERCITE}"]`)).toHaveCount(0);
   await expect(page.locator('.mega-col')).toHaveCount(2);
   await expect(page).not.toHaveURL(/open=.*,/);
   await expect.poll(() => inView(frame, `a#${HYPERCITE}`), { timeout: 10000, message: 'A scrolled back to its ↗' }).toBe(true);
   await expect.poll(() => bandCount(page), { timeout: 10000 }).toBeGreaterThan(0);
 
   // Same again from the LEFT end: A's ↗ with B already beside it re-pairs, no new column.
+  await frame.locator('.mega-rail-toggle').click(); // the reader opened A's rail again
+  await expect.poll(() => minimised(frame)).toBe(false);
   await frame.locator(`a#${HYPERCITE}`).click();
   await page.waitForTimeout(1000);
   await expect(page.locator('.mega-col')).toHaveCount(2);
+  await expect.poll(() => minimised(frame), { message: 'connecting from the text minimises A again' }).toBe(true);
+  await expect(frame.locator('.mega-card.mega-kind-hypercite.is-expanded')).toHaveCount(0);
 });
 
 test('"See in source text" lands ON the cited passage, even deep in a long book', async ({ page }) => {
@@ -834,7 +847,9 @@ test('two books side by side: a card opening in the right book widens its column
   await page.goto(`/mega/${BOOK_A}?open=${BOOK_B}~${HYPERCITE}`, { waitUntil: 'domcontentloaded' });
   await expect(page.locator('.mega-col')).toHaveCount(2, { timeout: 15000 });
   const frameB = await frameOf(page, BOOK_B);
-  const underline = frameB.locator(`u#${HYPERCITE}`);
+  // A passage of B cited only by C, which is NOT open — so its card opens (one whose citer is
+  // already open connects instead, with no card).
+  const underline = frameB.locator(`u#${HYPERCITE_WIDE}`).first();
   await expect(underline).toBeVisible({ timeout: 15000 });
   await underline.click();
   await expect(frameB.locator('.mega-card.is-expanded.is-pinned')).toBeVisible({ timeout: 10000 });
