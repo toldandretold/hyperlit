@@ -76,6 +76,19 @@ class SeedE2eMegaReader extends Command
 
     public const FN_TEXT = 'A passage of B that a footnote of A cites.';
 
+    /** Overlaps HL_e2emega_1 on paragraph 3 ("Paragraph" is under both). No note. */
+    public const HL_OVERLAP = 'HL_e2emega_over';
+
+    /** Runs to the end of paragraph 2, over its footnote marker. No note. */
+    public const HL_OVER_FN = 'HL_e2emega_overfn';
+
+    /** One work cited FOUR times in A's text: paragraphs 11, 13 (twice) and 17 — one card each. */
+    public const REPEAT_CITATION_REF = 'Ref1790000000004_e2er';
+
+    public const REPEAT_CITATION_TEXT = 'E. P. Thompson, <i>The Making of the English Working Class</i> (1963).';
+
+    public const REPEAT_CITATION_LINES = [11, 13, 13, 17];
+
     /** An author-date citation inside the first highlight's note (a sub-book). */
     public const CITATION_REF = 'Ref1790000000000_e2ec';
 
@@ -283,7 +296,14 @@ class SeedE2eMegaReader extends Command
                 7 => ' Also cited from B.<a id="'.self::HYPERCITE_POLY.'" href="/'.self::BOOK_B.'#'.self::HYPERCITE_POLY.'" class="open-icon">↗</a>',
                 default => '',
             };
-            $rows[] = $this->node($book, $line, '<p id="'.$line.'" data-node-id="'.$nodeId.'">'.$text.$sup.$cite.'</p>', $footnotes);
+            // The repeated work: one in-text citation per listed occurrence of this line.
+            $repeat = '';
+            foreach (self::REPEAT_CITATION_LINES as $i => $repeatLine) {
+                if ($repeatLine === $line) {
+                    $repeat .= ' (Thompson <a class="in-text-citation" href="#'.self::REPEAT_CITATION_REF.'">1963</a>) and more words '.$i.'.';
+                }
+            }
+            $rows[] = $this->node($book, $line, '<p id="'.$line.'" data-node-id="'.$nodeId.'">'.$text.$repeat.$sup.$cite.'</p>', $footnotes);
         }
         foreach (array_chunk($rows, 200) as $chunk) {
             $db->table('nodes')->insert($chunk);
@@ -291,6 +311,13 @@ class SeedE2eMegaReader extends Command
         foreach (array_chunk($subRows, 200) as $chunk) {
             $db->table('nodes')->insert($chunk);
         }
+        $db->table('bibliography')->insert([
+            'book' => $book,
+            'referenceId' => self::REPEAT_CITATION_REF,
+            'content' => self::REPEAT_CITATION_TEXT,
+            'created_at' => now(),
+            'updated_at' => now(),
+        ]);
         $db->table('bibliography')->insert([
             'book' => $fnCitationBook,
             'referenceId' => self::FN_CITATION_REF,
@@ -389,6 +416,31 @@ class SeedE2eMegaReader extends Command
                 'book' => $sub, 'startLine' => 1, 'chunk_id' => 0, 'node_id' => $sub.'_n1', 'type' => 'p',
                 'footnotes' => $noteFn ? json_encode([self::NOTE_FN]) : '[]', 'content' => $noteHtml, 'plainText' => trim(strip_tags($noteHtml)),
                 'created_at' => now(), 'updated_at' => now(),
+            ]);
+        }
+
+        // Two note-less highlights for "one click, several annotations": one overlapping
+        // HL_e2emega_1, one running over paragraph 2's footnote marker.
+        $p2 = "Paragraph 2 of the mega-reader fixture, long enough to give the reader real scroll depth so the rail has to follow it and the bands have somewhere to run.";
+        foreach ([
+            [self::HL_OVERLAP, 3, 0, 20],
+            [self::HL_OVER_FN, 2, mb_strlen($p2) - 4, mb_strlen($p2) + 1],
+        ] as [$hlId, $line, $start, $end]) {
+            $nodeId = "{$book}_e2emega_{$line}";
+            PgHyperlight::on('pgsql_admin')->create([
+                'book' => $book,
+                'hyperlight_id' => $hlId,
+                'node_id' => [$nodeId],
+                'charData' => [$nodeId => ['charStart' => $start, 'charEnd' => $end]],
+                'highlightedText' => '',
+                'highlightedHTML' => '',
+                'annotation' => null,
+                'startLine' => (string) $line,
+                'creator' => $user->name,
+                'creator_token' => null,
+                'time_since' => now()->timestamp,
+                'raw_json' => json_encode([]),
+                'hidden' => false,
             ]);
         }
 

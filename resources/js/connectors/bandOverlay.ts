@@ -70,6 +70,13 @@ export interface BandOverlayOptions {
   listenTo?: Array<EventTarget | null | undefined>;
   /** Elements whose size changes move the rects. */
   observe?: Array<Element | null | undefined>;
+  /**
+   * Runs at the start of each draw, BEFORE any rect is measured — for whatever moves one end
+   * in response to the other (a rail following the text). Moving it here puts the move and the
+   * bands in the SAME frame; moving it in a separate rAF drew every band one frame stale and the
+   * card end jittered on every text scroll.
+   */
+  beforeDraw?: () => void;
 }
 
 export interface BandOverlay {
@@ -161,6 +168,7 @@ export function createBandOverlay(
   const redrawNow = (): void => {
     rafId = 0;
     if (destroyed || !svg.isConnected) return;
+    options.beforeDraw?.();
     const root = svg.getBoundingClientRect();
     const width = Math.max(1, Math.round(root.width));
     const height = Math.max(1, Math.round(root.height));

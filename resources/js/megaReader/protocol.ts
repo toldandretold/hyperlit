@@ -171,7 +171,41 @@ export function anchorKeys(el: Element): AnchorKey[] {
   }
   const one = classifyAnchor(el);
   if (!one) return [];
-  return [{ kind: one.kind, key: one.key, id: one.key.slice(one.key.indexOf(':') + 1) }];
+  const id = one.key.slice(one.key.indexOf(':') + 1);
+  if (one.kind === 'citation') {
+    const at = citationOccurrence(el, one.key);
+    if (at) return [{ kind: 'citation', key: `${one.key}@${at}`, id }];
+  }
+  return [{ kind: one.kind, key: one.key, id }];
+}
+
+/**
+ * Where THIS citation of a work sits: `<node id>~<n>` (the nth citation of the same work in that
+ * node). A work cited ten times gets ten cards, each banded to — and taking you to — its own
+ * place: keyed by the work alone, all ten collapsed into one card tied to whichever occurrence
+ * rendered first, often far away, and the bands criss-crossed. Null outside a node.
+ * `CITATION_OCCURRENCE_SEP` parses it back.
+ */
+function citationOccurrence(el: Element, workKey: string): string | null {
+  const node = el.closest('[data-node-id][id]');
+  if (!node) return null;
+  let n = 0;
+  for (const other of node.querySelectorAll('a.in-text-citation, a[id^="Ref"], a.citation-ref[id]')) {
+    if (other === el) return `${node.id}${CITATION_OCCURRENCE_SEP}${n}`;
+    if (classifyAnchor(other)?.key === workKey) n++;
+  }
+  return null;
+}
+
+export const CITATION_OCCURRENCE_SEP = '~';
+
+/** The node id a per-occurrence citation key (`cit:<work>@<node id>~<n>`) sits in, or null. */
+export function citationNodeOf(key: string): string | null {
+  const at = key.lastIndexOf('@');
+  if (!key.startsWith('cit:') || at < 0) return null;
+  const rest = key.slice(at + 1);
+  const sep = rest.lastIndexOf(CITATION_OCCURRENCE_SEP);
+  return sep > 0 ? rest.slice(0, sep) : null;
 }
 
 /**

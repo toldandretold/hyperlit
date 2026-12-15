@@ -293,6 +293,20 @@ body.mega-embed .mega-card.is-expanded .mega-card-body { padding-bottom: 2.8rem;
    to the card. A pending / resolved SUGGESTED EDIT keeps its block: that carries a diff and actions. */
 body.mega-embed .mega-card-body .highlights-section blockquote.highlight-text:not(.suggestion-diff) { display: none; }
 
+/* No "Hyperlights" heading: the container needs it to label the section of a panel that mixes
+   highlights, footnotes and hypercites; here every card is ONE annotation, already labelled. */
+body.mega-embed .mega-card-body .highlights-section > h1,
+body.mega-embed .mega-card-body .highlights-section > br { display: none; }
+
+/* A hypercite card's "Cited By" stays, but as a small bold label — not a page-sized heading. */
+body.mega-embed .mega-card-body .hypercites-section h1 {
+  font-size: 0.9rem;
+  font-weight: 700;
+  line-height: 1.3;
+  letter-spacing: normal;
+}
+body.mega-embed .mega-card-body .hypercites-section > div:first-child { margin-bottom: 0.4em !important; }
+
 /* One scroller per column: the sub-book grows with its card instead of scrolling inside it. */
 body.mega-embed .mega-card-body .sub-book-content { max-height: none; overflow: visible; }
 

@@ -19,7 +19,8 @@
  *    (`buildEditButtonHtml`) bottom-right. One card edits at a time (the page has ONE divEditor
  *    session); exiting runs the container's save order: flush edits → flush master sync →
  *    save preview nodes → stopObserving → integrity sweep → contenteditable off.
- *  - THE /q/ SCROLL RULE. A text scroll makes column 0 follow the first annotation on screen;
+ *  - THE /q/ SCROLL RULE. A text scroll makes column 0 follow the text — mapped continuously
+ *    between the annotations either side of the reading line (see `followStep`);
  *    the moment the reader touches a column (wheel, touch, scrollbar, keys) it stays put until
  *    they scroll the text again. Nothing else ever moves a column.
  *
@@ -44,6 +45,7 @@ import {
   ANCHOR_LABELS,
   ANCHOR_SELECTOR,
   anchorKeys,
+  citationNodeOf,
   hyperciteParts,
   isMegaMessage,
   type AnchorKind,
@@ -73,6 +75,13 @@ interface Entry {
   id: string;
   /** Reading order: the anchor node's startLine (Infinity when unknown). */
   order: number;
+  /**
+   * ...then the character offset within that node (Infinity when unknown). Without it, cards
+   * in one paragraph fell back to KEY order — every citation, then footnotes, hypercites,
+   * highlights — so a highlight opening the paragraph sat below a hypercite at its end and
+   * the bands criss-crossed.
+   */
+  at: number;
   /** IndexedDB record, when the annotation has one (highlights, hypercites, footnotes, citations' bibliography entries). */
   record: Rec | null;
   /** Rendered anchor elements in this column's scope. */
@@ -198,6 +207,13 @@ function saveFilters(filters: Set<AnchorKind>): void {
  * `scopeEl` is where that book's anchors are rendered (the reader's `.main-content`, or the
  * sub-book element inside the parent column's card); `anchorScroller` is what scrolls them.
  */
+/** Fraction of a long gap the following rail closes per frame. */
+const FOLLOW_EASE = 0.3;
+/** Where the text is matched to the cards: this fraction of the way down the screen. */
+const FOLLOW_LINE = 0.4;
+/** Further than this (px) from where it belongs, the rail glides rather than leaps. */
+const FOLLOW_GLIDE_FROM = 120;
+
 class Column {
   readonly el: HTMLElement;
   readonly cards: HTMLElement;
@@ -213,10 +229,13 @@ class Column {
   private readonly cleanups: Array<() => void> = [];
   private renderQueued = 0;
   private rescanTimer = 0;
-  private followQueued = 0;
+  /** A text scroll set the rail gliding towards its lead card; cleared once it arrives. */
+  private chasing = false;
   private recordsLoaded = false;
   private loadingRecords: Promise<void> | null = null;
   pinned: string | null = null;
+  /** Every pinned key — one click on a spot carrying several annotations pins them all. */
+  private pinnedSet = new Set<string>();
   following = true;
   /** While the rail itself is moving the text (alignTo), a text scroll is not the reader's. */
   private quiet = false;
@@ -267,6 +286,7 @@ class Column {
       classPrefix: 'mega-link',
       listenTo: [anchorScroller, this.cards, s.colsEl],
       observe: [scopeEl, this.el],
+      beforeDraw: level === 0 ? () => this.followStep() : undefined,
     });
 
     this.io = new IntersectionObserver((records) => {
@@ -302,7 +322,9 @@ class Column {
       const onText = (): void => {
         if (this.quiet) return;
         this.following = true;
-        this.scheduleFollow();
+        this.chasing = true;
+        // The overlay redraws on this scroll too; its beforeDraw takes the follow step.
+        this.overlay.redraw();
       };
       anchorScroller.addEventListener('scroll', onText, { passive: true });
       this.cleanups.push(() => anchorScroller.removeEventListener('scroll', onText));
@@ -319,7 +341,6 @@ class Column {
     this.mo.disconnect();
     this.overlay.destroy();
     if (this.renderQueued) cancelAnimationFrame(this.renderQueued);
-    if (this.followQueued) cancelAnimationFrame(this.followQueued);
     if (this.rescanTimer) clearTimeout(this.rescanTimer);
     for (const entry of this.entries.values()) void unloadSubBook(entry);
     this.svg.remove();
@@ -332,7 +353,7 @@ class Column {
     let entry = this.entries.get(key);
     if (!entry) {
       entry = {
-        key, kind, id, order: Infinity, record: null, els: new Set(), card: null,
+        key, kind, id, order: Infinity, at: Infinity, record: null, els: new Set(), card: null,
         expanded: false, building: null, subBookId: null, subBookEl: null,
       };
       this.entries.set(key, entry);
@@ -367,30 +388,51 @@ class Column {
         const visibleHls = (applyGateFilter(hls.filter((h) => !h.hidden), 'hyperlight') as Rec[]) || [];
         const visibleHcs = (applyGateFilter(hcs, 'hypercite') as Rec[]) || [];
 
+        const nodes = (await getNodesFromIndexedDB(asBookId(this.bookId))) as Array<{ startLine?: unknown; node_id?: unknown; footnotes?: unknown; content?: unknown }> | null;
+        // node_id → startLine: a highlight / hypercite records its offset per node_id.
+        const lineOf = new Map<string, number>();
+        for (const n of nodes || []) if (typeof n.node_id === 'string') lineOf.set(n.node_id, num(n.startLine));
+        const placeFromRecord = (e: Entry, r: Rec): void => {
+          const cd = r.charData as Record<string, { charStart?: unknown }> | undefined;
+          let placed = false;
+          if (cd && typeof cd === 'object') {
+            for (const [nid, cr] of Object.entries(cd)) {
+              const line = lineOf.get(nid);
+              if (line === undefined) continue;
+              place(e, line, num(cr?.charStart));
+              placed = true;
+            }
+          }
+          if (!placed) place(e, num(r.startLine), Infinity);
+        };
+
         for (const h of visibleHls) {
           const id = String(h.hyperlight_id || '');
           if (!id) continue;
           const e = this.ensureEntry('highlight', `hl:${id}`, id);
           e.record = h;
-          e.order = Math.min(e.order, num(h.startLine));
+          placeFromRecord(e, h);
         }
         for (const h of visibleHcs) {
           const id = String(h.hyperciteId || '');
           if (!id) continue;
           const e = this.ensureEntry('hypercite', `hc:${id}`, id);
           e.record = h;
-          e.order = Math.min(e.order, num(h.startLine));
+          placeFromRecord(e, h);
         }
 
         mark(`mega:records-annotations:L${this.level}`);
-        // A footnote's place is the node that cites it.
+        // A footnote's place is the node that cites it, at its marker.
         const fnLine = new Map<string, number>();
-        const nodes = (await getNodesFromIndexedDB(asBookId(this.bookId))) as Array<{ startLine?: unknown; footnotes?: unknown }> | null;
+        const fnAt = new Map<string, number>();
         for (const n of nodes || []) {
           if (!Array.isArray(n.footnotes)) continue;
           for (const ref of n.footnotes) {
             const fid = typeof ref === 'string' ? ref : (ref as { id?: string })?.id;
-            if (fid && !fnLine.has(fid)) fnLine.set(fid, num(n.startLine));
+            if (fid && !fnLine.has(fid)) {
+              fnLine.set(fid, num(n.startLine));
+              fnAt.set(fid, typeof n.content === 'string' ? markerOffset(n.content, fid) : Infinity);
+            }
           }
         }
         for (const f of fns) {
@@ -400,7 +442,7 @@ class Column {
           if (fnLine.size && !fnLine.has(id) && !this.entries.has(`fn:${id}`)) continue;
           const e = this.ensureEntry('footnote', `fn:${id}`, id);
           e.record = f;
-          e.order = Math.min(e.order, fnLine.get(id) ?? Infinity);
+          place(e, fnLine.get(id) ?? Infinity, fnAt.get(id) ?? Infinity);
         }
         this.recordsLoaded = true;
         // Cards built from rendered anchors before their record arrived show a bare number.
@@ -448,13 +490,14 @@ class Column {
       for (const k of keys) {
         const entry = this.ensureEntry(k.kind, k.key, k.id);
         entry.els.add(el);
-        if (entry.order === Infinity) entry.order = order;
+        placeAt(entry, order, el);
         if (!entry.record && (k.kind === 'highlight' || k.kind === 'footnote')) unknown = true;
       }
       this.elKeys.set(el, keys.map((k) => k.key));
       this.io.observe(el);
       added++;
     }
+    this.followList = null;
     if (added) verbose.content(`Mega rail L${this.level}: tracking ${added} new anchors`, FILE);
     // A new annotation (just created) has no record yet — re-read the store.
     if (unknown && this.recordsLoaded) void this.loadRecords(true);
@@ -475,14 +518,15 @@ class Column {
     const filters = state?.filters;
     const list = [...this.entries.values()].filter((e) =>
       (!filters || filters.has(e.kind)) && (e.record || [...e.els].some((el) => el.isConnected)));
-    list.sort((a, b) => a.order - b.order || a.key.localeCompare(b.key));
+    list.sort((a, b) => a.order - b.order || a.at - b.at || a.key.localeCompare(b.key));
     return list;
   }
 
   render(): void {
+    this.followList = null;
     const wanted = this.listed().map((entry) => {
       const card = ensureCard(entry);
-      card.classList.toggle('is-pinned', entry.key === this.pinned);
+      card.classList.toggle('is-pinned', this.pinnedSet.has(entry.key));
       return card;
     });
     if (!wanted.length) {
@@ -522,9 +566,37 @@ class Column {
   }
 
   pin(key: string | null): void {
-    this.pinned = key;
-    for (const entry of this.entries.values()) entry.card?.classList.toggle('is-pinned', entry.key === key);
+    this.pinAll(key ? [key] : []);
+  }
+
+  /** Pin several cards at once (the first is the primary); [] unpins. */
+  pinAll(keys: string[]): void {
+    this.pinned = keys[0] ?? null;
+    this.pinnedSet = new Set(keys);
+    for (const entry of this.entries.values()) entry.card?.classList.toggle('is-pinned', this.pinnedSet.has(entry.key));
     this.overlay.redraw();
+  }
+
+  /**
+   * EVERY annotation at a clicked spot, innermost first: overlapping highlights (one mark, several
+   * ids), a footnote marker inside a highlight, a highlight inside a cited passage… The container
+   * shows them all in one panel; here each has its card, and all of them open together.
+   */
+  entriesAt(el: Element): Entry[] {
+    const out: Entry[] = [];
+    const seen = new Set<string>();
+    for (let a: Element | null = el; a && a !== this.scopeEl; a = a.parentElement) {
+      if (a !== el && !a.matches(ANCHOR_SELECTOR)) continue;
+      for (const k of anchorKeys(a)) {
+        if (seen.has(k.key)) continue;
+        seen.add(k.key);
+        const entry = this.ensureEntry(k.kind, k.key, k.id);
+        entry.els.add(a);
+        placeAt(entry, nodeOrder(a), a);
+        out.push(entry);
+      }
+    }
+    return out;
   }
 
   // ── align (a card clicked → its anchor in the text comes level with it) ──
@@ -569,7 +641,10 @@ class Column {
 
   /** Navigate the reader to an anchor that isn't rendered yet; resolves with it (or null). */
   private async bringIntoText(entry: Entry): Promise<Element | null> {
-    const targetId = entry.kind === 'hypercite' && entry.key.startsWith('hcc:') ? null : entry.id;
+    // A citation's card is ONE occurrence: go to its paragraph (the work's id is every one).
+    const targetId = entry.kind === 'citation'
+      ? citationNodeOf(entry.key) || entry.id
+      : entry.kind === 'hypercite' && entry.key.startsWith('hcc:') ? null : entry.id;
     if (!targetId) return null;
     try {
       const [{ currentLazyLoader }, { navigateToInternalId }] = await Promise.all([
@@ -594,34 +669,89 @@ class Column {
 
   // ── follow (column 0 only, text scroll only) ──
 
-  private scheduleFollow(): void {
-    if (this.followQueued) return;
-    this.followQueued = requestAnimationFrame(() => {
-      this.followQueued = 0;
-      this.follow();
-    });
+  /** Anchors (document order) that have a card passing the filters — rebuilt when dirty. */
+  private followList: Array<{ el: Element; card: HTMLElement }> | null = null;
+
+  private followAnchors(): Array<{ el: Element; card: HTMLElement }> {
+    if (this.followList) return this.followList;
+    const filters = state?.filters;
+    const list: Array<{ el: Element; card: HTMLElement }> = [];
+    const seen = new Set<HTMLElement>();
+    for (const el of this.scopeEl.querySelectorAll(ANCHOR_SELECTOR)) {
+      const card = (this.elKeys.get(el) || [])
+        .map((k) => this.entries.get(k))
+        .filter((e): e is Entry => !!e && (!filters || filters.has(e.kind)))
+        .map((e) => e.card)
+        .find((c) => c?.isConnected);
+      // ONE entry per card, at the annotation's START: a highlight split into several marks
+      // (across paragraphs, around other annotations) otherwise gave interpolation segments
+      // between two pieces of the SAME card, where the card stood still and then leapt.
+      if (card && !seen.has(card)) { seen.add(card); list.push({ el, card }); }
+    }
+    this.followList = list;
+    return list;
   }
 
-  private follow(): void {
-    if (!this.following) return;
-    const viewTop = this.anchorScroller.getBoundingClientRect().top;
-    let lead: { el: Element; top: number } | null = null;
-    for (const el of this.visible) {
-      if (!el.isConnected) continue;
-      const r = el.getBoundingClientRect();
-      if (r.bottom <= viewTop) continue;
-      if (!lead || r.top < lead.top) lead = { el, top: r.top };
+  /**
+   * One step of the rail following the text (called by the overlay before it draws, so the
+   * move and the bands land in one frame).
+   *
+   * The text is MAPPED onto the cards continuously, like a markdown preview: at the reading
+   * line, find the annotation just above it (A) and just below it (B), how far the text is from
+   * A to B, and put the rail the same fraction of the way from A's card to B's. Cards are packed
+   * while annotations in the text are spread out, so the old rule (lock the lead card level with
+   * its marker) drifted with the text and then jumped BACK each time the lead changed — the rail
+   * went up and down and never settled. This mapping is monotonic (the rail only ever moves the
+   * way you scroll) and continuous across a lead change.
+   */
+  private followStep(): void {
+    if (!this.following || !this.chasing) return;
+    const list = this.followAnchors();
+    if (!list.length) { this.chasing = false; return; }
+    // The line both sides are matched at: the READING line, FOLLOW_LINE of the way down the
+    // part of the screen both share (the chips row sits above the cards). Matching at the TOP
+    // line parked cards for annotations already scrolled past (a long highlight starting above
+    // the screen) at the top of the rail and pushed the cards of what is on screen off it.
+    const textBox = this.anchorScroller.getBoundingClientRect();
+    const cardsBox = this.cards.getBoundingClientRect();
+    const top = Math.max(textBox.top, cardsBox.top);
+    const ref = top + (Math.min(textBox.bottom, cardsBox.bottom) - top) * FOLLOW_LINE;
+    const topOf = (i: number): number => {
+      const x = list[i]!;
+      if (!x.el.isConnected) this.followList = null;
+      return x.el.getBoundingClientRect().top;
+    };
+    // Last annotation starting at or above the line (binary search — tops ascend in document order).
+    let lo = 0;
+    let hi = list.length - 1;
+    let i = -1;
+    while (lo <= hi) {
+      const mid = (lo + hi) >> 1;
+      if (topOf(mid) <= ref) { i = mid; lo = mid + 1; } else hi = mid - 1;
     }
-    if (!lead) return;
-    const filters = state?.filters;
-    const card = (this.elKeys.get(lead.el) || [])
-      .map((k) => this.entries.get(k))
-      .filter((e): e is Entry => !!e && (!filters || filters.has(e.kind)))
-      .map((e) => e.card)
-      .find((c) => c?.isConnected);
-    if (!card) return;
-    const delta = card.getBoundingClientRect().top - lead.top;
-    if (Math.abs(delta) > 2) this.cards.scrollTop += delta;
+    let cardY: number;
+    if (i < 0) {
+      // Above the first annotation: its card stays level with it.
+      cardY = list[0]!.card.getBoundingClientRect().top - (topOf(0) - ref);
+    } else if (i === list.length - 1) {
+      cardY = list[i]!.card.getBoundingClientRect().top - (topOf(i) - ref);
+    } else {
+      const aTop = topOf(i);
+      const bTop = topOf(i + 1);
+      const aCard = list[i]!.card.getBoundingClientRect().top;
+      const bCard = list[i + 1]!.card.getBoundingClientRect().top;
+      const f = bTop > aTop ? Math.min(1, Math.max(0, (ref - aTop) / (bTop - aTop))) : 0;
+      cardY = aCard + f * (bCard - aCard);
+    }
+    const delta = cardY - ref;
+    const before = this.cards.scrollTop;
+    if (Math.abs(delta) < 1) { this.chasing = false; return; }
+    // Tracking is exact; only a long way off (the reader had scrolled the rail elsewhere)
+    // does it glide over a few frames instead of leaping.
+    this.cards.scrollTop = before + (Math.abs(delta) > FOLLOW_GLIDE_FROM ? delta * FOLLOW_EASE : delta);
+    // Hit the end of the rail (it can't scroll further): stop rather than spin.
+    if (this.cards.scrollTop === before) { this.chasing = false; return; }
+    this.overlay.redraw();
   }
 
   // ── bands ──
@@ -638,7 +768,8 @@ class Column {
     // ONE band per annotation, not per rendered element: where hypercites overlap, one passage
     // renders as several <u> pieces (before / inside / after the overlap — the overlap piece
     // carries every id in data-overlapping), and a band per piece drew three lines into one card.
-    // Group the on-screen pieces by key; the band spans them all and grows out of the last one.
+    // Group the on-screen pieces by key: one band each (a passage from the end of its FIRST line,
+    // a marker out of its end).
     const byKey = new Map<string, Element[]>();
     for (const el of this.visible) {
       if (!el.isConnected) continue;
@@ -653,8 +784,26 @@ class Column {
       const entry = this.entries.get(key);
       const card = entry?.card;
       if (!entry || !card?.isConnected || (filters && !filters.has(entry.kind))) continue;
-      els.sort((x, y) => (x.compareDocumentPosition(y) & Node.DOCUMENT_POSITION_FOLLOWING ? -1 : 1));
-      const st = this.pinned ? (key === this.pinned ? 'active' : 'muted') : '';
+      els.sort(docOrder);
+      const st = this.pinnedSet.size ? (this.pinnedSet.has(key) ? 'active' : 'muted') : '';
+      if (key.startsWith('hl:') || key.startsWith('hc:')) {
+        // A PASSAGE (highlight, cited underline) can run for lines, paragraphs even: its band
+        // reaches the END OF ITS FIRST LINE of text (the ragged right edge of that line, not the
+        // column's edge) — where you start reading it — tracked even when that line is in an
+        // earlier paragraph than the pieces on screen. It used to grow out of the end of the
+        // LAST line, which read as pointing at the passage's end.
+        const start = [...entry.els].filter((el) => el.isConnected && this.scopeEl.contains(el)).sort(docOrder)[0] || els[0]!;
+        const first = start.getClientRects()[0] || start.getBoundingClientRect();
+        pairs.push({
+          id: key,
+          a: new DOMRect(first.left, first.top, first.width, first.height),
+          b: card.getBoundingClientRect(),
+          state: st,
+          leader: { x: first.right, top: first.top, bottom: first.bottom },
+        });
+        continue;
+      }
+      // A marker (footnote, citation, ↗) is a spot on one line: the band runs out of it.
       pairs.push({ id: key, a: unionRect(els), b: card.getBoundingClientRect(), state: st, leader: leaderFor(els[els.length - 1]!) });
     }
     return { leftX, rightX, pairs, clipX: cols ? { min: this.parent ? cols.left : 0, max: cols.right } : null };
@@ -684,7 +833,7 @@ class Column {
     if (!first) return null;
     const entry = this.ensureEntry(first.kind, first.key, first.id);
     entry.els.add(el);
-    entry.order = nodeOrder(el);
+    placeAt(entry, nodeOrder(el), el);
     return entry;
   }
 
@@ -1023,6 +1172,9 @@ export async function routeMegaClick(contentTypes: ContentTypeLike[], element: E
   // lit and that book scrolled to it as well (nothing new opens). Inside a rail card the card
   // IS the container, so a hypercite there is followed straight away.
   const inRail = !!element.closest('#mega-rail');
+  // A text click that is ONLY a hypercite may be answered by the two books alone; one that also
+  // lands on a highlight / footnote / citation shows those cards whatever else happens.
+  const linksOnly = !inRail && s.columns[0]!.entriesAt(element).every((e) => e.kind === 'hypercite');
   if (!isNew) {
     const citation = contentTypes.find((ct) => ct.type === 'hypercite-citation');
     if (citation && typeof citation.targetBook === 'string' && citation.targetBook) {
@@ -1042,7 +1194,7 @@ export async function routeMegaClick(contentTypes: ContentTypeLike[], element: E
         postToMegaHost(msg);
         return true;
       }
-      if (await askHostToConnect(msg)) {
+      if (await askHostToConnect(msg) && linksOnly) {
         await clearAfterFollow(s.columns[0]!);
         return true;
       }
@@ -1059,7 +1211,7 @@ export async function routeMegaClick(contentTypes: ContentTypeLike[], element: E
         // (an overlapped passage, a passage cited by several books): connected AND every card
         // shown — the card is the only place listing the others.
         const r = await openCiter(ids, element, 'connect-only');
-        if (r === 'connected' && ids.length === 1) {
+        if (r === 'connected' && ids.length === 1 && linksOnly) {
           await clearAfterFollow(s.columns[0]!);
           return true;
         }
@@ -1085,16 +1237,22 @@ export async function routeMegaClick(contentTypes: ContentTypeLike[], element: E
     column = s.columns[0]!;
   }
 
-  // The annotation to focus.
-  let entry: Entry | null = null;
+  // The annotation(s) to focus: a new one, or EVERYTHING at the clicked spot (innermost first).
+  let entries: Entry[];
   if (opts.newHighlightIds && opts.newHighlightIds.length) {
-    entry = column.entryFor('highlight', opts.newHighlightIds[0]!);
-    if (!entry.els.size) entry.els.add(element);
-    if (entry.order === Infinity) entry.order = nodeOrder(element);
+    const fresh = column.entryFor('highlight', opts.newHighlightIds[0]!);
+    if (!fresh.els.size) fresh.els.add(element);
+    placeAt(fresh, nodeOrder(element), element);
+    entries = [fresh];
   } else {
-    const anchor = classifyUp(element);
-    entry = anchor ? column.entryForElement(anchor) : null;
+    entries = column.entriesAt(element);
+    if (!entries.length) {
+      const anchor = classifyUp(element);
+      const one = anchor ? column.entryForElement(anchor) : null;
+      entries = one ? [one] : [];
+    }
   }
+  const entry = entries[0];
   if (!entry) return false;
 
   // Two books open (rails collapsed): a card can only be shown by bringing this rail back.
@@ -1102,25 +1260,24 @@ export async function routeMegaClick(contentTypes: ContentTypeLike[], element: E
     document.body.classList.remove('mega-rail-collapsed');
     s.columns.forEach((c) => c.overlay.redraw());
   }
-  if (!s.filters.has(entry.kind)) {
-    s.filters.add(entry.kind);
-    s.rail.querySelector(`.mega-rail-chip[data-kind="${entry.kind}"]`)?.setAttribute('aria-pressed', 'true');
-    saveFilters(s.filters);
+  let filtersChanged = false;
+  for (const e of entries) {
+    if (s.filters.has(e.kind)) continue;
+    s.filters.add(e.kind);
+    s.rail.querySelector(`.mega-rail-chip[data-kind="${e.kind}"]`)?.setAttribute('aria-pressed', 'true');
+    filtersChanged = true;
   }
+  if (filtersChanged) saveFilters(s.filters);
   if (isNew) await column.loadRecords(true);
   mark('mega:route-records');
   column.render();
-  column.pin(entry.key);
+  column.pinAll(entries.map((e) => e.key));
   column.following = false;
   await expandCard(column, entry, isNew ? 'create' : 'read');
-  // An overlapped underline is several hypercites: open each one's card (each lists its citers).
-  if (!isNew && entry.kind === 'hypercite') {
-    const anchor = classifyUp(element);
-    const others = anchor ? anchorKeys(anchor).filter((k) => k.key !== entry!.key) : [];
-    for (const k of others) {
-      const other = column.entries.get(k.key);
-      if (other && !other.expanded) await expandCard(column, other, 'read');
-    }
+  // Everything else at that spot opens too (overlapping highlights, a footnote in a highlight,
+  // an overlapped underline's hypercites — each lists its own citers), all lit, all banded.
+  for (const other of entries.slice(1)) {
+    if (!other.expanded) await expandCard(column, other, 'read');
   }
   mark('mega:route-expanded');
   entry.card?.scrollIntoView({ block: 'nearest', behavior: 'smooth' });
@@ -1840,6 +1997,11 @@ async function revealInText(elementId: string | null, selector: string | null): 
 // ─── tiny helpers ───────────────────────────────────────────
 
 /** The box around every piece of one passage. */
+/** Sort comparator: document order. */
+function docOrder(x: Element, y: Element): number {
+  return x.compareDocumentPosition(y) & Node.DOCUMENT_POSITION_FOLLOWING ? -1 : 1;
+}
+
 function unionRect(els: Element[]): DOMRect {
   let top = Infinity; let bottom = -Infinity; let left = Infinity; let right = -Infinity;
   for (const el of els) {
@@ -1872,6 +2034,44 @@ function classifyUp(el: Element): Element | null {
 /** Reading order of an anchor: its node's startLine (the node id IS its position). */
 function nodeOrder(el: Element): number {
   return num(el.closest('[data-node-id]')?.id);
+}
+
+/** Move an entry to (order, at) if that is EARLIER than where it is — its start. */
+function place(e: Entry, order: number, at: number): void {
+  if (order < e.order || (order === e.order && at < e.at)) {
+    e.order = order;
+    e.at = at;
+  }
+}
+
+/** Place an entry at a rendered anchor: its node, and its character offset in that node. */
+function placeAt(e: Entry, order: number, el: Element): void {
+  if (order > e.order) return;
+  place(e, order, textOffset(el));
+}
+
+/** Characters of the node's text before `el` (the offset a highlight's charStart counts). */
+function textOffset(el: Element): number {
+  const node = el.closest('[data-node-id]');
+  if (!node) return Infinity;
+  try {
+    const r = el.ownerDocument.createRange();
+    r.setStart(node, 0);
+    r.setEndBefore(el);
+    return r.toString().length;
+  } catch {
+    return Infinity;
+  }
+}
+
+/** A footnote marker's text offset in a node's stored HTML (tags stripped before it). */
+function markerOffset(html: string, footnoteId: string): number {
+  const esc = footnoteId.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+  const m = new RegExp(`<sup[^>]*(?:id|fn-count-id)=["']${esc}["']`).exec(html);
+  if (!m) return Infinity;
+  const before = html.slice(0, m.index).replace(/<[^>]*>/g, '');
+  const tmp = before.replace(/&(?:#\d+|#x[0-9a-f]+|[a-z]+);/gi, '_');
+  return tmp.length;
 }
 
 function num(v: unknown): number {

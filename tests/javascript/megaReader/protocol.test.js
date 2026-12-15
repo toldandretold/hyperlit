@@ -4,7 +4,7 @@
  * several <mark>s must band to a single card, the /q/ rule).
  */
 import { describe, it, expect } from 'vitest';
-import { classifyAnchor, isMegaMessage, isPhoneScreen, ANCHOR_SELECTOR } from '../../../resources/js/megaReader/protocol';
+import { classifyAnchor, anchorKeys, citationNodeOf, isMegaMessage, isPhoneScreen, ANCHOR_SELECTOR } from '../../../resources/js/megaReader/protocol';
 
 const el = (html) => {
   const d = document.createElement('div');
@@ -70,5 +70,35 @@ describe('isPhoneScreen — the wide reader is for desktops and tablets', () => 
   });
   it('an unknown screen (0×0) is not treated as a phone', () => {
     expect(isPhoneScreen({ width: 0, height: 0 })).toBe(false);
+  });
+});
+
+describe('anchorKeys: a citation is keyed per OCCURRENCE', () => {
+  const book = () => {
+    const d = document.createElement('div');
+    d.innerHTML = '<p id="11" data-node-id="b_11">A (<a class="in-text-citation" href="#R1">1963</a>) and (<a class="in-text-citation" href="#R2">2001</a>) and again (<a class="in-text-citation" href="#R1">1963</a>).</p>'
+      + '<p id="13" data-node-id="b_13">B (<a class="in-text-citation" href="#R1">1963</a>).</p>';
+    return d;
+  };
+
+  it('each citation of one work gets its own key — node and nth-of-that-work — with the work as id', () => {
+    const cites = [...book().querySelectorAll('a')];
+    expect(cites.map((a) => anchorKeys(a)[0])).toEqual([
+      { kind: 'citation', key: 'cit:R1@11~0', id: 'R1' },
+      { kind: 'citation', key: 'cit:R2@11~0', id: 'R2' },
+      { kind: 'citation', key: 'cit:R1@11~1', id: 'R1' },
+      { kind: 'citation', key: 'cit:R1@13~0', id: 'R1' },
+    ]);
+  });
+
+  it('outside a node, one key per work (as before)', () => {
+    expect(anchorKeys(el('<a class="in-text-citation" href="#R1">1963</a>'))).toEqual([{ kind: 'citation', key: 'cit:R1', id: 'R1' }]);
+  });
+
+  it('citationNodeOf reads the node back (decimal ids too), and nothing else', () => {
+    expect(citationNodeOf('cit:R1@11~0')).toBe('11');
+    expect(citationNodeOf('cit:R1@100.5~2')).toBe('100.5');
+    expect(citationNodeOf('cit:R1')).toBeNull();
+    expect(citationNodeOf('hl:HL_1')).toBeNull();
   });
 });

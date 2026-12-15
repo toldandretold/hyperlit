@@ -46,6 +46,8 @@ const HYPERCITE_WIDE = 'hypercite_e2emegawide';
 const DEEP_CITATION_REF = 'Ref1790000000001_e2ed';
 const FN_CITATION_REF = 'Ref1790000000002_e2ef';
 const NOTE_FN_CITATION_REF = 'Ref1790000000003_e2eg';
+// One work cited FOUR times in A's text: paragraphs 11, 13 (twice), 17 (SeedE2eMegaReader).
+const REPEAT_CITATION_REF = 'Ref1790000000004_e2er';
 const HYPERCITE_NARROW = 'hypercite_e2emeganarrow';
 const HYPERCITE_DEEP = 'hypercite_e2emegadeep';
 const HYPERCITE_FN = 'hypercite_e2emegafn';
@@ -213,7 +215,7 @@ test('the rail lists the whole book and bands what is on screen', async ({ page 
   // Every footnote of the book — far more than the first rendered chunk holds.
   await expect.poll(() => cardCount(frame, 'footnote'), { timeout: BUDGET.wholeBookListed }).toBe(FOOTNOTES);
   record('wholeBookListed', Date.now() - t0);
-  expect(await cardCount(frame, 'highlight')).toBe(3);
+  expect(await cardCount(frame, 'highlight')).toBe(5);
   await page.waitForTimeout(1500); // let the background download + re-list settle
   const load = await loadTasks();
   record('loadLongTaskTotal', load.total);
@@ -245,6 +247,39 @@ test('the rail lists the whole book and bands what is on screen', async ({ page 
   expect(await frame.locator('#hyperlit-container.open').count()).toBe(0);
 });
 
+test('cards are in TEXT order, within a paragraph too (not grouped by kind)', async ({ page }) => {
+  const { frame } = await openMega(page);
+  await expect.poll(() => cardCount(frame, 'footnote'), { timeout: BUDGET.wholeBookListed }).toBe(FOOTNOTES);
+  // Paragraph 2: a highlight starts just before footnote 1's marker. Sorted by key ("fn:" < "hl:")
+  // the footnote's card came first and the bands crossed.
+  const out = await frame.evaluate(() => {
+    const cards = [...document.querySelectorAll('.mega-rail-col[data-level="0"] .mega-rail-cards .mega-card')];
+    const index = new Map(cards.map((c, i) => [c.dataset.megaKey, i]));
+    const keysOf = (el) => el.tagName === 'SUP' ? [`fn:${el.id || el.getAttribute('fn-count-id')}`]
+      : el.tagName === 'MARK' ? [...el.classList].filter((c) => c.startsWith('HL_') && c !== 'HL_overlap').map((c) => `hl:${c}`)
+      : el.tagName === 'U' ? (el.getAttribute('data-overlapping') || el.id).split(',').map((x) => `hc:${x.trim()}`)
+      : el.tagName === 'A' && (el.getAttribute('href') || '').includes('#hypercite_') ? [`hcc:${el.getAttribute('href')}`] : [];
+    // Each card at its annotation's FIRST rendered element, in document order.
+    const firstEl = new Map();
+    for (const el of document.querySelectorAll('.main-content sup[fn-count-id], .main-content mark[class*="HL_"], .main-content u[id^="hypercite_"], .main-content a[href*="#hypercite_"]')) {
+      for (const k of keysOf(el)) if (index.has(k) && !firstEl.has(k)) firstEl.set(k, el);
+    }
+    const seq = [...firstEl.entries()];
+    const bad = [];
+    for (let i = 1; i < seq.length; i++) {
+      const [kPrev, ePrev] = seq[i - 1];
+      const [k, e] = seq[i];
+      if (e === ePrev) continue; // same element (overlap): either order
+      if (index.get(k) < index.get(kPrev)) bad.push(`${k} (card ${index.get(k)}) before ${kPrev} (card ${index.get(kPrev)})`);
+    }
+    const fn1 = [...document.querySelectorAll('[id="2"] sup[fn-count-id]')][0];
+    return { checked: seq.length, bad: bad.slice(0, 5), hlFirst: index.get('hl:HL_e2emega_overfn') < index.get(`fn:${fn1.id || fn1.getAttribute('fn-count-id')}`) };
+  });
+  expect(out.checked, 'rendered annotations were compared').toBeGreaterThan(20);
+  expect(out.hlFirst, "paragraph 2's highlight (starting before footnote 1's marker) is listed before footnote 1").toBe(true);
+  expect(out.bad, 'cards out of text order').toEqual([]);
+});
+
 test('the rail scrolls on its own and only follows a TEXT scroll', async ({ page }) => {
   const { frame } = await openMega(page);
   await expect.poll(() => cardCount(frame, 'footnote'), { timeout: BUDGET.wholeBookListed }).toBe(FOOTNOTES);
@@ -274,6 +309,69 @@ test('the rail scrolls on its own and only follows a TEXT scroll', async ({ page
   record('textScrollLongTaskTotal', textScroll.total);
   record('textScrollLongTaskMax', textScroll.max);
   expect(await railTop()).not.toBe(taken);
+
+  // The text is mapped onto the cards continuously: at the rail's top line, the annotation just
+  // above it (A) and just below it (B) in the text have their cards either side of that line too.
+  const straddle = () => frame.evaluate(() => {
+    const cards = document.querySelector('.mega-rail-col[data-level="0"] .mega-rail-cards');
+    const tb = document.querySelector('.reader-content-wrapper').getBoundingClientRect();
+    const cb = cards.getBoundingClientRect();
+    const top = Math.max(tb.top, cb.top);
+    const bottom = Math.min(tb.bottom, cb.bottom);
+    // The reading line: 40% down the screen both share.
+    const ref = top + (bottom - top) * 0.4;
+    const cardOf = (el) => {
+      const keys = el.tagName === 'SUP' ? [`fn:${el.id || el.getAttribute('fn-count-id')}`]
+        : el.tagName === 'MARK' ? [...el.classList].filter((c) => c.startsWith('HL_') && c !== 'HL_overlap').map((c) => `hl:${c}`)
+        : el.tagName === 'U' ? [`hc:${el.id}`] : [`hcc:${el.getAttribute('href')}`];
+      return keys.map((k) => cards.querySelector(`.mega-card[data-mega-key="${CSS.escape(k)}"]`)).find(Boolean);
+    };
+    let a = null; let b = null;
+    const seen = new Set();
+    // Annotations starting in the middle of the screen (25–65%, around the reading line): their cards
+    // must be on screen in the rail too, not pushed off it.
+    const middle = [];
+    for (const el of document.querySelectorAll('.main-content sup[fn-count-id], .main-content mark[class*="HL_"], .main-content u[id^="hypercite_"], .main-content a[href*="#hypercite_"]')) {
+      const card = cardOf(el);
+      if (!card || seen.has(card)) continue;
+      seen.add(card);
+      const t = el.getBoundingClientRect().top;
+      if (t > top + (bottom - top) * 0.25 && t < top + (bottom - top) * 0.65) middle.push(card);
+      if (t <= ref) a = card;
+      else if (!b) b = card;
+    }
+    if (!a || !b) return null;
+    const offRail = middle.filter((c) => { const r = c.getBoundingClientRect(); return r.bottom <= cb.top || r.top >= cb.bottom; }).length;
+    return { aCard: a.getBoundingClientRect().top - ref, bCard: b.getBoundingClientRect().top - ref, offRail, middle: middle.length };
+  });
+  await expect.poll(async () => {
+    const st = await straddle();
+    return !!st && st.aCard <= 2 && st.bCard >= -2;
+  }, { message: 'the reading line sits between the cards of the annotations either side of it in the text' }).toBe(true);
+  const settled = await straddle();
+  expect(settled.middle, 'annotations sit in the middle of the screen (else the next check proves nothing)').toBeGreaterThan(0);
+  expect(settled.offRail, `cards of annotations in the middle of the screen are on screen in the rail (${settled.middle} there)`).toBe(0);
+
+  // And it never goes BACK: scrolling the text up, the rail only ever moves up (it used to drift
+  // down with the text and jump up at every lead change — "doesn't know where to settle").
+  await frame.evaluate(() => {
+    const cards = document.querySelector('.mega-rail-col[data-level="0"] .mega-rail-cards');
+    window.__railTops = [];
+    window.__railRec = () => { window.__railTops.push(cards.scrollTop); };
+    cards.addEventListener('scroll', window.__railRec, { passive: true });
+  });
+  const textBefore = await textTop();
+  // Over the wrapper (it stays on screen; .main-content's middle is 3000px above it by now).
+  await wheelOver(page, frame, '.reader-content-wrapper', -60, 30);
+  await page.waitForTimeout(500);
+  expect(await textTop(), 'the text scrolled up').toBeLessThan(textBefore - 1000);
+  const tops = await frame.evaluate(() => {
+    document.querySelector('.mega-rail-col[data-level="0"] .mega-rail-cards').removeEventListener('scroll', window.__railRec);
+    return window.__railTops;
+  });
+  expect(tops.length, 'the rail followed the upward text scroll').toBeGreaterThan(3);
+  const reversals = tops.filter((t, i) => i > 0 && t > tops[i - 1] + 1).length;
+  expect(reversals, `the rail moved DOWN while the text scrolled up (${JSON.stringify(tops.slice(0, 60))})`).toBe(0);
 
   expect(railScroll.total, 'long tasks while scrolling the rail').toBeLessThan(BUDGET.scrollLongTaskTotal);
   expect(textScroll.total, 'long tasks while scrolling the text').toBeLessThan(BUDGET.scrollLongTaskTotal);
@@ -363,6 +461,31 @@ test('a sideways swipe over any rail column — three deep included — scrolls 
     await page.waitForTimeout(1200);
     expect(Math.abs((await row()).left - moved), `level ${lvl}: the row stays where the swipe left it`).toBeLessThan(5);
   }
+});
+
+test('one click on a spot carrying several annotations opens and lights every one of them', async ({ page }) => {
+  const { frame } = await openMega(page);
+  const card = (key) => frame.locator(`.mega-rail-col[data-level="0"] .mega-card[data-mega-key="${key}"]`);
+  const litBands = () => frame.locator('.mega-rail-bands path.mega-link-band.is-active').count();
+
+  // Overlapping highlights: "Paragraph" on line 3 is under HL_e2emega_1 AND HL_e2emega_over.
+  await frame.locator('[id="3"] mark.HL_e2emega_over.HL_e2emega_1').first().click();
+  for (const key of ['hl:HL_e2emega_1', 'hl:HL_e2emega_over']) {
+    await expect(card(key), key).toHaveClass(/is-expanded/, { timeout: 10000 });
+    await expect(card(key), key).toHaveClass(/is-pinned/);
+  }
+  await expect.poll(litBands, { message: 'both bands lit' }).toBeGreaterThanOrEqual(2);
+  // No "Hyperlights" heading: every card here is one annotation, already labelled.
+  await expect(card('hl:HL_e2emega_1').locator('.highlights-section > h1')).toBeHidden();
+
+  // A footnote marker inside a highlight: the footnote AND the highlight.
+  await frame.locator(`sup#${fnIdOf(1)}`).click();
+  for (const key of [`fn:${fnIdOf(1)}`, 'hl:HL_e2emega_overfn']) {
+    await expect(card(key), key).toHaveClass(/is-expanded/, { timeout: 10000 });
+    await expect(card(key), key).toHaveClass(/is-pinned/);
+  }
+  // ...and the previous spot's cards are no longer the lit ones.
+  await expect(card('hl:HL_e2emega_over')).not.toHaveClass(/is-pinned/);
 });
 
 test('a footnote card edits in place with the pencil and the edit reaches Postgres', async ({ page }) => {
@@ -806,7 +929,9 @@ test('a hypercite INSIDE a footnote: following it keeps the footnote open, and t
   await page.waitForTimeout(800);
   expect(await frame.evaluate(() => document.body.classList.contains('mega-rail-collapsed')), 'A keeps its rail').toBe(false);
   await expect(fn5).toHaveClass(/is-expanded/);
-  // A band leaves from the ↗ in the CARD (its line, inside A's rail) into B's passage.
+  // A band leaves from the ↗ in the CARD (its line, inside A's rail) into B's passage — while
+  // that line shows in the rail (scrolled out of it, there is no band).
+  await arrow.scrollIntoViewIfNeeded();
   await expect.poll(() => page.evaluate((hc) => {
     const f = document.querySelector('iframe.mega-frame');
     const doc = f.contentDocument;
@@ -906,12 +1031,54 @@ async function openCitation(page, frame, fromLevel, ref, expectText) {
   await waitForReference(frame, ref);
   await cite.click();
   const level = fromLevel + 1;
-  const card = frame.locator(`.mega-rail-col[data-level="${level}"] .mega-card[data-mega-key="cit:${ref}"]`);
+  // Keyed per occurrence (cit:<work>@<node>~<n>); a note cites it once.
+  const card = frame.locator(`.mega-rail-col[data-level="${level}"] .mega-card[data-mega-key^="cit:${ref}@"]`);
   await expect(card).toBeVisible({ timeout: 10000 });
   await expect(card.locator('.mega-card-body')).toContainText(expectText);
   // It ends up on screen, not somewhere off to the right (the row scrolls smoothly — poll).
   await expect.poll(() => inViewH(page, frame, `.mega-rail-col[data-level="${level}"]`), { timeout: 4000 }).toBe(true);
 }
+
+test('a work cited four times gets four cards, each banded to and taking you to ITS place', async ({ page }) => {
+  const { frame } = await openMega(page);
+  await expect.poll(() => cardCount(frame, 'footnote'), { timeout: BUDGET.wholeBookListed }).toBe(FOOTNOTES);
+  const keys = () => frame.evaluate((ref) => [...document.querySelectorAll('.mega-rail-col[data-level="0"] .mega-card')]
+    .map((c) => c.dataset.megaKey).filter((k) => k.startsWith(`cit:${ref}`)), REPEAT_CITATION_REF);
+  // One card per citation, in text order — keyed by the work alone they were ONE card, tied to
+  // whichever occurrence rendered first.
+  await expect.poll(keys, { timeout: 15000 }).toEqual(
+    ['11~0', '13~0', '13~1', '17~0'].map((at) => `cit:${REPEAT_CITATION_REF}@${at}`));
+  for (const card of await frame.locator(`.mega-rail-col[data-level="0"] .mega-card[data-mega-key^="cit:${REPEAT_CITATION_REF}@"] .mega-card-summary`).all()) {
+    await expect(card).toContainText('The Making of the English Working Class');
+  }
+
+  // Each band ends at its OWN citation: with paragraph 13 on screen, 13's two cards are banded,
+  // each from its own link (the second starts on the second link, not the first).
+  await frame.evaluate(() => document.getElementById('13').scrollIntoView({ block: 'center' }));
+  const bandStarts = () => frame.evaluate((ref) => {
+    const svg = document.querySelector('.mega-rail-bands').getBoundingClientRect();
+    const links = [...document.querySelectorAll(`[id="13"] a.in-text-citation[href="#${ref}"]`)].map((a) => {
+      const r = a.getClientRects(); const last = r[r.length - 1]; return { right: last.right, top: last.top, bottom: last.bottom };
+    });
+    return [0, 1].map((n) => {
+      const path = document.querySelector(`.mega-rail-bands path.mega-link-band[data-band-id="cit:${ref}@13~${n}"]`);
+      if (!path) return 'no band';
+      const [, x, y] = /^M\s*([-\d.]+)[\s,]+([-\d.]+)/.exec(path.getAttribute('d'));
+      const px = Number(x) + svg.left; const py = Number(y) + svg.top;
+      return links.findIndex((l) => Math.abs(l.right - px) <= 4 && py >= l.top - 1 && py <= l.bottom + 1);
+    });
+  }, REPEAT_CITATION_REF);
+  await expect.poll(bandStarts, { timeout: 10000, message: 'each of paragraph 13\'s cards bands from its own link' }).toEqual([0, 1]);
+
+  // Clicking paragraph 17's card brings paragraph 17's citation level with it — not the first.
+  await frame.evaluate(() => document.getElementById('1').scrollIntoView({ block: 'start' }));
+  const key17 = `cit:${REPEAT_CITATION_REF}@17~0`;
+  await frame.locator(`.mega-rail-col[data-level="0"] .mega-card[data-mega-key="${key17}"] .mega-card-head`).click();
+  await expect.poll(async () => {
+    const r = await alignment(frame, key17, `.main-content [id="17"] a.in-text-citation`);
+    return r.onScreen && r.off !== null && r.off <= 12 ? 'level' : JSON.stringify(r);
+  }, { timeout: 10000, message: 'paragraph 17\'s citation level with its card' }).toBe('level');
+});
 
 test('citations open their reference at every depth: in a footnote, and three columns deep either way round', async ({ page }) => {
   const { frame } = await openMega(page);
@@ -947,7 +1114,7 @@ test('"Open source" from a citation in a footnote opens the book to the right; t
   const fn3 = frame.locator('.mega-rail-col[data-level="0"] .mega-card[data-mega-key="fn:Fn1790000000003_e2e0003"]');
   await fn3.locator('.mega-card-head').click();
   await openCitation(page, frame, 0, FN_CITATION_REF, 'The Accumulation of Capital');
-  const open = frame.locator(`.mega-rail-col[data-level="1"] .mega-card[data-mega-key="cit:${FN_CITATION_REF}"] a.citation-source-link`);
+  const open = frame.locator(`.mega-rail-col[data-level="1"] .mega-card[data-mega-key^="cit:${FN_CITATION_REF}@"] a.citation-source-link`);
   await expect(open).toBeVisible({ timeout: 10000 });
   await open.click();
 
@@ -957,7 +1124,7 @@ test('"Open source" from a citation in a footnote opens the book to the right; t
   expect(await frame.evaluate(() => document.body.classList.contains('mega-rail-collapsed')), 'A keeps its footnote open').toBe(false);
   await expect(fn3).toHaveClass(/is-expanded/);
   await expect(frame.locator('.mega-rail-col[data-level="1"]')).toBeVisible();
-  const citCard = frame.locator(`.mega-rail-col[data-level="1"] .mega-card[data-mega-key="cit:${FN_CITATION_REF}"]`);
+  const citCard = frame.locator(`.mega-rail-col[data-level="1"] .mega-card[data-mega-key^="cit:${FN_CITATION_REF}@"]`);
   await expect(citCard).not.toHaveClass(/is-expanded/);
   // Folded, a citation card shows the reference itself — not just the "1913" the text shows.
   await expect(citCard.locator('.mega-card-summary')).toContainText('Rosa Luxemburg, The Accumulation of Capital (1913).');
@@ -971,7 +1138,7 @@ test('"Open source" from a citation in a footnote opens the book to the right; t
   }), { timeout: 4000, message: 'B is scrolled into view' }).toBe(true);
 });
 
-test('a passage split into pieces by a partial overlap gets ONE band per hypercite', async ({ page }) => {
+test('a passage split into pieces by a partial overlap gets ONE band per hypercite, from its first line', async ({ page }) => {
   // B line 5 is cited whole (WIDE) with a sentence inside it cited on its own (NARROW): it renders
   // as three <u> — WIDE, the overlap (both ids), WIDE again. The rail used to draw a band per
   // piece: three lines into WIDE's card, which read as three citations.
@@ -980,15 +1147,19 @@ test('a passage split into pieces by a partial overlap gets ONE band per hyperci
   const bandsFor = (key) => frame.locator(`.mega-rail-bands path.mega-link-band[data-band-id="${key}"]`);
   await expect.poll(() => bandsFor(`hc:${HYPERCITE_WIDE}`).count(), { timeout: 10000 }).toBe(1);
   await expect(bandsFor(`hc:${HYPERCITE_NARROW}`)).toHaveCount(1);
-  // The one WIDE band grows out of the END of the passage (its last piece), not its first.
-  const gap = await frame.evaluate((key) => {
-    const parts = [...document.querySelectorAll('p[id="5"] u')];
-    const rects = parts[parts.length - 1].getClientRects();
-    const end = rects[rects.length - 1];
-    const band = document.querySelector(`.mega-rail-bands path.mega-link-band[data-band-id="${key}"]`).getBBox();
-    return Math.round(Math.abs(band.x - end.right));
+  // The one WIDE band starts at the END OF THE PASSAGE'S FIRST LINE of text (where you start
+  // reading it; the line's own ragged edge, not the column's) — it used to come out of the end
+  // of the last piece. The band path opens with "M x y": its first point.
+  const start = await frame.evaluate((key) => {
+    const first = document.querySelector('p[id="5"] u').getClientRects()[0];
+    const svg = document.querySelector('.mega-rail-bands').getBoundingClientRect();
+    const d = document.querySelector(`.mega-rail-bands path.mega-link-band[data-band-id="${key}"]`).getAttribute('d');
+    const [, x, y] = /^M\s*([-\d.]+)[\s,]+([-\d.]+)/.exec(d);
+    return { dx: Math.abs(Number(x) + svg.left - first.right), y: Number(y) + svg.top, top: first.top, bottom: first.bottom };
   }, `hc:${HYPERCITE_WIDE}`);
-  expect(gap, 'band starts where the passage ends').toBeLessThanOrEqual(8);
+  expect(start.dx, 'band starts at the end of the first line').toBeLessThanOrEqual(4);
+  expect(start.y, 'on the first line').toBeGreaterThanOrEqual(start.top - 1);
+  expect(start.y, 'on the first line').toBeLessThanOrEqual(start.bottom + 1);
 });
 
 test('a passage cited by several books opens every card and connects to the citer already open', async ({ page }) => {
@@ -1004,6 +1175,12 @@ test('a passage cited by several books opens every card and connects to the cite
   // Both hypercites under the segment get their card (each lists its citers).
   await expect(frameB.locator(`.mega-card.is-expanded[data-mega-key="hc:${HYPERCITE_POLY}"]`)).toBeVisible({ timeout: 10000 });
   await expect(frameB.locator(`.mega-card.is-expanded[data-mega-key="hc:${HYPERCITE_OVER}"]`)).toBeVisible({ timeout: 10000 });
+  // Its "Cited By" stays, as a small bold label rather than the container's big heading.
+  const citedBy = frameB.locator('.mega-card.is-expanded .hypercites-section h1').first();
+  await expect(citedBy).toHaveText('Cited By');
+  const font = await citedBy.evaluate((el) => ({ size: parseFloat(getComputedStyle(el).fontSize), weight: Number(getComputedStyle(el).fontWeight) }));
+  expect(font.size, 'small').toBeLessThan(17);
+  expect(font.weight, 'bold').toBeGreaterThanOrEqual(600);
   await page.waitForTimeout(1200);
   // Cited by A (open, to the left) and C (not open): pairs with A, C never opens.
   await expect(page.locator('.mega-col')).toHaveCount(2);
