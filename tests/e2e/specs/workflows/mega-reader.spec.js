@@ -580,11 +580,26 @@ test('the ↗ opens its card; the card opens the cited book as a column with a c
   await expect(frame.locator(`.mega-rail-col[data-level="0"] .mega-card[data-mega-key="hcc:/${BOOK_B}#${HYPERCITE}"] .mega-card-summary`))
     .toContainText('Cited from B.');
   await expect.poll(bandStart, { timeout: 5000, message: 'open: the band runs via the card' }).toBeGreaterThan(0);
+  // Nothing open in the rail: the band layer is whole.
+  const clip = () => page.evaluate(() => document.querySelector('.mega-cross-svg').style.clipPath || '');
+  expect(await clip()).toBe('');
   await frame.locator('.mega-rail-toggle').click();
   await expect.poll(railW).toBeLessThan(50);
   // Clicking an annotation in A's text brings its rail back.
   await frame.locator('.main-content sup[fn-count-id]').first().click();
   await expect.poll(() => frame.evaluate(() => document.body.classList.contains('mega-rail-collapsed'))).toBe(false);
+  // An OPEN footnote sits on top of the bands: the band layer gets a hole exactly over its card.
+  const fnCard = frame.locator('.mega-rail-col[data-level="0"] .mega-card.mega-kind-footnote.is-expanded').first();
+  await expect(fnCard).toBeVisible({ timeout: 10000 });
+  await expect.poll(async () => {
+    const c = await clip();
+    const box = await fnCard.boundingBox();
+    if (!box) return 'no card box';
+    // The browser normalises the path's spacing ("M 881 126 h 279 v 178 …"); the first box is the page.
+    const holes = [...c.matchAll(/M\s*(-?\d+)\s+(-?\d+)\s*h\s*(\d+)\s*v\s*(\d+)/g)].map((h) => h.slice(1).map(Number));
+    return holes.some(([x, y, w, h]) => Math.abs(x - box.x) < 3 && Math.abs(x + w - (box.x + box.width)) < 3 && y <= box.y + 3 && y + h >= Math.min(box.y + box.height, 720) - 3)
+      ? 'card cut out' : JSON.stringify({ holes, box });
+  }, { timeout: 5000 }).toBe('card cut out');
 
   await page.locator('.mega-col').nth(1).locator('.mega-col-close').click();
   await expect(page.locator('.mega-col')).toHaveCount(1);

@@ -363,6 +363,12 @@ function railCardFor(frame: HTMLIFrameElement, el: Element, hc: string): Element
   return null;
 }
 
+function cardOnScreen(frame: HTMLIFrameElement, card: Element): boolean {
+  const r = card.getBoundingClientRect();
+  const h = frame.contentWindow?.innerHeight || frame.getBoundingClientRect().height;
+  return r.bottom > 0 && r.top < h;
+}
+
 /** A card's right edge as the band's leader, clipped to what the frame shows. */
 function cardEdge(frame: HTMLIFrameElement, card: Element): LineBox {
   const r = card.getBoundingClientRect();
@@ -371,6 +377,49 @@ function cardEdge(frame: HTMLIFrameElement, card: Element): LineBox {
   const top = Math.max(0, r.top);
   const bottom = Math.max(top + 1, Math.min(h, r.bottom));
   return { x: f.left + r.right, top: f.top + top, bottom: f.top + bottom };
+}
+
+/**
+ * Open notes sit ON TOP of the cross-column bands. The left book's rail lies between the two
+ * books, and once a footnote / highlight is open in it (an expanded card, or a column opened
+ * from one) the bands leaving column 0's cards ran straight over that content. The band layer is
+ * the host's (above every frame), so it is clipped instead: an even-odd clip path with a hole
+ * for each open note in `frame`, recomputed on every redraw. Hypercite / citation cards are not
+ * cut out — the bands start from them.
+ */
+function cutOutOpenNotes(svg: SVGSVGElement, frame: HTMLIFrameElement): void {
+  const doc = frame.contentDocument;
+  const holes: DOMRect[] = [];
+  if (doc && !doc.body.classList.contains('mega-rail-collapsed')) {
+    const f = frame.getBoundingClientRect();
+    // A nested column's hole runs the column's full height, its header row included.
+    const colTop = (frame.closest('.mega-col') as HTMLElement | null)?.getBoundingClientRect().top ?? f.top;
+    const open = doc.querySelectorAll(
+      '.mega-rail-col:not([data-level="0"]), .mega-rail-col[data-level="0"] .mega-card.is-expanded:is(.mega-kind-footnote, .mega-kind-highlight)',
+    );
+    for (const el of open) {
+      const r = el.getBoundingClientRect();
+      // A nested column is cut out top to bottom (the rail's chip row above it included), and
+      // with the gap on its left, where its own bands run.
+      const whole = el.classList.contains('mega-rail-col');
+      const gap = whole ? parseFloat(getComputedStyle(el).marginLeft) || 0 : 0;
+      const left = Math.max(f.left, f.left + r.left - gap);
+      const right = Math.min(f.right, f.left + r.right);
+      const top = whole ? colTop : Math.max(f.top, f.top + r.top);
+      const bottom = whole ? f.bottom : Math.min(f.bottom, f.top + r.bottom);
+      if (right > left && bottom > top) holes.push(new DOMRect(left, top, right - left, bottom - top));
+    }
+  }
+  if (!holes.length) {
+    if (svg.style.clipPath) svg.style.clipPath = '';
+    return;
+  }
+  const o = svg.getBoundingClientRect();
+  const W = Math.ceil(o.width);
+  const H = Math.ceil(o.height);
+  const box = (r: DOMRect): string =>
+    `M${Math.round(r.left - o.left)} ${Math.round(r.top - o.top)}h${Math.round(r.width)}v${Math.round(r.height)}h${-Math.round(r.width)}Z`;
+  svg.style.clipPath = `path(evenodd, "M0 0H${W}V${H}H0Z${holes.map(box).join('')}")`;
 }
 
 /** The hypercite id an ↗ points at (`…#hypercite_…`), or null. */
@@ -423,25 +472,29 @@ function rebuildCrossBands(): void {
       while (col.svg.firstChild) col.svg.removeChild(col.svg.firstChild);
       return;
     }
-    col.overlay = createBandOverlay(col.svg, () => {
+    const svg = col.svg;
+    col.overlay = createBandOverlay(svg, () => {
+      cutOutOpenNotes(svg, from.frame);
       const pairs = scanPairs(from, col).filter((p) => p.left[0]!.isConnected && p.right[0]!.isConnected);
       if (!pairs.length) return null;
       return {
         leftX: from.frame.getBoundingClientRect().right,
         rightX: col.frame.getBoundingClientRect().left,
-        pairs: pairs.map((p) => {
+        pairs: pairs.flatMap((p) => {
           // The left book's notes rail sits BETWEEN the two books: while it is open the band
           // leaves from this hypercite's CARD (the frame's own band already runs text → card),
           // never across the rail over its footnotes and notes. Rail minimised → text to text.
+          // A card scrolled out of the rail has no band (one from the frame's edge points nowhere).
           const card = railCardFor(from.frame, p.left[0]!, p.hc);
-          return {
+          if (card && !cardOnScreen(from.frame, card)) return [];
+          return [{
             id: p.hc,
             a: card ? frameRect(from.frame, [card]) : frameRect(from.frame, p.left),
             b: frameRect(col.frame, p.right),
             state: col.activeHc ? (p.hc === col.activeHc ? 'active' : 'muted') : 'active',
             leader: card ? cardEdge(from.frame, card) : lineBox(from.frame, p.left[p.left.length - 1]!, 'end'),
             trailer: lineBox(col.frame, p.right[0]!, 'start'),
-          };
+          }];
         }),
       };
     }, {

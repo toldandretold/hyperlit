@@ -150,12 +150,11 @@ body.mega-embed.mega-rail-collapsed .mega-rail-chip { display: none; }
 body.mega-embed.mega-rail-collapsed .mega-rail-chips {
   position: absolute;
   top: 50%;
-  left: 4px;
+  left: 3px;
   transform: translateY(-50%);
   padding: 0;
   border-bottom: 0;
 }
-body.mega-embed.mega-rail-collapsed .mega-rail-toggle { transform: rotate(180deg); }
 /* The text stays centred and clear of the strip on both sides (the reader's width choice kept). */
 body.mega-embed.mega-rail-collapsed .reader-content-wrapper {
   max-width: min(var(--mega-text-keep), calc(100vw - 2 * var(--mega-rail-strip) - 2.5rem)) !important;
@@ -173,7 +172,16 @@ body.mega-embed .mega-rail-toggle {
   border-radius: 0.35rem;
   cursor: pointer;
 }
-body.mega-embed .mega-rail-toggle:hover { color: var(--color-text); }
+body.mega-embed .mega-rail-toggle:hover { color: var(--color-text); border-color: var(--color-text-secondary); }
+/* Minimised, the toggle is the only thing on the strip — make it read as a button, not a speck. */
+body.mega-embed.mega-rail-collapsed .mega-rail-toggle {
+  width: 1.9rem;
+  height: 2.6rem;
+  color: var(--color-text);
+  background: var(--color-background);
+  border-color: var(--color-text-secondary);
+  box-shadow: 0 1px 4px color-mix(in srgb, var(--color-text) 15%, transparent);
+}
 body.mega-embed .mega-rail-toggle:focus-visible { outline: 2px solid var(--color-accent); outline-offset: 2px; }
 
 /* Filter chips */

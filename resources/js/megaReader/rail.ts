@@ -50,6 +50,13 @@ import {
 } from './protocol';
 
 const FILE = 'megaReader/rail.ts';
+
+const TOGGLE_SVG = (paths: string): string =>
+  `<svg viewBox="0 0 20 16" width="16" height="13" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M10 2v12"/>${paths}</svg>`;
+/** ←|→ : open the panel out. */
+const TOGGLE_EXPAND_SVG = TOGGLE_SVG('<path d="M7 8H1.5M3.5 5.5 1 8l2.5 2.5M13 8h5.5M16.5 5.5 19 8l-2.5 2.5"/>');
+/** →|← : fold it in. */
+const TOGGLE_MINIMISE_SVG = TOGGLE_SVG('<path d="M1 8h6M4.5 5.5 7 8l-2.5 2.5M19 8h-6M15.5 5.5 13 8l2.5 2.5"/>');
 const FILTER_KEY = 'mega_rail_filters';
 const RAIL_WIDTH_KEY = 'mega_rail_width';
 
@@ -674,10 +681,12 @@ export function initMegaRail(): void {
   const toggle = document.createElement('button');
   toggle.type = 'button';
   toggle.className = 'mega-rail-toggle';
-  toggle.textContent = '⟩';
   chips.appendChild(toggle);
   const syncToggle = (): void => {
     const min = document.body.classList.contains('mega-rail-collapsed');
+    // Not a sidebar arrow (the panel isn't at the page's edge): arrows pointing OUT from a
+    // centre line to expand it, IN to it to minimise.
+    toggle.innerHTML = min ? TOGGLE_EXPAND_SVG : TOGGLE_MINIMISE_SVG;
     toggle.setAttribute('aria-expanded', String(!min));
     toggle.title = min ? 'Show notes' : 'Minimise notes';
     toggle.setAttribute('aria-label', toggle.title);
