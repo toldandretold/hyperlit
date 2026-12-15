@@ -32,8 +32,14 @@ body.mega-host {
   display: flex;
   flex-direction: column;
   min-height: 0;
+  /* Never wider than its basis: a flex item's automatic minimum is its min-content width, and a
+     citation carrying a long URL (or a long shelf name in a <select>) has a min-content width of
+     hundreds of px — the library grew to half the screen. Its entries wrap instead. */
+  min-width: 0;
   border-right: 1px solid var(--border-faint);
 }
+#mega-library :is(.mega-lib-body, .mega-lib-list, .mega-lib-field, .mega-lib-search, select, input) { min-width: 0; max-width: 100%; }
+.mega-lib-item, .mega-lib-item > span { min-width: 0; overflow-wrap: anywhere; }
 body.mega-lib-collapsed #mega-library { flex-basis: 40px !important; }
 body.mega-lib-collapsed #mega-lib-resize { display: none; }
 #mega-lib-resize { left: 100%; }

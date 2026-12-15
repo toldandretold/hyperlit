@@ -66,6 +66,11 @@ class SeedE2eMegaReader extends Command
     /** A passage of A (line 9) cited BACK by B and C — hypercites run in both directions. */
     public const HYPERCITE_BACK = 'hypercite_e2emegaback';
 
+    /** A passage DEEP in A (line 901, chunk 9 — never in the first chunk), cited from C. */
+    public const HYPERCITE_DEEP = 'hypercite_e2emegadeep';
+
+    public const DEEP_LINE = 901;
+
     /** An author-date citation inside the first highlight's note (a sub-book). */
     public const CITATION_REF = 'Ref1790000000000_e2ec';
 
@@ -428,6 +433,12 @@ class SeedE2eMegaReader extends Command
             '/'.self::BOOK_C.'#'.self::HYPERCITE_BACK,
         ], 'poly'));
 
+        $deepNode = "{$book}_e2emega_".self::DEEP_LINE;
+        $deepText = 'Paragraph '.self::DEEP_LINE.' of the mega-reader fixture';
+        $db->table('hypercites')->insert($this->hyperciteRow($user, $book, self::HYPERCITE_DEEP, $deepNode, 0, mb_strlen($deepText), $deepText, [
+            '/'.self::BOOK_C.'#'.self::HYPERCITE_DEEP,
+        ], 'couple'));
+
         $this->line("  ✓ {$book} (".self::NODES.' nodes, '.count($fnRows).' footnotes, '.count(self::HIGHLIGHTS).' highlights)');
     }
 
@@ -522,6 +533,7 @@ class SeedE2eMegaReader extends Command
             $this->node($book, 4, '<p id="4" data-node-id="'.$book.'_e2emega_4">C cites A as well.<a id="'.self::HYPERCITE_BACK.'" href="/'.self::BOOK_A.'#'.self::HYPERCITE_BACK.'" class="open-icon">↗</a></p>'),
             $this->node($book, 5, '<p id="5" data-node-id="'.$book.'_e2emega_5">C cites a whole passage of B.<a id="'.self::HYPERCITE_WIDE.'" href="/'.self::BOOK_B.'#'.self::HYPERCITE_WIDE.'" class="open-icon">↗</a></p>'),
             $this->node($book, 6, '<p id="6" data-node-id="'.$book.'_e2emega_6">And one sentence inside it.<a id="'.self::HYPERCITE_NARROW.'" href="/'.self::BOOK_B.'#'.self::HYPERCITE_NARROW.'" class="open-icon">↗</a></p>'),
+            $this->node($book, 7, '<p id="7" data-node-id="'.$book.'_e2emega_7">C cites a passage deep in A.<a id="'.self::HYPERCITE_DEEP.'" href="/'.self::BOOK_A.'#'.self::HYPERCITE_DEEP.'" class="open-icon">↗</a></p>'),
         ]);
         $this->line("  ✓ {$book} (cites B via ".self::HYPERCITE_POLY.')');
     }

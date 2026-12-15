@@ -47,6 +47,7 @@ const DEEP_CITATION_REF = 'Ref1790000000001_e2ed';
 const FN_CITATION_REF = 'Ref1790000000002_e2ef';
 const NOTE_FN_CITATION_REF = 'Ref1790000000003_e2eg';
 const HYPERCITE_NARROW = 'hypercite_e2emeganarrow';
+const HYPERCITE_DEEP = 'hypercite_e2emegadeep';
 // Mirrors SeedE2eMegaReader: a footnote on every paragraph divisible by 2 or 3 (lines 2..1100).
 const FOOTNOTES = 733;
 
@@ -439,10 +440,9 @@ test('highlighting inside a footnote card opens a nested column in edit mode; �
   await expect(frame.locator('.mega-rail-col')).toHaveCount(1);
 });
 
-test('a highlight card IS the container\'s content: same computed styles, and its delete works', async ({ page, context }) => {
+test('a highlight card IS the container\'s content (less the quoted passage): same computed styles, and its delete works', async ({ page, context }) => {
   const PROPS = ['display', 'font-size', 'margin-left', 'padding-top', 'background-color', 'color', 'position', 'border-top-width'];
   const SELECTORS = [
-    'blockquote.highlight-text',
     '.author',
     '.hl-visibility-control',
     '.hl-visibility-control .visibility-trigger',
@@ -471,11 +471,16 @@ test('a highlight card IS the container\'s content: same computed styles, and it
 
   const { frame } = await openMega(page);
   const card = frame.locator('.mega-rail-col[data-level="0"] .mega-card[data-mega-key="hl:HL_e2emega_1"]');
+  // Compact, the card says what the highlight ADDS — its note — not the passage it marks
+  // (that is right there in the text, banded to the card).
+  await expect(card.locator('.mega-card-summary')).toHaveText('Annotation on paragraph 3.', { timeout: 15000 });
   await card.locator('.mega-card-head').click();
   await expect(card.locator('.highlight-annotation .sub-book-content .chunk > p')).toBeVisible({ timeout: 15000 });
   const actual = await styles(card.locator('.highlights-section').first());
   for (const sel of SELECTORS) expect(expected[sel], `${sel} renders in the container`).not.toBeNull();
   expect(actual).toEqual(expected);
+  // The quoted passage is the container's, but the card leaves it out.
+  await expect(card.locator('blockquote.highlight-text')).toBeHidden();
 
   // Delete from the card: the container's confirm, then the card goes and the server agrees.
   const doomed = frame.locator('.mega-rail-col[data-level="0"] .mega-card[data-mega-key="hl:HL_e2emega_2"]');
@@ -527,7 +532,7 @@ const inView = (frame, selector) => frame.evaluate((sel) => {
   return r.bottom > 0 && r.top < window.innerHeight;
 }, selector);
 
-test('the ↗ opens its card; the card opens the cited book as a column with a cross band, its panels kept; ✕ closes it', async ({ page }) => {
+test('the ↗ opens its card; the card opens the cited book as a column with a cross band and folds away; ✕ closes it', async ({ page }) => {
   const { frame } = await openMega(page);
   const arrow = frame.locator(`a#${HYPERCITE}`);
   await expect(arrow).toBeVisible({ timeout: 15000 });
@@ -552,12 +557,14 @@ test('the ↗ opens its card; the card opens the cited book as a column with a c
   await expect.poll(() => bandCount(page), { timeout: 10000 }).toBe(3);
   await expect(page.locator('.mega-cross-svg path.mega-cross-band.is-active')).toHaveCount(1);
 
-  // The panels it was opened FROM stay open (the card that opened B is still there, pinned);
-  // the new book starts compact, text only, until something in it is clicked.
-  await page.waitForTimeout(800);
-  expect(await frame.evaluate(() => document.body.classList.contains('mega-rail-collapsed')), 'A keeps its panels').toBe(false);
-  await expect(frame.locator('.mega-card.is-expanded.is-pinned a.see-in-source-btn')).toBeVisible();
+  // The hypercite card has done its job: it folds away, and with no footnote / highlight open
+  // A's whole rail folds — the band runs straight from A's text to B's. B starts compact too.
+  await expect.poll(() => frame.evaluate(() => document.body.classList.contains('mega-rail-collapsed')), { message: 'A\'s rail folds' }).toBe(true);
+  await expect(frame.locator('.mega-card.mega-kind-hypercite.is-expanded')).toHaveCount(0);
   await expect.poll(() => frameB.evaluate(() => document.body.classList.contains('mega-rail-collapsed'))).toBe(true);
+  // Clicking an annotation in A's text brings its rail back.
+  await frame.locator('.main-content sup[fn-count-id]').first().click();
+  await expect.poll(() => frame.evaluate(() => document.body.classList.contains('mega-rail-collapsed'))).toBe(false);
 
   await page.locator('.mega-col').nth(1).locator('.mega-col-close').click();
   await expect(page.locator('.mega-col')).toHaveCount(1);
@@ -618,6 +625,30 @@ test('two books already connected: clicking either end lights the band, it never
   await frame.locator(`a#${HYPERCITE}`).click();
   await page.waitForTimeout(1000);
   await expect(page.locator('.mega-col')).toHaveCount(2);
+});
+
+test('"See in source text" lands ON the cited passage, even deep in a long book', async ({ page }) => {
+  // C cites a passage on A's line 901 (chunk 9 — far outside the first chunk A ships), and
+  // the reader has been in A before: a saved place elsewhere (line 300) must not win.
+  await page.addInitScript(([book]) => {
+    try { localStorage.setItem(`scrollPosition_${book}`, JSON.stringify({ elementId: '300', savedAt: Date.now() })); } catch { /* no storage */ }
+  }, [BOOK_A]);
+  const { frame: frameC } = await openMega(page, BOOK_C);
+  const arrow = frameC.locator(`a#${HYPERCITE_DEEP}`);
+  await expect(arrow).toBeVisible({ timeout: 15000 });
+  await viaCard(page, frameC, arrow, 'a.see-in-source-btn');
+  await expect(page.locator('.mega-col')).toHaveCount(2, { timeout: 10000 });
+  const frameA = await frameOf(page, BOOK_A);
+  await expect.poll(() => inView(frameA, `u#${HYPERCITE_DEEP}`), { timeout: 15000, message: 'A opened at the cited passage' }).toBe(true);
+  // ...and STAYS there while the columns settle: a column that changes width (a rail opening
+  // beside it, mega:need, a window resize) reflows every paragraph above the passage.
+  const vp = page.viewportSize();
+  await page.setViewportSize({ width: vp.width - 300, height: vp.height });
+  await page.waitForTimeout(400);
+  await page.setViewportSize(vp);
+  await page.waitForTimeout(2500);
+  expect(await inView(frameA, `u#${HYPERCITE_DEEP}`), 'still on the passage after settling').toBe(true);
+  await expect.poll(() => bandCount(page), { timeout: 10000 }).toBeGreaterThan(0);
 });
 
 test('a cited underline opens its card; the card opens its citer to the right, joined by a band', async ({ page }) => {
@@ -724,9 +755,10 @@ test('citations open their reference at every depth: in a footnote, and three co
   await openCitation(page, frame, 1, NOTE_FN_CITATION_REF, 'The Great Transformation');
 });
 
-test('"Open source" from a citation in a footnote opens the book to the right and keeps both panels open', async ({ page }) => {
-  // book → footnote 3 → its citation → "Open source": the footnote and citation panels stay,
-  // the cited book joins to the right (they used to collapse the moment it opened).
+test('"Open source" from a citation in a footnote opens the book to the right; the footnote stays, the citation folds', async ({ page }) => {
+  // book → footnote 3 → its citation → "Open source": the footnote is part of the reading and
+  // stays open (with its column); the citation card has done its job and folds away. The cited
+  // book joins to the right.
   const { frame } = await openMega(page);
   const fn3 = frame.locator('.mega-rail-col[data-level="0"] .mega-card[data-mega-key="fn:Fn1790000000003_e2e0003"]');
   await fn3.locator('.mega-card-head').click();
@@ -738,9 +770,13 @@ test('"Open source" from a citation in a footnote opens the book to the right an
   await expect(page.locator('.mega-col')).toHaveCount(2, { timeout: 10000 });
   await frameOf(page, BOOK_B);
   await page.waitForTimeout(800);
-  expect(await frame.evaluate(() => document.body.classList.contains('mega-rail-collapsed')), 'A keeps its panels').toBe(false);
+  expect(await frame.evaluate(() => document.body.classList.contains('mega-rail-collapsed')), 'A keeps its footnote open').toBe(false);
   await expect(fn3).toHaveClass(/is-expanded/);
-  await expect(frame.locator(`.mega-rail-col[data-level="1"] .mega-card[data-mega-key="cit:${FN_CITATION_REF}"]`)).toBeVisible();
+  await expect(frame.locator('.mega-rail-col[data-level="1"]')).toBeVisible();
+  const citCard = frame.locator(`.mega-rail-col[data-level="1"] .mega-card[data-mega-key="cit:${FN_CITATION_REF}"]`);
+  await expect(citCard).not.toHaveClass(/is-expanded/);
+  // Folded, a citation card shows the reference itself — not just the "1913" the text shows.
+  await expect(citCard.locator('.mega-card-summary')).toContainText('Rosa Luxemburg, The Accumulation of Capital (1913).');
   // B sits to the RIGHT of A, and the row scrolls to show it.
   const order = await page.evaluate(() => [...document.querySelectorAll('.mega-col iframe')].map((f) => f.src.split('/').pop().split(/[?#]/)[0]));
   expect(order).toEqual([BOOK_A, BOOK_B]);
@@ -823,6 +859,27 @@ test('the page wears the framed reader\'s theme and follows it', async ({ page }
     frame.evaluate(() => getComputedStyle(document.body).backgroundColor),
   ]);
   expect(hostBg).toBe(frameBg);
+});
+
+test('the library keeps its width: a citation with a long URL wraps instead of widening it', async ({ page }) => {
+  await openMega(page);
+  const before = await page.locator('#mega-library').evaluate((el) => el.getBoundingClientRect().width);
+  await page.evaluate(() => {
+    const list = document.getElementById('mega-lib-list');
+    const btn = document.createElement('button');
+    btn.type = 'button';
+    btn.className = 'mega-lib-item';
+    const t = document.createElement('span');
+    t.className = 'mega-lib-item-title';
+    t.textContent = `Forbes. "Billionaires." http://www.forbes.com/billionaires/#p_1_s_a0_Technology${'%20'.repeat(120)}All%20Countries (accessed 2012).`;
+    btn.appendChild(t);
+    list.prepend(btn);
+  });
+  const after = await page.locator('#mega-library').evaluate((el) => el.getBoundingClientRect().width);
+  expect(Math.abs(after - before), `library ${before}px → ${after}px`).toBeLessThan(2);
+  const item = await page.locator('#mega-lib-list .mega-lib-item').first().evaluate((el) => ({ w: el.scrollWidth, cw: el.clientWidth, h: el.getBoundingClientRect().height }));
+  expect(item.w, 'the entry does not overflow sideways').toBeLessThanOrEqual(item.cw + 1);
+  expect(item.h, 'it runs onto several lines').toBeGreaterThan(40);
 });
 
 test('panels drag-resize and the width persists', async ({ page }) => {

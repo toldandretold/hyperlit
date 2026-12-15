@@ -66,7 +66,7 @@ interface Entry {
   id: string;
   /** Reading order: the anchor node's startLine (Infinity when unknown). */
   order: number;
-  /** IndexedDB record, when the annotation has one (highlights, hypercites, footnotes). */
+  /** IndexedDB record, when the annotation has one (highlights, hypercites, footnotes, citations' bibliography entries). */
   record: Rec | null;
   /** Rendered anchor elements in this column's scope. */
   els: Set<Element>;
@@ -193,6 +193,8 @@ class Column {
   readonly svg: SVGSVGElement;
   readonly overlay: BandOverlay;
   readonly entries = new Map<string, Entry>();
+  /** This book's bibliography (referenceId → record): a citation card shows the reference itself. */
+  private readonly bib = new Map<string, Rec>();
   private readonly elKeys = new WeakMap<Element, string[]>();
   private readonly visible = new Set<Element>();
   private readonly io: IntersectionObserver;
@@ -319,6 +321,7 @@ class Column {
       };
       this.entries.set(key, entry);
     }
+    if (kind === 'citation' && !entry.record) entry.record = this.bib.get(id) || null;
     return entry;
   }
 
@@ -337,11 +340,14 @@ class Column {
         const db = await openDatabase();
         mark(`mega:records-modules:L${this.level}`);
         const range = IDBKeyRange.bound([this.bookId, ''], [this.bookId, '\uffff']);
-        const [hls, hcs, fns] = await Promise.all([
+        const [hls, hcs, fns, refs] = await Promise.all([
           idbGetAll(db, 'hyperlights', range),
           idbGetAll(db, 'hypercites', range),
           idbGetAll(db, 'footnotes', range),
+          idbGetAll(db, 'bibliography', range),
         ]);
+        for (const r of refs) if (typeof r.referenceId === 'string') this.bib.set(r.referenceId, r);
+        for (const e of this.entries.values()) if (e.kind === 'citation' && !e.record) e.record = this.bib.get(e.id) || null;
         const visibleHls = (applyGateFilter(hls.filter((h) => !h.hidden), 'hyperlight') as Rec[]) || [];
         const visibleHcs = (applyGateFilter(hcs, 'hypercite') as Rec[]) || [];
 
@@ -798,8 +804,47 @@ export function initMegaRail(): void {
     () => window.removeEventListener('backgroundDownloadComplete', onDownloaded),
   );
 
+  holdHashTarget(main);
   postToMegaHost({ type: 'mega:ready', book: main.id });
   log.init('Mega rail mounted', FILE);
+}
+
+/**
+ * A column opened AT a passage (`/book#hypercite_…` — "See in source text", a citer, a
+ * restored stack): the reader's own load-time hash navigation lands on it, but the column is
+ * still settling — the host widens / narrows it while rails open (mega:need), the row scrolls,
+ * and every width change reflows each paragraph above the passage, carrying it off-screen
+ * (measured: line 901 of a long book gone after one width change). Once the passage renders,
+ * hold it like a reveal: re-centred on resize and when scrolling settles out of view, until the
+ * reader takes over or 8s pass.
+ */
+function holdHashTarget(main: HTMLElement): void {
+  let id = '';
+  try { id = decodeURIComponent(window.location.hash.slice(1)); } catch { return; }
+  if (!/^(hypercite_|HL_)|^\d+(\.\d+)?$/.test(id)) return;
+  const started = Date.now();
+  let timer = 0;
+  const stop = (): void => {
+    clearTimeout(timer);
+    for (const ev of REVEAL_RELEASE_EVENTS) window.removeEventListener(ev, stop, { capture: true });
+  };
+  for (const ev of REVEAL_RELEASE_EVENTS) window.addEventListener(ev, stop, { capture: true, passive: true });
+  state?.teardown.push(stop);
+  const find = (): void => {
+    if (!state || state.main !== main) return stop();
+    const el = hyperciteParts(main, id)[0] || (main.querySelector(`[id="${cssEscape(id)}"]`) as Element | null);
+    if (el) {
+      stop();
+      const r = el.getBoundingClientRect();
+      if (r.bottom <= 0 || r.top >= window.innerHeight) el.scrollIntoView({ block: 'center' });
+      holdReveal(el);
+      return;
+    }
+    if (Date.now() - started < 15000) timer = window.setTimeout(find, 200);
+    else stop();
+  };
+  // After the reader's own navigation has had its turn (it scrolls to the target itself).
+  timer = window.setTimeout(find, 300);
 }
 
 export function destroyMegaRail(): void {
@@ -1031,9 +1076,15 @@ function summaryText(entry: Entry): string {
   const el = [...entry.els].find((e) => e.isConnected);
   const clip = (t: string, n = 220): string => (t.length > n ? `${t.slice(0, n - 1)}…` : t);
   if (entry.kind === 'highlight' && r) {
-    const quote = textOf(String(r.highlightedText || ''));
+    // The highlighted passage is right there in the text, banded to this card — the card says
+    // what it ADDS: the note, or (none written) whose highlight it is.
     const note = textOf(String(r.annotation || ''));
-    return clip([quote && `“${quote}”`, note].filter(Boolean).join(' — '));
+    return clip(note || `${textOf(String(r.creator || '')) || 'Anon'}’s highlight`);
+  }
+  if (entry.kind === 'citation' && r) {
+    // The reference itself (author, title, year) — not the "2008" the text shows.
+    const ref = textOf(String(r.content || ''));
+    if (ref) return clip(ref);
   }
   if (entry.kind === 'footnote' && r) {
     let preview = r.preview_nodes as unknown;
@@ -1444,6 +1495,31 @@ async function followLink(link: HTMLAnchorElement, column: Column, card: HTMLEle
     fromSelector: fromEl ? selectorFor(fromEl) : null,
     toSelector: hash ? `#${cssEscape(hash)}` : null,
   });
+  await clearAfterFollow(column);
+}
+
+/**
+ * A link followed OUT of a hypercite / citation card into another book: that card has done its
+ * job, and left open it would sit between the two books — the point now is the band running
+ * straight from this text to the passage in the other book. So hypercite / citation cards
+ * fold away (and their pins go). Footnotes and highlights are part of the READING — those stay
+ * open, with any columns opened from them; only when none is open does the whole rail fold, so
+ * the band runs text to text. Clicking anything in the text brings the rail back.
+ */
+async function clearAfterFollow(column: Column): Promise<void> {
+  const s = state;
+  if (!s) return;
+  const transient = (e: Entry): boolean => e.kind === 'hypercite' || e.kind === 'citation';
+  for (const e of [...column.entries.values()]) {
+    if (!transient(e)) continue;
+    if (e.expanded) await collapseCard(column, e);
+    if (column.pinned === e.key) column.pin(null);
+  }
+  const reading = s.columns.some((c) => [...c.entries.values()].some((e) => e.expanded && !transient(e)));
+  if (!reading) {
+    document.body.classList.add('mega-rail-collapsed');
+    s.columns.forEach((c) => c.overlay.redraw());
+  }
 }
 
 /**

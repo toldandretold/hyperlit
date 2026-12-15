@@ -240,6 +240,10 @@ body.mega-embed .mega-card-body {
   overflow-wrap: break-word;
 }
 body.mega-embed .mega-card.is-expanded .mega-card-body { padding-bottom: 2.8rem; } /* room for the pencil */
+/* A highlight card doesn't repeat the highlighted passage — it is right there in the text, banded
+   to the card. A pending / resolved SUGGESTED EDIT keeps its block: that carries a diff and actions. */
+body.mega-embed .mega-card-body .highlights-section blockquote.highlight-text:not(.suggestion-diff) { display: none; }
+
 /* One scroller per column: the sub-book grows with its card instead of scrolling inside it. */
 body.mega-embed .mega-card-body .sub-book-content { max-height: none; overflow: visible; }
 
