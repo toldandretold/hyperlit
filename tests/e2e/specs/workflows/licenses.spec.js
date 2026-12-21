@@ -25,6 +25,7 @@
 // The navigation fixture (not bare @playwright/test): it adds the suite-wide
 // target-not-found gate and console-error capture, which this spec used to
 // run without.
+import { openSourcePanel as openPanel } from '../../helpers/sourcePanel.js';
 import { test, expect } from '../../fixtures/navigation.fixture.js';
 import { execSync } from 'child_process';
 import { resolve } from 'path';
@@ -75,13 +76,8 @@ async function openSourcePanel(page, book) {
   await page.goto(`${BASE}/${book}`);
   await page.waitForLoadState('networkidle');
   await page.waitForSelector('.main-content', { timeout: 15_000 });
-  await page.waitForSelector('#cloudRef', { timeout: 15_000 });
-  // ButtonRegistry binds after boot, so the first click can land on a deaf button — retry
-  // the whole gesture, clicking through the DOM (the translation-ui.spec pattern).
-  await expect(async () => {
-    await page.evaluate(() => document.getElementById('cloudRef')?.click());
-    await page.waitForFunction(() => !!document.querySelector('#source-container.open'), null, { timeout: 2000 });
-  }).toPass({ timeout: 20_000 });
+  // Waits for ButtonRegistry to bind #cloudRef, then ONE real click.
+  await openPanel(page);
   await page.waitForSelector('#source-container .license-line', { timeout: 10_000 });
 }
 

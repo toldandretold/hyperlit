@@ -1,7 +1,14 @@
 // "Versions / Translations" — the source container's rail of other visible
 // editions of this work, from GET /api/book-versions/{book}: the translation
 // family (translated_from lineage) plus other library versions of the same
-// canonical_source. Hidden when there is nothing but the book itself.
+// canonical_source. Nothing at all when there is nothing but the book itself.
+//
+// It is a TAB, not a section that pops in: when other editions exist, a
+// Versions button appears at the END of the action bar's left group (after
+// like / shelf / share, so nothing it joins moves), and pressing it opens the
+// rail at the bottom of the panel. The rail used to reveal itself when the
+// fetch answered, which on a short panel (tablets, phones) grew the panel and
+// dropped the whole action bar out from under the reader's finger.
 //
 // Labelling is the safety mechanism for machine translations: every MT entry
 // names the model and its commissioner, upgraded to "co-translated by" once
@@ -15,6 +22,10 @@ import { verbose } from '../../utilities/logger';
 import { LANGUAGES } from '../../hyperlights/translateSelection';
 
 const SECTION_ID = 'book-versions-section';
+const TAB_ID = 'versions-book';
+
+/** The "other editions" glyph (stacked layers) for a tab with no translations. */
+const VERSIONS_ICON_SVG = '<svg viewBox="0 0 24 24" fill="none" stroke="var(--icon-stroke-primary)" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" style="pointer-events: none;" aria-hidden="true"><path d="m12 2 9 5-9 5-9-5 9-5z"></path><path d="m3 12 9 5 9-5"></path><path d="m3 17 9 5 9-5"></path></svg>';
 
 interface VersionEntry {
   book: string;
@@ -155,6 +166,20 @@ export function initBookVersions(container: HTMLElement, bookId: string): BookVe
   // Sub-book overlays share the source card; versions are of the root book.
   const rootBook = String(bookId).split('/')[0] ?? String(bookId);
   let destroyed = false;
+  const tab = container.querySelector<HTMLButtonElement>(`#${TAB_ID}`);
+
+  const setOpen = (open: boolean): void => {
+    section.hidden = !open;
+    tab?.setAttribute('aria-expanded', String(open));
+    tab?.classList.toggle('inverted', open);
+    if (open) setTimeout(() => section.scrollIntoView({ behavior: 'smooth', block: 'nearest' }), 50);
+  };
+  const onTab = (event: Event): void => {
+    event.preventDefault();
+    event.stopPropagation();
+    setOpen(section.hidden !== false); // closed (hidden) → open it
+  };
+  tab?.addEventListener('click', onTab);
 
   void (async () => {
     let versions: VersionEntry[] = [];
@@ -192,13 +217,25 @@ export function initBookVersions(container: HTMLElement, bookId: string): BookVe
 
     list.textContent = '';
     for (const entry of others) list.appendChild(renderEntry(entry));
-    section.hidden = false;
-    verbose.init('book versions rail rendered', '/components/sourceContainer/bookVersions');
+    if (tab) {
+      // The tab is the late arrival — the rail waits for a press.
+      const what = hasTranslations && hasOtherVersions ? 'versions and translations'
+        : hasTranslations ? 'translations' : 'versions';
+      const label = `Other ${what} of this work (${others.length})`;
+      tab.innerHTML = hasTranslations ? TRANSLATE_ICON_SVG : VERSIONS_ICON_SVG;
+      tab.title = label;
+      tab.setAttribute('aria-label', label);
+      tab.hidden = false;
+    } else {
+      section.hidden = false; // no action bar to carry a tab
+    }
+    verbose.init('book versions tab ready', '/components/sourceContainer/bookVersions');
   })();
 
   return {
     destroy(): void {
       destroyed = true;
+      tab?.removeEventListener('click', onTab);
     },
   };
 }

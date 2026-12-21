@@ -341,7 +341,7 @@ export async function handleCheckSource(self: any): Promise<void> {
           } catch {
             section.innerHTML = sourceStatusInnerHtml({ book } as LibraryRecord, true);
           }
-          self.refreshCitationDisplay?.();
+          self.rebuildPanel?.();
         } else {
           mount.remove();
           setMessage(section, verified.message || 'Could not link source.');
@@ -427,7 +427,7 @@ export async function handleUnlinkSource(self: any): Promise<void> {
       ? 'Unlinked. The citation details are back to how they were before it was verified.'
       : 'Unlinked. This link was made before undo was possible, so check the title, author and year, then check for the right source.',
   );
-  self.refreshCitationDisplay?.();
+  self.rebuildPanel?.();
 }
 
 /** Collapse candidates that share an identifier (title-search + ISBN can surface the same work). */

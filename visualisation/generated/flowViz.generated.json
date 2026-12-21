@@ -2,11 +2,11 @@
   "meta": {
     "dbName": "MarkdownDB",
     "dbVersion": 28,
-    "fnCount": 2107,
+    "fnCount": 2113,
     "moduleCount": 437,
     "storeCount": 10,
     "tableCount": 10,
-    "edgeCount": 4389,
+    "edgeCount": 4400,
     "sources": [
       "exported functions (TS AST)",
       "indexedDB layer + hyperlights/hypercites/divEditor (DOM↔IDB modules)",
@@ -3440,6 +3440,17 @@
       "leaf": false
     },
     {
+      "id": "components/sourceContainer/editForm:commitEditForm",
+      "label": "commitEditForm",
+      "kind": "fn",
+      "stage": "components",
+      "module": "components/sourceContainer/editForm",
+      "leaf": false,
+      "types": [
+        "LibraryRecord"
+      ]
+    },
+    {
       "id": "components/sourceContainer/editForm:expandForEditForm",
       "label": "expandForEditForm",
       "kind": "fn",
@@ -3453,7 +3464,7 @@
       "kind": "fn",
       "stage": "components",
       "module": "components/sourceContainer/editForm",
-      "leaf": true
+      "leaf": false
     },
     {
       "id": "components/sourceContainer/editForm:handleFormSubmit",
@@ -3461,10 +3472,7 @@
       "kind": "fn",
       "stage": "components",
       "module": "components/sourceContainer/editForm",
-      "leaf": false,
-      "types": [
-        "LibraryRecord"
-      ]
+      "leaf": true
     },
     {
       "id": "components/sourceContainer/editForm:hideEditForm",
@@ -3504,10 +3512,7 @@
       "kind": "fn",
       "stage": "components",
       "module": "components/sourceContainer/editForm",
-      "leaf": false,
-      "types": [
-        "LibraryRecord"
-      ]
+      "leaf": true
     },
     {
       "id": "components/sourceContainer/editForm:setupEditFormListeners",
@@ -3622,7 +3627,7 @@
       "kind": "fn",
       "stage": "components",
       "module": "components/sourceContainer/index",
-      "leaf": false
+      "leaf": true
     },
     {
       "id": "components/sourceContainer/index:SourceContainerManager.cleanUrl",
@@ -3667,6 +3672,14 @@
     {
       "id": "components/sourceContainer/index:SourceContainerManager.collectFormData",
       "label": "SourceContainerManager.collectFormData",
+      "kind": "fn",
+      "stage": "components",
+      "module": "components/sourceContainer/index",
+      "leaf": true
+    },
+    {
+      "id": "components/sourceContainer/index:SourceContainerManager.commitEditForm",
+      "label": "SourceContainerManager.commitEditForm",
       "kind": "fn",
       "stage": "components",
       "module": "components/sourceContainer/index",
@@ -3833,16 +3846,16 @@
       "leaf": true
     },
     {
-      "id": "components/sourceContainer/index:SourceContainerManager.loadResearchWorkflows",
-      "label": "SourceContainerManager.loadResearchWorkflows",
+      "id": "components/sourceContainer/index:SourceContainerManager.loadSlugSection",
+      "label": "SourceContainerManager.loadSlugSection",
       "kind": "fn",
       "stage": "components",
       "module": "components/sourceContainer/index",
       "leaf": true
     },
     {
-      "id": "components/sourceContainer/index:SourceContainerManager.loadSlugSection",
-      "label": "SourceContainerManager.loadSlugSection",
+      "id": "components/sourceContainer/index:SourceContainerManager.loadToolsDrawer",
+      "label": "SourceContainerManager.loadToolsDrawer",
       "kind": "fn",
       "stage": "components",
       "module": "components/sourceContainer/index",
@@ -3927,6 +3940,14 @@
       "stage": "components",
       "module": "components/sourceContainer/index",
       "leaf": true
+    },
+    {
+      "id": "components/sourceContainer/index:SourceContainerManager.rebuildPanel",
+      "label": "SourceContainerManager.rebuildPanel",
+      "kind": "fn",
+      "stage": "components",
+      "module": "components/sourceContainer/index",
+      "leaf": false
     },
     {
       "id": "components/sourceContainer/index:SourceContainerManager.refreshCitationDisplay",
@@ -4017,6 +4038,14 @@
       "leaf": true
     },
     {
+      "id": "components/sourceContainer/index:SourceContainerManager.startLiveSections",
+      "label": "SourceContainerManager.startLiveSections",
+      "kind": "fn",
+      "stage": "components",
+      "module": "components/sourceContainer/index",
+      "leaf": false
+    },
+    {
       "id": "components/sourceContainer/index:SourceContainerManager.stopAiReviewPolling",
       "label": "SourceContainerManager.stopAiReviewPolling",
       "kind": "fn",
@@ -4055,6 +4084,14 @@
       "stage": "components",
       "module": "components/sourceContainer/index",
       "leaf": true
+    },
+    {
+      "id": "components/sourceContainer/index:SourceContainerManager.wireListeners",
+      "label": "SourceContainerManager.wireListeners",
+      "kind": "fn",
+      "stage": "components",
+      "module": "components/sourceContainer/index",
+      "leaf": false
     },
     {
       "id": "components/sourceContainer/licenseInfo:canonicalLicenseCode",
@@ -4209,27 +4246,27 @@
       "leaf": false
     },
     {
-      "id": "components/sourceContainer/researchWorkflows:isCommonsBook",
+      "id": "components/sourceContainer/toolsDrawer:isCommonsBook",
       "label": "isCommonsBook",
       "kind": "fn",
       "stage": "components",
-      "module": "components/sourceContainer/researchWorkflows",
+      "module": "components/sourceContainer/toolsDrawer",
       "leaf": true
     },
     {
-      "id": "components/sourceContainer/researchWorkflows:loadResearchWorkflows",
-      "label": "loadResearchWorkflows",
+      "id": "components/sourceContainer/toolsDrawer:loadToolsDrawer",
+      "label": "loadToolsDrawer",
       "kind": "fn",
       "stage": "components",
-      "module": "components/sourceContainer/researchWorkflows",
+      "module": "components/sourceContainer/toolsDrawer",
       "leaf": false
     },
     {
-      "id": "components/sourceContainer/researchWorkflows:researchWorkflowsSectionHtml",
-      "label": "researchWorkflowsSectionHtml",
+      "id": "components/sourceContainer/toolsDrawer:toolsSectionHtml",
+      "label": "toolsSectionHtml",
       "kind": "fn",
       "stage": "components",
-      "module": "components/sourceContainer/researchWorkflows",
+      "module": "components/sourceContainer/toolsDrawer",
       "leaf": true
     },
     {
@@ -4287,6 +4324,14 @@
       "stage": "components",
       "module": "components/sourceContainer/visibilityControl",
       "leaf": true
+    },
+    {
+      "id": "components/toast/toast:showSourcePanelToast",
+      "label": "showSourcePanelToast",
+      "kind": "fn",
+      "stage": "components",
+      "module": "components/toast/toast",
+      "leaf": false
     },
     {
       "id": "components/toast/toast:showTargetNotFoundToast",
@@ -20056,6 +20101,7 @@
       "fnIds": [
         "components/sourceContainer/editForm:cleanUrl",
         "components/sourceContainer/editForm:collectFormData",
+        "components/sourceContainer/editForm:commitEditForm",
         "components/sourceContainer/editForm:expandForEditForm",
         "components/sourceContainer/editForm:handleEditClick",
         "components/sourceContainer/editForm:handleFormSubmit",
@@ -20099,6 +20145,7 @@
         "components/sourceContainer/index:SourceContainerManager.closeHarvestVizOverlay",
         "components/sourceContainer/index:SourceContainerManager.closeOnOverlayClick",
         "components/sourceContainer/index:SourceContainerManager.collectFormData",
+        "components/sourceContainer/index:SourceContainerManager.commitEditForm",
         "components/sourceContainer/index:SourceContainerManager.constructor",
         "components/sourceContainer/index:SourceContainerManager.ensureAiReviewLivePanel",
         "components/sourceContainer/index:SourceContainerManager.expandForEditForm",
@@ -20119,8 +20166,8 @@
         "components/sourceContainer/index:SourceContainerManager.loadCreatorTools",
         "components/sourceContainer/index:SourceContainerManager.loadHarvestSection",
         "components/sourceContainer/index:SourceContainerManager.loadReconvertInfo",
-        "components/sourceContainer/index:SourceContainerManager.loadResearchWorkflows",
         "components/sourceContainer/index:SourceContainerManager.loadSlugSection",
+        "components/sourceContainer/index:SourceContainerManager.loadToolsDrawer",
         "components/sourceContainer/index:SourceContainerManager.loadVersionHistory",
         "components/sourceContainer/index:SourceContainerManager.openAiReviewConfirm",
         "components/sourceContainer/index:SourceContainerManager.openAiReviewVizOverlay",
@@ -20131,6 +20178,7 @@
         "components/sourceContainer/index:SourceContainerManager.populateEditForm",
         "components/sourceContainer/index:SourceContainerManager.populateFieldsFromBibtex",
         "components/sourceContainer/index:SourceContainerManager.rebindElements",
+        "components/sourceContainer/index:SourceContainerManager.rebuildPanel",
         "components/sourceContainer/index:SourceContainerManager.refreshCitationDisplay",
         "components/sourceContainer/index:SourceContainerManager.renderHarvestViz",
         "components/sourceContainer/index:SourceContainerManager.renderPipelineViz",
@@ -20142,11 +20190,13 @@
         "components/sourceContainer/index:SourceContainerManager.showOptionalFieldsForType",
         "components/sourceContainer/index:SourceContainerManager.startAiReviewPolling",
         "components/sourceContainer/index:SourceContainerManager.startHarvestPolling",
+        "components/sourceContainer/index:SourceContainerManager.startLiveSections",
         "components/sourceContainer/index:SourceContainerManager.stopAiReviewPolling",
         "components/sourceContainer/index:SourceContainerManager.stopHarvestPolling",
         "components/sourceContainer/index:SourceContainerManager.syncLibraryRecordToBackend",
         "components/sourceContainer/index:SourceContainerManager.syncPipelineHighlights",
         "components/sourceContainer/index:SourceContainerManager.validateUrl",
+        "components/sourceContainer/index:SourceContainerManager.wireListeners",
         "components/sourceContainer/index:destroySourceManager"
       ]
     },
@@ -20210,14 +20260,14 @@
       ]
     },
     {
-      "id": "components/sourceContainer/researchWorkflows",
-      "label": "components/sourceContainer/researchWorkflows",
+      "id": "components/sourceContainer/toolsDrawer",
+      "label": "components/sourceContainer/toolsDrawer",
       "stage": "components",
       "band": "components",
       "fnIds": [
-        "components/sourceContainer/researchWorkflows:isCommonsBook",
-        "components/sourceContainer/researchWorkflows:loadResearchWorkflows",
-        "components/sourceContainer/researchWorkflows:researchWorkflowsSectionHtml"
+        "components/sourceContainer/toolsDrawer:isCommonsBook",
+        "components/sourceContainer/toolsDrawer:loadToolsDrawer",
+        "components/sourceContainer/toolsDrawer:toolsSectionHtml"
       ]
     },
     {
@@ -20249,6 +20299,7 @@
       "stage": "components",
       "band": "components",
       "fnIds": [
+        "components/toast/toast:showSourcePanelToast",
         "components/toast/toast:showTargetNotFoundToast",
         "components/toast/toast:showTranslationBlockedToast"
       ]
@@ -27519,6 +27570,12 @@
       "rel": "domwrite"
     },
     {
+      "id": "components/sourceContainer/audiobookDownload:initAudiobookDownload__call__components/toast/toast:showSourcePanelToast",
+      "source": "components/sourceContainer/audiobookDownload:initAudiobookDownload",
+      "target": "components/toast/toast:showSourcePanelToast",
+      "rel": "call"
+    },
+    {
       "id": "components/sourceContainer/audiobookDownload:initAudiobookDownload__domwrite__dom",
       "source": "components/sourceContainer/audiobookDownload:initAudiobookDownload",
       "target": "dom",
@@ -27916,9 +27973,9 @@
       "rel": "call"
     },
     {
-      "id": "components/sourceContainer/buildSourceHtml:buildSourceHtml__call__components/sourceContainer/researchWorkflows:researchWorkflowsSectionHtml",
+      "id": "components/sourceContainer/buildSourceHtml:buildSourceHtml__call__components/sourceContainer/toolsDrawer:toolsSectionHtml",
       "source": "components/sourceContainer/buildSourceHtml:buildSourceHtml",
-      "target": "components/sourceContainer/researchWorkflows:researchWorkflowsSectionHtml",
+      "target": "components/sourceContainer/toolsDrawer:toolsSectionHtml",
       "rel": "call"
     },
     {
@@ -28082,9 +28139,9 @@
       "rel": "domwrite"
     },
     {
-      "id": "components/sourceContainer/commonsFeedback:commonsFeedbackNoteHtml__call__components/sourceContainer/researchWorkflows:isCommonsBook",
+      "id": "components/sourceContainer/commonsFeedback:commonsFeedbackNoteHtml__call__components/sourceContainer/toolsDrawer:isCommonsBook",
       "source": "components/sourceContainer/commonsFeedback:commonsFeedbackNoteHtml",
-      "target": "components/sourceContainer/researchWorkflows:isCommonsBook",
+      "target": "components/sourceContainer/toolsDrawer:isCommonsBook",
       "rel": "call"
     },
     {
@@ -28457,29 +28514,47 @@
       "rel": "call"
     },
     {
-      "id": "components/sourceContainer/editForm:handleFormSubmit__call__indexedDB/core/connection:openDatabase",
-      "source": "components/sourceContainer/editForm:handleFormSubmit",
+      "id": "components/sourceContainer/editForm:commitEditForm__call__components/toast/toast:showSourcePanelToast",
+      "source": "components/sourceContainer/editForm:commitEditForm",
+      "target": "components/toast/toast:showSourcePanelToast",
+      "rel": "call"
+    },
+    {
+      "id": "components/sourceContainer/editForm:commitEditForm__call__indexedDB/core/connection:openDatabase",
+      "source": "components/sourceContainer/editForm:commitEditForm",
       "target": "indexedDB/core/connection:openDatabase",
       "rel": "call",
       "dataPath": true
     },
     {
-      "id": "components/sourceContainer/editForm:handleFormSubmit__call__indexedDB/core/library:forgetAutoDerivedTitle",
-      "source": "components/sourceContainer/editForm:handleFormSubmit",
+      "id": "components/sourceContainer/editForm:commitEditForm__call__indexedDB/core/library:forgetAutoDerivedTitle",
+      "source": "components/sourceContainer/editForm:commitEditForm",
       "target": "indexedDB/core/library:forgetAutoDerivedTitle",
       "rel": "call"
     },
     {
-      "id": "components/sourceContainer/editForm:handleFormSubmit__call__indexedDB/core/library:prepareLibraryForIndexedDB",
-      "source": "components/sourceContainer/editForm:handleFormSubmit",
+      "id": "components/sourceContainer/editForm:commitEditForm__call__indexedDB/core/library:prepareLibraryForIndexedDB",
+      "source": "components/sourceContainer/editForm:commitEditForm",
       "target": "indexedDB/core/library:prepareLibraryForIndexedDB",
       "rel": "call"
     },
     {
-      "id": "components/sourceContainer/editForm:handleFormSubmit__write__store:library",
-      "source": "components/sourceContainer/editForm:handleFormSubmit",
+      "id": "components/sourceContainer/editForm:commitEditForm__domwrite__dom",
+      "source": "components/sourceContainer/editForm:commitEditForm",
+      "target": "dom",
+      "rel": "domwrite"
+    },
+    {
+      "id": "components/sourceContainer/editForm:commitEditForm__write__store:library",
+      "source": "components/sourceContainer/editForm:commitEditForm",
       "target": "store:library",
       "rel": "write"
+    },
+    {
+      "id": "components/sourceContainer/editForm:handleEditClick__domwrite__dom",
+      "source": "components/sourceContainer/editForm:handleEditClick",
+      "target": "dom",
+      "rel": "domwrite"
     },
     {
       "id": "components/sourceContainer/editForm:hideEditForm__domwrite__dom",
@@ -28507,31 +28582,6 @@
       "rel": "domwrite"
     },
     {
-      "id": "components/sourceContainer/editForm:saveEditForm__call__indexedDB/core/connection:openDatabase",
-      "source": "components/sourceContainer/editForm:saveEditForm",
-      "target": "indexedDB/core/connection:openDatabase",
-      "rel": "call",
-      "dataPath": true
-    },
-    {
-      "id": "components/sourceContainer/editForm:saveEditForm__call__indexedDB/core/library:forgetAutoDerivedTitle",
-      "source": "components/sourceContainer/editForm:saveEditForm",
-      "target": "indexedDB/core/library:forgetAutoDerivedTitle",
-      "rel": "call"
-    },
-    {
-      "id": "components/sourceContainer/editForm:saveEditForm__call__indexedDB/core/library:prepareLibraryForIndexedDB",
-      "source": "components/sourceContainer/editForm:saveEditForm",
-      "target": "indexedDB/core/library:prepareLibraryForIndexedDB",
-      "rel": "call"
-    },
-    {
-      "id": "components/sourceContainer/editForm:saveEditForm__write__store:library",
-      "source": "components/sourceContainer/editForm:saveEditForm",
-      "target": "store:library",
-      "rel": "write"
-    },
-    {
       "id": "components/sourceContainer/editForm:setupEditFormListeners__call__components/sourceContainer/licensePicker:wireLicenseFields",
       "source": "components/sourceContainer/editForm:setupEditFormListeners",
       "target": "components/sourceContainer/licensePicker:wireLicenseFields",
@@ -28541,6 +28591,12 @@
       "id": "components/sourceContainer/editForm:showEditForm__call__components/sourceContainer/helpers:getRecord",
       "source": "components/sourceContainer/editForm:showEditForm",
       "target": "components/sourceContainer/helpers:getRecord",
+      "rel": "call"
+    },
+    {
+      "id": "components/sourceContainer/editForm:showEditForm__call__components/toast/toast:showSourcePanelToast",
+      "source": "components/sourceContainer/editForm:showEditForm",
+      "target": "components/toast/toast:showSourcePanelToast",
       "rel": "call"
     },
     {
@@ -28610,100 +28666,6 @@
       "dataPath": true
     },
     {
-      "id": "components/sourceContainer/index:SourceContainerManager.attachInternalListeners__call__components/sourceContainer/audiobookDownload:initAudiobookDownload",
-      "source": "components/sourceContainer/index:SourceContainerManager.attachInternalListeners",
-      "target": "components/sourceContainer/audiobookDownload:initAudiobookDownload",
-      "rel": "call",
-      "dataPath": true
-    },
-    {
-      "id": "components/sourceContainer/index:SourceContainerManager.attachInternalListeners__call__components/sourceContainer/bookTranslation:initBookTranslation",
-      "source": "components/sourceContainer/index:SourceContainerManager.attachInternalListeners",
-      "target": "components/sourceContainer/bookTranslation:initBookTranslation",
-      "rel": "call",
-      "dataPath": true
-    },
-    {
-      "id": "components/sourceContainer/index:SourceContainerManager.attachInternalListeners__call__components/sourceContainer/bookVersions:initBookVersions",
-      "source": "components/sourceContainer/index:SourceContainerManager.attachInternalListeners",
-      "target": "components/sourceContainer/bookVersions:initBookVersions",
-      "rel": "call",
-      "dataPath": true
-    },
-    {
-      "id": "components/sourceContainer/index:SourceContainerManager.attachInternalListeners__call__components/sourceContainer/checkSource:wireSourceActions",
-      "source": "components/sourceContainer/index:SourceContainerManager.attachInternalListeners",
-      "target": "components/sourceContainer/checkSource:wireSourceActions",
-      "rel": "call",
-      "dataPath": true
-    },
-    {
-      "id": "components/sourceContainer/index:SourceContainerManager.attachInternalListeners__call__components/sourceContainer/checkSource:wireSourceStatus",
-      "source": "components/sourceContainer/index:SourceContainerManager.attachInternalListeners",
-      "target": "components/sourceContainer/checkSource:wireSourceStatus",
-      "rel": "call"
-    },
-    {
-      "id": "components/sourceContainer/index:SourceContainerManager.attachInternalListeners__call__components/sourceContainer/commonsFeedback:handleCommonsFeedback",
-      "source": "components/sourceContainer/index:SourceContainerManager.attachInternalListeners",
-      "target": "components/sourceContainer/commonsFeedback:handleCommonsFeedback",
-      "rel": "call",
-      "dataPath": true
-    },
-    {
-      "id": "components/sourceContainer/index:SourceContainerManager.attachInternalListeners__call__components/sourceContainer/downloads:downloadAllForBook",
-      "source": "components/sourceContainer/index:SourceContainerManager.attachInternalListeners",
-      "target": "components/sourceContainer/downloads:downloadAllForBook",
-      "rel": "call"
-    },
-    {
-      "id": "components/sourceContainer/index:SourceContainerManager.attachInternalListeners__call__components/sourceContainer/downloads:exportBookAsDocxStyled",
-      "source": "components/sourceContainer/index:SourceContainerManager.attachInternalListeners",
-      "target": "components/sourceContainer/downloads:exportBookAsDocxStyled",
-      "rel": "call",
-      "dataPath": true
-    },
-    {
-      "id": "components/sourceContainer/index:SourceContainerManager.attachInternalListeners__call__components/sourceContainer/downloads:exportBookAsEpub",
-      "source": "components/sourceContainer/index:SourceContainerManager.attachInternalListeners",
-      "target": "components/sourceContainer/downloads:exportBookAsEpub",
-      "rel": "call",
-      "dataPath": true
-    },
-    {
-      "id": "components/sourceContainer/index:SourceContainerManager.attachInternalListeners__call__components/sourceContainer/downloads:exportBookAsMarkdown",
-      "source": "components/sourceContainer/index:SourceContainerManager.attachInternalListeners",
-      "target": "components/sourceContainer/downloads:exportBookAsMarkdown",
-      "rel": "call",
-      "dataPath": true
-    },
-    {
-      "id": "components/sourceContainer/index:SourceContainerManager.attachInternalListeners__call__components/sourceContainer/originalPdfDownload:initOriginalPdfDownload",
-      "source": "components/sourceContainer/index:SourceContainerManager.attachInternalListeners",
-      "target": "components/sourceContainer/originalPdfDownload:initOriginalPdfDownload",
-      "rel": "call"
-    },
-    {
-      "id": "components/sourceContainer/index:SourceContainerManager.attachInternalListeners__call__components/sourceContainer/readerActions:initReaderActions",
-      "source": "components/sourceContainer/index:SourceContainerManager.attachInternalListeners",
-      "target": "components/sourceContainer/readerActions:initReaderActions",
-      "rel": "call",
-      "dataPath": true
-    },
-    {
-      "id": "components/sourceContainer/index:SourceContainerManager.attachInternalListeners__call__components/sourceContainer/visibilityControl:attachVisibilityControlListeners",
-      "source": "components/sourceContainer/index:SourceContainerManager.attachInternalListeners",
-      "target": "components/sourceContainer/visibilityControl:attachVisibilityControlListeners",
-      "rel": "call",
-      "dataPath": true
-    },
-    {
-      "id": "components/sourceContainer/index:SourceContainerManager.attachInternalListeners__domwrite__dom",
-      "source": "components/sourceContainer/index:SourceContainerManager.attachInternalListeners",
-      "target": "dom",
-      "rel": "domwrite"
-    },
-    {
       "id": "components/sourceContainer/index:SourceContainerManager.cleanUrl__call__components/sourceContainer/editForm:cleanUrl",
       "source": "components/sourceContainer/index:SourceContainerManager.cleanUrl",
       "target": "components/sourceContainer/editForm:cleanUrl",
@@ -28738,6 +28700,13 @@
       "source": "components/sourceContainer/index:SourceContainerManager.collectFormData",
       "target": "components/sourceContainer/editForm:collectFormData",
       "rel": "call"
+    },
+    {
+      "id": "components/sourceContainer/index:SourceContainerManager.commitEditForm__call__components/sourceContainer/editForm:commitEditForm",
+      "source": "components/sourceContainer/index:SourceContainerManager.commitEditForm",
+      "target": "components/sourceContainer/editForm:commitEditForm",
+      "rel": "call",
+      "dataPath": true
     },
     {
       "id": "components/sourceContainer/index:SourceContainerManager.ensureAiReviewLivePanel__call__components/sourceContainer/aiReview/index:ensureAiReviewLivePanel",
@@ -28810,8 +28779,7 @@
       "id": "components/sourceContainer/index:SourceContainerManager.handleFormSubmit__call__components/sourceContainer/editForm:handleFormSubmit",
       "source": "components/sourceContainer/index:SourceContainerManager.handleFormSubmit",
       "target": "components/sourceContainer/editForm:handleFormSubmit",
-      "rel": "call",
-      "dataPath": true
+      "rel": "call"
     },
     {
       "id": "components/sourceContainer/index:SourceContainerManager.handleHarvestNetwork__call__components/sourceContainer/creatorTools/harvestNetwork:handleHarvestNetwork",
@@ -28868,17 +28836,17 @@
       "dataPath": true
     },
     {
-      "id": "components/sourceContainer/index:SourceContainerManager.loadResearchWorkflows__call__components/sourceContainer/researchWorkflows:loadResearchWorkflows",
-      "source": "components/sourceContainer/index:SourceContainerManager.loadResearchWorkflows",
-      "target": "components/sourceContainer/researchWorkflows:loadResearchWorkflows",
-      "rel": "call"
-    },
-    {
       "id": "components/sourceContainer/index:SourceContainerManager.loadSlugSection__call__components/sourceContainer/creatorTools/slugSection:loadSlugSection",
       "source": "components/sourceContainer/index:SourceContainerManager.loadSlugSection",
       "target": "components/sourceContainer/creatorTools/slugSection:loadSlugSection",
       "rel": "call",
       "dataPath": true
+    },
+    {
+      "id": "components/sourceContainer/index:SourceContainerManager.loadToolsDrawer__call__components/sourceContainer/toolsDrawer:loadToolsDrawer",
+      "source": "components/sourceContainer/index:SourceContainerManager.loadToolsDrawer",
+      "target": "components/sourceContainer/toolsDrawer:loadToolsDrawer",
+      "rel": "call"
     },
     {
       "id": "components/sourceContainer/index:SourceContainerManager.loadVersionHistory__call__components/sourceContainer/creatorTools/versionHistory:loadVersionHistory",
@@ -28945,6 +28913,19 @@
       "rel": "call"
     },
     {
+      "id": "components/sourceContainer/index:SourceContainerManager.rebuildPanel__call__components/sourceContainer/buildSourceHtml:buildSourceHtml",
+      "source": "components/sourceContainer/index:SourceContainerManager.rebuildPanel",
+      "target": "components/sourceContainer/buildSourceHtml:buildSourceHtml",
+      "rel": "call",
+      "dataPath": true
+    },
+    {
+      "id": "components/sourceContainer/index:SourceContainerManager.rebuildPanel__domwrite__dom",
+      "source": "components/sourceContainer/index:SourceContainerManager.rebuildPanel",
+      "target": "dom",
+      "rel": "domwrite"
+    },
+    {
       "id": "components/sourceContainer/index:SourceContainerManager.refreshCitationDisplay__call__components/sourceContainer/editForm:refreshCitationDisplay",
       "source": "components/sourceContainer/index:SourceContainerManager.refreshCitationDisplay",
       "target": "components/sourceContainer/editForm:refreshCitationDisplay",
@@ -28968,8 +28949,7 @@
       "id": "components/sourceContainer/index:SourceContainerManager.saveEditForm__call__components/sourceContainer/editForm:saveEditForm",
       "source": "components/sourceContainer/index:SourceContainerManager.saveEditForm",
       "target": "components/sourceContainer/editForm:saveEditForm",
-      "rel": "call",
-      "dataPath": true
+      "rel": "call"
     },
     {
       "id": "components/sourceContainer/index:SourceContainerManager.setAiReviewState__call__components/sourceContainer/aiReview/index:setAiReviewState",
@@ -29009,6 +28989,33 @@
       "rel": "call"
     },
     {
+      "id": "components/sourceContainer/index:SourceContainerManager.startLiveSections__call__components/sourceContainer/audiobookDownload:initAudiobookDownload",
+      "source": "components/sourceContainer/index:SourceContainerManager.startLiveSections",
+      "target": "components/sourceContainer/audiobookDownload:initAudiobookDownload",
+      "rel": "call",
+      "dataPath": true
+    },
+    {
+      "id": "components/sourceContainer/index:SourceContainerManager.startLiveSections__call__components/sourceContainer/bookTranslation:initBookTranslation",
+      "source": "components/sourceContainer/index:SourceContainerManager.startLiveSections",
+      "target": "components/sourceContainer/bookTranslation:initBookTranslation",
+      "rel": "call",
+      "dataPath": true
+    },
+    {
+      "id": "components/sourceContainer/index:SourceContainerManager.startLiveSections__call__components/sourceContainer/bookVersions:initBookVersions",
+      "source": "components/sourceContainer/index:SourceContainerManager.startLiveSections",
+      "target": "components/sourceContainer/bookVersions:initBookVersions",
+      "rel": "call",
+      "dataPath": true
+    },
+    {
+      "id": "components/sourceContainer/index:SourceContainerManager.startLiveSections__call__components/sourceContainer/originalPdfDownload:initOriginalPdfDownload",
+      "source": "components/sourceContainer/index:SourceContainerManager.startLiveSections",
+      "target": "components/sourceContainer/originalPdfDownload:initOriginalPdfDownload",
+      "rel": "call"
+    },
+    {
       "id": "components/sourceContainer/index:SourceContainerManager.stopAiReviewPolling__call__components/sourceContainer/aiReview/polling:stopAiReviewPolling",
       "source": "components/sourceContainer/index:SourceContainerManager.stopAiReviewPolling",
       "target": "components/sourceContainer/aiReview/polling:stopAiReviewPolling",
@@ -29039,6 +29046,73 @@
       "source": "components/sourceContainer/index:SourceContainerManager.validateUrl",
       "target": "components/sourceContainer/editForm:validateUrl",
       "rel": "call"
+    },
+    {
+      "id": "components/sourceContainer/index:SourceContainerManager.wireListeners__call__components/sourceContainer/checkSource:wireSourceActions",
+      "source": "components/sourceContainer/index:SourceContainerManager.wireListeners",
+      "target": "components/sourceContainer/checkSource:wireSourceActions",
+      "rel": "call",
+      "dataPath": true
+    },
+    {
+      "id": "components/sourceContainer/index:SourceContainerManager.wireListeners__call__components/sourceContainer/checkSource:wireSourceStatus",
+      "source": "components/sourceContainer/index:SourceContainerManager.wireListeners",
+      "target": "components/sourceContainer/checkSource:wireSourceStatus",
+      "rel": "call"
+    },
+    {
+      "id": "components/sourceContainer/index:SourceContainerManager.wireListeners__call__components/sourceContainer/commonsFeedback:handleCommonsFeedback",
+      "source": "components/sourceContainer/index:SourceContainerManager.wireListeners",
+      "target": "components/sourceContainer/commonsFeedback:handleCommonsFeedback",
+      "rel": "call",
+      "dataPath": true
+    },
+    {
+      "id": "components/sourceContainer/index:SourceContainerManager.wireListeners__call__components/sourceContainer/downloads:downloadAllForBook",
+      "source": "components/sourceContainer/index:SourceContainerManager.wireListeners",
+      "target": "components/sourceContainer/downloads:downloadAllForBook",
+      "rel": "call"
+    },
+    {
+      "id": "components/sourceContainer/index:SourceContainerManager.wireListeners__call__components/sourceContainer/downloads:exportBookAsDocxStyled",
+      "source": "components/sourceContainer/index:SourceContainerManager.wireListeners",
+      "target": "components/sourceContainer/downloads:exportBookAsDocxStyled",
+      "rel": "call",
+      "dataPath": true
+    },
+    {
+      "id": "components/sourceContainer/index:SourceContainerManager.wireListeners__call__components/sourceContainer/downloads:exportBookAsEpub",
+      "source": "components/sourceContainer/index:SourceContainerManager.wireListeners",
+      "target": "components/sourceContainer/downloads:exportBookAsEpub",
+      "rel": "call",
+      "dataPath": true
+    },
+    {
+      "id": "components/sourceContainer/index:SourceContainerManager.wireListeners__call__components/sourceContainer/downloads:exportBookAsMarkdown",
+      "source": "components/sourceContainer/index:SourceContainerManager.wireListeners",
+      "target": "components/sourceContainer/downloads:exportBookAsMarkdown",
+      "rel": "call",
+      "dataPath": true
+    },
+    {
+      "id": "components/sourceContainer/index:SourceContainerManager.wireListeners__call__components/sourceContainer/readerActions:initReaderActions",
+      "source": "components/sourceContainer/index:SourceContainerManager.wireListeners",
+      "target": "components/sourceContainer/readerActions:initReaderActions",
+      "rel": "call",
+      "dataPath": true
+    },
+    {
+      "id": "components/sourceContainer/index:SourceContainerManager.wireListeners__call__components/sourceContainer/visibilityControl:attachVisibilityControlListeners",
+      "source": "components/sourceContainer/index:SourceContainerManager.wireListeners",
+      "target": "components/sourceContainer/visibilityControl:attachVisibilityControlListeners",
+      "rel": "call",
+      "dataPath": true
+    },
+    {
+      "id": "components/sourceContainer/index:SourceContainerManager.wireListeners__domwrite__dom",
+      "source": "components/sourceContainer/index:SourceContainerManager.wireListeners",
+      "target": "dom",
+      "rel": "domwrite"
     },
     {
       "id": "components/sourceContainer/licenseInfo:licenseInfoFor__call__components/sourceContainer/licenseInfo:canonicalLicenseCode",
@@ -29131,6 +29205,12 @@
       "rel": "call"
     },
     {
+      "id": "components/sourceContainer/originalPdfDownload:initOriginalPdfDownload__call__components/toast/toast:showSourcePanelToast",
+      "source": "components/sourceContainer/originalPdfDownload:initOriginalPdfDownload",
+      "target": "components/toast/toast:showSourcePanelToast",
+      "rel": "call"
+    },
+    {
       "id": "components/sourceContainer/originalPdfDownload:initOriginalPdfDownload__domwrite__dom",
       "source": "components/sourceContainer/originalPdfDownload:initOriginalPdfDownload",
       "target": "dom",
@@ -29186,15 +29266,15 @@
       "rel": "domwrite"
     },
     {
-      "id": "components/sourceContainer/researchWorkflows:researchWorkflowsSectionHtml__call__components/sourceContainer/aiReview/section:aiReviewSectionHtml",
-      "source": "components/sourceContainer/researchWorkflows:researchWorkflowsSectionHtml",
+      "id": "components/sourceContainer/toolsDrawer:toolsSectionHtml__call__components/sourceContainer/aiReview/section:aiReviewSectionHtml",
+      "source": "components/sourceContainer/toolsDrawer:toolsSectionHtml",
       "target": "components/sourceContainer/aiReview/section:aiReviewSectionHtml",
       "rel": "call"
     },
     {
-      "id": "components/sourceContainer/researchWorkflows:researchWorkflowsSectionHtml__call__components/sourceContainer/researchWorkflows:isCommonsBook",
-      "source": "components/sourceContainer/researchWorkflows:researchWorkflowsSectionHtml",
-      "target": "components/sourceContainer/researchWorkflows:isCommonsBook",
+      "id": "components/sourceContainer/toolsDrawer:toolsSectionHtml__call__components/sourceContainer/toolsDrawer:isCommonsBook",
+      "source": "components/sourceContainer/toolsDrawer:toolsSectionHtml",
+      "target": "components/sourceContainer/toolsDrawer:isCommonsBook",
       "rel": "call"
     },
     {
@@ -29270,6 +29350,12 @@
       "source": "components/sourceContainer/visibilityControl:buildVisibilityControlHtml",
       "target": "components/sourceContainer/visibilityControl:deriveVisibilityState",
       "rel": "call"
+    },
+    {
+      "id": "components/toast/toast:showSourcePanelToast__domwrite__dom",
+      "source": "components/toast/toast:showSourcePanelToast",
+      "target": "dom",
+      "rel": "domwrite"
     },
     {
       "id": "components/toast/toast:showTargetNotFoundToast__domwrite__dom",
@@ -32933,6 +33019,18 @@
       "rel": "domread"
     },
     {
+      "id": "dom__domread__components/sourceContainer/editForm:commitEditForm",
+      "source": "dom",
+      "target": "components/sourceContainer/editForm:commitEditForm",
+      "rel": "domread"
+    },
+    {
+      "id": "dom__domread__components/sourceContainer/editForm:handleEditClick",
+      "source": "dom",
+      "target": "components/sourceContainer/editForm:handleEditClick",
+      "rel": "domread"
+    },
+    {
       "id": "dom__domread__components/sourceContainer/editForm:hideEditForm",
       "source": "dom",
       "target": "components/sourceContainer/editForm:hideEditForm",
@@ -32948,6 +33046,12 @@
       "id": "dom__domread__components/sourceContainer/editForm:populateFieldsFromBibtex",
       "source": "dom",
       "target": "components/sourceContainer/editForm:populateFieldsFromBibtex",
+      "rel": "domread"
+    },
+    {
+      "id": "dom__domread__components/sourceContainer/editForm:refreshCitationDisplay",
+      "source": "dom",
+      "target": "components/sourceContainer/editForm:refreshCitationDisplay",
       "rel": "domread"
     },
     {
@@ -32975,15 +33079,21 @@
       "rel": "domread"
     },
     {
-      "id": "dom__domread__components/sourceContainer/index:SourceContainerManager.attachInternalListeners",
-      "source": "dom",
-      "target": "components/sourceContainer/index:SourceContainerManager.attachInternalListeners",
-      "rel": "domread"
-    },
-    {
       "id": "dom__domread__components/sourceContainer/index:SourceContainerManager.constructor",
       "source": "dom",
       "target": "components/sourceContainer/index:SourceContainerManager.constructor",
+      "rel": "domread"
+    },
+    {
+      "id": "dom__domread__components/sourceContainer/index:SourceContainerManager.startLiveSections",
+      "source": "dom",
+      "target": "components/sourceContainer/index:SourceContainerManager.startLiveSections",
+      "rel": "domread"
+    },
+    {
+      "id": "dom__domread__components/sourceContainer/index:SourceContainerManager.wireListeners",
+      "source": "dom",
+      "target": "components/sourceContainer/index:SourceContainerManager.wireListeners",
       "rel": "domread"
     },
     {
@@ -33047,9 +33157,9 @@
       "rel": "domread"
     },
     {
-      "id": "dom__domread__components/sourceContainer/researchWorkflows:loadResearchWorkflows",
+      "id": "dom__domread__components/sourceContainer/toolsDrawer:loadToolsDrawer",
       "source": "dom",
-      "target": "components/sourceContainer/researchWorkflows:loadResearchWorkflows",
+      "target": "components/sourceContainer/toolsDrawer:loadToolsDrawer",
       "rel": "domread"
     },
     {
@@ -33080,6 +33190,12 @@
       "id": "dom__domread__components/sourceContainer/visibilityControl:attachVisibilityControlListeners",
       "source": "dom",
       "target": "components/sourceContainer/visibilityControl:attachVisibilityControlListeners",
+      "rel": "domread"
+    },
+    {
+      "id": "dom__domread__components/toast/toast:showSourcePanelToast",
+      "source": "dom",
+      "target": "components/toast/toast:showSourcePanelToast",
       "rel": "domread"
     },
     {
@@ -53432,6 +53548,11 @@
       "kind": "static"
     },
     {
+      "source": "components/sourceContainer/audiobookDownload",
+      "target": "components/toast/toast",
+      "kind": "static"
+    },
+    {
       "source": "components/sourceContainer/autoMetadata/index",
       "target": "components/sourceContainer/autoMetadata/card",
       "kind": "static"
@@ -53508,7 +53629,7 @@
     },
     {
       "source": "components/sourceContainer/buildSourceHtml",
-      "target": "components/sourceContainer/researchWorkflows",
+      "target": "components/sourceContainer/toolsDrawer",
       "kind": "static"
     },
     {
@@ -53538,7 +53659,7 @@
     },
     {
       "source": "components/sourceContainer/commonsFeedback",
-      "target": "components/sourceContainer/researchWorkflows",
+      "target": "components/sourceContainer/toolsDrawer",
       "kind": "static"
     },
     {
@@ -53614,6 +53735,11 @@
     {
       "source": "components/sourceContainer/editForm",
       "target": "components/sourceContainer/licensePicker",
+      "kind": "static"
+    },
+    {
+      "source": "components/sourceContainer/editForm",
+      "target": "components/toast/toast",
       "kind": "static"
     },
     {
@@ -53743,7 +53869,7 @@
     },
     {
       "source": "components/sourceContainer/index",
-      "target": "components/sourceContainer/researchWorkflows",
+      "target": "components/sourceContainer/toolsDrawer",
       "kind": "static"
     },
     {
@@ -53772,6 +53898,11 @@
       "kind": "static"
     },
     {
+      "source": "components/sourceContainer/originalPdfDownload",
+      "target": "components/toast/toast",
+      "kind": "static"
+    },
+    {
       "source": "components/sourceContainer/readerActions",
       "target": "components/shelves/addToShelfMenu",
       "kind": "lazy"
@@ -53782,7 +53913,7 @@
       "kind": "lazy"
     },
     {
-      "source": "components/sourceContainer/researchWorkflows",
+      "source": "components/sourceContainer/toolsDrawer",
       "target": "components/sourceContainer/aiReview/section",
       "kind": "static"
     },

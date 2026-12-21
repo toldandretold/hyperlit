@@ -2,12 +2,17 @@
  * The audiobook download button's state machine
  * (resources/js/components/sourceContainer/audiobookDownload.ts).
  *
- * The button has to be honest about three different situations that all look
- * like "you can't download yet": no narration at all, a host without ffmpeg,
- * and work in flight (either the narration run or the .m4b packaging). It also
- * has to survive the gap between asking for a build and the worker actually
- * starting — a single 'buildable' reading in that window used to cancel the
- * download the user asked for.
+ * The button holds its slot in the Download row from the FIRST frame (it used
+ * to be rendered hidden and appear when the status read answered, shoving the
+ * row's other buttons along under a reader's finger — see
+ * tests/e2e/specs/sourceContainer). So it never hides; it is honest about the
+ * situations that all look like "you can't download yet" by dimming and
+ * EXPLAINING on press: still checking, no narration at all (a press is the way
+ * in to narrating), a host without ffmpeg or an encrypted book, and work in
+ * flight (either the narration run or the .m4b packaging). It also has to
+ * survive the gap between asking for a build and the worker actually starting —
+ * a single 'buildable' reading in that window used to cancel the download the
+ * user asked for.
  */
 import { describe, it, expect, beforeEach, afterEach, vi } from 'vitest';
 
@@ -20,6 +25,10 @@ vi.mock('../../../resources/js/utilities/logger', () => ({
 }));
 vi.mock('../../../resources/js/utilities/auth/csrf', () => ({
   ensureCsrfToken: vi.fn(async () => 'test-token'),
+}));
+const toasts = [];
+vi.mock('../../../resources/js/components/toast/toast', () => ({
+  showSourcePanelToast: (msg) => { toasts.push(msg); },
 }));
 
 const BOOK = 'book_1';
@@ -51,7 +60,7 @@ let clicked;
 function buildDom() {
   document.body.innerHTML = `
     <div id="source-container">
-      <button type="button" id="download-audiobook" hidden>
+      <button type="button" id="download-audiobook" class="download-btn is-pending" aria-disabled="true">
         <div class="icon-wrapper">
           <svg class="download-icon"></svg>
           <span class="audiobook-progress"></span>
@@ -69,6 +78,7 @@ beforeEach(() => {
   statusQueue = [status()];
   postResponse = { ok: true, status: 202, json: async () => ({ success: true, state: 'building' }) };
   clicked = [];
+  toasts.length = 0;
 
   globalThis.fetch = vi.fn(async (url, init) => {
     if (init?.method === 'POST') return postResponse;
@@ -98,36 +108,79 @@ async function tick(ms) {
   await flush();
 }
 
-describe('reveal and hide', () => {
-  it('stays hidden when the host cannot package audiobooks', async () => {
-    statusQueue = [{ supported: false, reason: 'ffmpeg_missing', state: 'unavailable' }];
-    handle = initAudiobookDownload(container, BOOK);
-    await flush();
+describe('holds its slot, dimmed until it knows', () => {
+  const posts = () => globalThis.fetch.mock.calls.filter(([, init]) => init?.method === 'POST');
+  const press = () => button.dispatchEvent(new MouseEvent('click', { bubbles: true, cancelable: true }));
 
-    expect(button.hidden).toBe(true);
-  });
-
-  it('stays hidden for an encrypted book', async () => {
-    statusQueue = [{ supported: false, reason: 'encrypted', state: 'unavailable' }];
-    handle = initAudiobookDownload(container, BOOK);
-    await flush();
-
-    expect(button.hidden).toBe(true);
-  });
-
-  it('stays hidden when the book has no narration at all', async () => {
-    statusQueue = [status({ state: 'empty', sections: 0 })];
-    handle = initAudiobookDownload(container, BOOK);
-    await flush();
-
-    expect(button.hidden).toBe(true);
-  });
-
-  it('appears once there is something to package', async () => {
+  it('is present and dimmed while the status read is in flight, and says so on press', async () => {
+    globalThis.fetch = vi.fn(() => new Promise(() => {})); // never answers
     handle = initAudiobookDownload(container, BOOK);
     await flush();
 
     expect(button.hidden).toBe(false);
+    expect(button.classList.contains('is-pending')).toBe(true);
+    expect(button.getAttribute('aria-disabled')).toBe('true');
+    expect(button.getAttribute('aria-label')).toMatch(/checking/i);
+    press();
+    expect(toasts.at(-1)).toMatch(/still checking/i);
+  });
+
+  it('stays dimmed when the host cannot package audiobooks, and says why', async () => {
+    statusQueue = [{ supported: false, reason: 'ffmpeg_missing', state: 'unavailable' }];
+    handle = initAudiobookDownload(container, BOOK);
+    await flush();
+
+    expect(button.hidden).toBe(false);
+    expect(button.classList.contains('is-pending')).toBe(true);
+    expect(button.getAttribute('aria-disabled')).toBe('true');
+    press();
+    expect(toasts.at(-1)).toMatch(/can.t be packaged/i);
+    expect(posts()).toHaveLength(0);
+  });
+
+  it('stays dimmed for an encrypted book, and says it is the encryption', async () => {
+    statusQueue = [{ supported: false, reason: 'encrypted', state: 'unavailable' }];
+    handle = initAudiobookDownload(container, BOOK);
+    await flush();
+
+    expect(button.getAttribute('aria-disabled')).toBe('true');
+    press();
+    expect(toasts.at(-1)).toMatch(/encrypted/i);
+    expect(posts()).toHaveLength(0);
+  });
+
+  it('no narration yet: dimmed but ACTIONABLE — a press hands over to narrating', async () => {
+    statusQueue = [status({ state: 'empty', sections: 0, audio_nodes: 0 })];
+    const onNarrate = vi.fn();
+    handle = initAudiobookDownload(container, BOOK, { onNarrate });
+    await flush();
+
+    expect(button.classList.contains('is-pending')).toBe(true);
+    expect(button.hasAttribute('aria-disabled')).toBe(false); // it acts, so it isn't "disabled"
+    expect(button.dataset.audiobookState).toBe('unnarrated');
+    expect(button.getAttribute('aria-label')).toMatch(/narrate/i);
+    press();
+    expect(onNarrate).toHaveBeenCalledTimes(1);
+    expect(posts()).toHaveLength(0); // narrating is the player's flow, not a package build
+  });
+
+  it('a failed status read keeps the slot dimmed rather than guessing', async () => {
+    globalThis.fetch = vi.fn(async () => ({ ok: false, status: 500, json: async () => ({}) }));
+    handle = initAudiobookDownload(container, BOOK);
+    await flush();
+
+    expect(button.getAttribute('aria-disabled')).toBe('true');
+    press();
+    expect(toasts.at(-1)).toMatch(/couldn.t check/i);
+  });
+
+  it('goes live once there is something to package', async () => {
+    handle = initAudiobookDownload(container, BOOK);
+    await flush();
+
+    expect(button.hidden).toBe(false);
+    expect(button.classList.contains('is-pending')).toBe(false);
+    expect(button.hasAttribute('aria-disabled')).toBe(false);
     expect(button.classList.contains('is-busy')).toBe(false);
   });
 });

@@ -108,6 +108,22 @@
   stroke: var(--color-background) !important;
 }
 
+/* Saving the library card: the form has already closed (the save runs in the
+   background), so the pen pulses until the server answers — a reader on a
+   slow phone can SEE that it's working. editForm.ts commitEditForm. */
+#edit-source.is-saving svg {
+  animation: edit-source-saving 1s ease-in-out infinite;
+}
+
+@keyframes edit-source-saving {
+  0%, 100% { opacity: 1; }
+  50% { opacity: 0.3; }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  #edit-source.is-saving svg { animation: none; opacity: 0.5; }
+}
+
 /* Hide the glass backdrop when edit button is inverted */
 #edit-source.inverted::before {
   display: none;

@@ -36,8 +36,9 @@ The full run takes about an hour and is serial (`workers: 1`, `fullyParallel: fa
 ### Projects (all run by `npm run test:e2e`)
 
 - **`setup`** — `fixtures/auth.setup.js` logs in as `E2E_USER_EMAIL` once and saves `fixtures/.auth-state.json`; the projects that need a session depend on it.
-- **`chromium`** — every folder under `specs/` except `mobile/`, `stripe/`, `security/`, `setup/` and `performance/`, with the saved session.
+- **`chromium`** — every folder under `specs/` except `mobile/`, `tablet/`, `stripe/`, `security/`, `setup/` and `performance/`, with the saved session.
 - **`mobile-chromium`** — `specs/mobile/` at a 390×844 touch viewport (real touch via CDP).
+- **`tablet-touch`** / **`tablet-touch-landscape`** — `specs/tablet/` at an iPad-shaped touch viewport, 834×1194 and 1194×834 (the width band neither phones nor desktop can see).
 - **`scroll-restore-mobile`** — `specs/scroll-restore/` a second time at the phone viewport (the reported glitch class is mobile return-to-page). Five viewport-independent arms skip here and run on desktop only.
 - **`billing`** — `specs/stripe/`, 90s timeout, no stored session (each spec provisions throwaway accounts).
 - **`security`** — `specs/security/`, 60s timeout, no stored session.
@@ -159,7 +160,14 @@ Each navigates through the real UI affordance and asserts the new structure, reg
 - **`paginated-reading.spec.js`** — pages-mode invariants (drives pages mode itself, so it is meaningful in normal runs too).
 - **`reading-position-save.spec.js`** — the reading position is saved to both storages as you scroll, and the synchronous fresh save works.
 - **`in-text-semantic.spec.js`** — the in-text search exact/meaning toggle.
-- **`translation-ui.spec.js`** — "Translate this book": offer, confirm, running state, live-progress overlay, existing-translation rail (mocked API; the money path is `stripe/translation-billing`).
+- **`translation-ui.spec.js`** — "Translate this book" (inside the source panel's Tools drawer): offer, confirm, running state, live-progress overlay, existing-translation rail opened from the action bar's Versions tab (mocked API; the money path is `stripe/translation-billing`).
+
+### `specs/sourceContainer/` — the source panel (also run on phone + iPad)
+
+The rule: nothing in the source panel moves or appears after it is on screen. Anything needing a server answer either holds a slot from the first frame (dimmed audiobook / original-PDF buttons), lives in the collapsed **Tools** drawer (Translate, AI review, harvester, an admin's reconvert), or arrives as the LAST button of the action bar (the Versions tab). Test bodies live in `suites/`; `specs/mobile/source-panel.spec.js` and `specs/tablet/source-panel.spec.js` run the same bodies with real touch and CPU 4×. Fixture: `php artisan e2e:seed-source-panel-fixture` (a public commons book nobody owns — run in `beforeAll`). Helper: `helpers/sourcePanel.js` (`openSourcePanel`, `armStabilityTracker` / `collectStability`, `slowLateEndpoints`, `throttleCpu`) — use its `openSourcePanel` rather than another retry-click loop.
+
+- **`source-panel-stability.spec.js`** — as owner, logged-in reader and anonymous visitor, with every post-open status read answered LATE (1.2s) and both "everything exists" and "nothing exists": no control moves relative to the panel and none appears outside a drawer; the open itself is within budget (measured from the input event). Plus: the Tools drawer holds the late tools and expanding it moves nothing above it; the Versions tab is last in its row and opens the rail on a press (none at all when there are no other editions); the dimmed PDF says "pdf-phile" instead of downloading and goes live on a 200; the unnarrated audiobook hands over to the narration flow. Every run writes its measurements to `test-results/source-panel-audit/<project>--<case>.json` — that is the audit (`moved`, `appearedLate`, `openMs`, the app's `hyperlit:source-*` perf measures).
+- **`source-edit-form-responsiveness.spec.js`** — CPU 4×, upsert slowed to 2s: pressing edit answers in the same task and the form is up within budget (`hyperlit:source-edit-open`); saving hides the form and shows the pen pulsing (`aria-busy`) at once, never re-requests panel status, never `alert()`s; closing mid-save slides out at once and the save still lands; a failed save is a toast and keeps the edit.
 
 ### `specs/scroll-restore/` — return-to-page (runs on desktop AND phone)
 
@@ -230,6 +238,12 @@ Each navigates through the real UI affordance and asserts the new structure, reg
 ### `specs/mobile/` (`mobile-chromium` project)
 
 - **`scrollbar-touch.spec.js`** — dragging the custom scrollbar thumb with a real finger scrolls neither the page nor selects text (seeded long book; `E2E_SCROLLBAR_BOOK` overrides).
+- **`source-panel.spec.js`** — the `specs/sourceContainer/` suites with real touch taps on a phone (see that section).
+
+### `specs/tablet/` (`tablet-touch` + `tablet-touch-landscape` projects)
+
+- **`tablet-layout.spec.js`** — the reader scroller is full-width under touch (a finger in the side margin scrolls) and every homepage header control is hit-testable.
+- **`source-panel.spec.js`** — the `specs/sourceContainer/` suites with real touch taps on an iPad, portrait and landscape. The panel is content-sized here, so anything that arrives late GROWS it and drops the action bar — the case that made Versions a tab.
 
 ### `specs/stripe/` (`billing` project) — see `specs/stripe/README.md`
 

@@ -33,6 +33,7 @@ function renderToast(id: string, message: string, dismissAfterMs = 4000, maxWidt
     ...(maxWidth ? { maxWidth, textAlign: 'center', lineHeight: '1.4' } : {}),
   });
 
+  toast.setAttribute('role', 'status');
   toast.textContent = message;
   document.body.appendChild(toast);
 
@@ -90,4 +91,15 @@ function getToastMessage({ target, fallbackUsed }: any = {}) {
 
 function truncate(str: any, maxLen: any) {
   return str.length > maxLen ? str.slice(0, maxLen) + '...' : str;
+}
+
+const SOURCE_PANEL_TOAST_ID = 'source-panel-toast';
+
+/**
+ * A short note from the source panel — why a dimmed button can't do anything
+ * yet, or that a save didn't reach the server. Never a blocking alert(): the
+ * panel's job is to stay usable while it explains itself.
+ */
+export function showSourcePanelToast(message: string, dismissAfterMs = 4500) {
+  renderToast(SOURCE_PANEL_TOAST_ID, message, dismissAfterMs, '420px');
 }

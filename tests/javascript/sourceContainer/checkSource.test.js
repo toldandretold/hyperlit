@@ -200,7 +200,9 @@ describe('handleCheckSource', () => {
           <button type="button" id="check-source-btn">Check source</button>
         </div>
       </div>`;
-    return { container: document.getElementById('src'), refreshCitationDisplay: vi.fn() };
+    // A verified link reaches beyond the library card (a canonical source can
+    // bring other editions with it), so the panel is REBUILT, not just the card.
+    return { container: document.getElementById('src'), rebuildPanel: vi.fn() };
   }
 
   it('lookup → prompt → yes → verify → re-renders to Citation Verified', async () => {
@@ -220,7 +222,7 @@ describe('handleCheckSource', () => {
     expect(verifySource).toHaveBeenCalledWith('test-book', expect.objectContaining({ openalex_id: 'W1' }));
     const sectionHtml = self.container.querySelector('#check-source-section').innerHTML;
     expect(sectionHtml).toContain('Citation Verified');
-    expect(self.refreshCitationDisplay).toHaveBeenCalled();
+    expect(self.rebuildPanel).toHaveBeenCalled();
   });
 
   it('confirms an existing auto-link (current) when there is no fresh candidate', async () => {

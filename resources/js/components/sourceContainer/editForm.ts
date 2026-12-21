@@ -9,40 +9,48 @@ import { advanceBaseTimestamp, forgetAutoDerivedTitle } from '../../indexedDB/co
 import type { LibraryRecord } from '../../indexedDB/types';
 import { generateBibtexFromForm, bibtexAutofillValues } from '../../utilities/bibtexProcessor';
 import { book } from '../../app';
-import { canUserEditBook } from '../../utilities/auth/index';
 import { getRecord } from './helpers';
 import { buildSourceHtml } from './buildSourceHtml';
-import { log } from '../../utilities/logger';
+import { log, verbose } from '../../utilities/logger';
+import { perfMark, perfMeasure } from '../../utilities/perfMarks';
+import { showSourcePanelToast } from '../toast/toast';
 import { collectLicenseFields, populateLicenseFields, wireLicenseFields } from './licensePicker';
 
 export async function handleEditClick(self: any) {
-  console.log("Edit button clicked");
-
-  // Toggle: if already editing, save then close
+  // Toggle: if already editing, the press is "save and close the form". The
+  // form goes away NOW; the write finishes in the background (commitEditForm).
   if (self.isInEditMode) {
-    await self.saveEditForm();
-    self.hideEditForm();
+    void self.commitEditForm();
     return;
   }
 
-  // Check if user can edit this book
-  const canEdit = await canUserEditBook(book);
-  if (!canEdit) {
-    alert("You don't have permission to edit this book's details.");
+  // Answer the press in the SAME task, before any await: on a phone the
+  // IndexedDB read below can take long enough that a reader can't tell the
+  // tap registered. (No permission re-check here: #edit-source is only
+  // rendered when buildSourceHtml already decided canEdit, and the server
+  // enforces ownership on the upsert regardless.)
+  perfMark('source-edit-click');
+  const editBtn = self.container.querySelector("#edit-source");
+  editBtn?.classList.add("inverted");
+  editBtn?.setAttribute("aria-pressed", "true");
+
+  const shown = await self.showEditForm();
+  if (!shown) {
+    editBtn?.classList.remove("inverted");
+    editBtn?.setAttribute("aria-pressed", "false");
     return;
   }
-
-  // Get the library record and show the edit form
-  await self.showEditForm();
+  perfMark('source-edit-form-shown');
+  perfMeasure('source-edit-open', 'source-edit-click', 'source-edit-form-shown');
 }
 
-export async function showEditForm(self: any) {
+export async function showEditForm(self: any): Promise<boolean> {
   const db = await openDatabase();
   const record = await getRecord(db, "library", book);
 
   if (!record) {
-    alert("Library record not found.");
-    return;
+    showSourcePanelToast("This book’s library card isn’t available on this device yet.");
+    return false;
   }
 
   // Store the editing record so auto-save can access it later
@@ -75,7 +83,9 @@ export async function showEditForm(self: any) {
 
     // Set up form event listeners
     self.setupEditFormListeners(record);
+    return true;
   }
+  return false;
 }
 
 export function populateEditForm(self: any, record: any) {
@@ -476,37 +486,98 @@ export function setupEditFormListeners(self: any, record: any) {
   }
 }
 
-export async function saveEditForm(self: any) {
-  if (!self.isInEditMode || !self.editingRecord) return;
-  try {
-    const formData = self.collectFormData();
-    formData.book = self.editingRecord.book;
-    const finalBibtex = await generateBibtexFromForm(formData);
-    const updatedRecord: LibraryRecord = {
-      ...self.editingRecord,
-      ...formData,
-      bibtex: finalBibtex,
-      timestamp: Date.now(),
-      book: self.editingRecord.book,
-    };
-    const cleanedRecord = prepareLibraryForIndexedDB(updatedRecord);
-    const db = await openDatabase();
-    const tx = db.transaction("library", "readwrite");
-    const store = tx.objectStore("library");
-    await store.put(cleanedRecord);
-    // A human has chosen this title — stop the first-node sync tracking the
-    // heading, or the next edit to node 100 would overwrite it.
-    forgetAutoDerivedTitle(cleanedRecord.book);
-    try {
-      await self.syncLibraryRecordToBackend(cleanedRecord);
-    } catch (syncError) {
-      console.warn("Backend sync failed, local update succeeded:", syncError);
-    }
-    // Refresh the citation display after saving
-    await self.refreshCitationDisplay();
-  } catch (error) {
-    console.error("Error auto-saving library record:", error);
+/**
+ * Build the record a save would write, from the form AS IT IS NOW. Synchronous
+ * on purpose: commitEditForm hides the form straight after, so the values must
+ * be read first.
+ */
+function snapshotEditForm(self: any): { base: LibraryRecord; formData: any } | null {
+  if (!self.isInEditMode || !self.editingRecord) return null;
+  const formData = self.collectFormData();
+  formData.book = self.editingRecord.book;
+  return { base: self.editingRecord, formData };
+}
+
+/** Mark the edit button as saving (aria-busy) / done. */
+function setSaving(self: any, saving: boolean) {
+  const editBtn = self.container?.querySelector("#edit-source");
+  if (!editBtn) return;
+  editBtn.classList.toggle("is-saving", saving);
+  if (saving) {
+    editBtn.setAttribute("aria-busy", "true");
+    editBtn.setAttribute("title", "Saving the library card…");
+  } else {
+    editBtn.removeAttribute("aria-busy");
+    editBtn.setAttribute("title", "Edit library card");
   }
+}
+
+/**
+ * Save the library card and close the form WITHOUT making the reader wait.
+ *
+ *   1. read the form (synchronously) and hide it — the press is answered now;
+ *   2. write IndexedDB and show the new citation from it (local, fast);
+ *   3. upsert to the server; adopt its licence verdict and refresh the card
+ *      again if the server changed anything;
+ *   4. a failure is a toast, never alert(): the local copy keeps the edit.
+ *
+ * Nothing else in the panel is rebuilt or re-fetched (see refreshCitationDisplay).
+ * Resolves when the server has answered (or refused) — callers that close the
+ * panel don't await it.
+ */
+export async function commitEditForm(self: any): Promise<boolean> {
+  const snap = snapshotEditForm(self);
+  if (!snap) return false;
+  perfMark('source-save-start');
+  self.hideEditForm();
+  setSaving(self, true);
+  self._pendingSave = (async () => {
+    try {
+      const finalBibtex = await generateBibtexFromForm(snap.formData);
+      const updatedRecord: LibraryRecord = {
+        ...snap.base,
+        ...snap.formData,
+        bibtex: finalBibtex,
+        timestamp: Date.now(),
+        book: snap.base.book, // primary key never changes
+      };
+      // 🧹 Clean the record before saving to prevent payload bloat
+      const cleanedRecord = prepareLibraryForIndexedDB(updatedRecord);
+      const db = await openDatabase();
+      const tx = db.transaction("library", "readwrite");
+      await tx.objectStore("library").put(cleanedRecord);
+      // A human has chosen this title — stop the first-node sync tracking the
+      // heading, or the next edit to node 100 would overwrite it.
+      forgetAutoDerivedTitle(cleanedRecord.book);
+      await self.refreshCitationDisplay();
+
+      try {
+        await self.syncLibraryRecordToBackend(cleanedRecord);
+        // The server may have decided the licence columns — show its verdict.
+        await self.refreshCitationDisplay();
+        verbose.content('library card saved', '/components/sourceContainer/editForm');
+        return true;
+      } catch (syncError) {
+        log.error('library card did not reach the server', '/components/sourceContainer/editForm', syncError);
+        showSourcePanelToast('Couldn’t save the library card to the server. Your change is kept on this device — edit and save again to retry.', 7000);
+        return false;
+      }
+    } catch (error) {
+      log.error('library card save failed', '/components/sourceContainer/editForm', error);
+      showSourcePanelToast('Couldn’t save the library card.', 7000);
+      return false;
+    } finally {
+      setSaving(self, false);
+      perfMark('source-save-done');
+      perfMeasure('source-save', 'source-save-start', 'source-save-done');
+    }
+  })();
+  return self._pendingSave;
+}
+
+/** Kept for callers that want to wait for the whole save (it no longer blocks the UI). */
+export async function saveEditForm(self: any) {
+  return self.commitEditForm();
 }
 
 export function hideEditForm(self: any) {
@@ -524,7 +595,10 @@ export function hideEditForm(self: any) {
 
     // Remove inverted state from edit button
     const editBtn = self.container.querySelector("#edit-source");
-    if (editBtn) editBtn.classList.remove("inverted");
+    if (editBtn) {
+      editBtn.classList.remove("inverted");
+      editBtn.setAttribute("aria-pressed", "false");
+    }
 
     // Reset to CSS dimensions by removing inline width/height
     self.container.style.width = "";
@@ -536,74 +610,15 @@ export function hideEditForm(self: any) {
       sourceScroller.style.paddingLeft = '';
       sourceScroller.style.paddingRight = '';
     }
-
-    // RE-ATTACH EVENT LISTENERS: Make sure buttons work after returning from edit form
-    self.attachInternalListeners();
+    // No re-wiring needed: the panel's DOM was hidden, not replaced, so every
+    // listener on it is still attached (and re-running the full attach used to
+    // re-fire every status fetch on each save).
   }
 }
 
-export async function handleFormSubmit(self: any, originalRecord: any) {
-  try {
-    // Collect form data
-    const formData = self.collectFormData();
-
-    // Ensure book ID is available for BibTeX generation (used as citation key)
-    formData.book = originalRecord.book;
-
-    // Always regenerate BibTeX from form data to ensure all fields are included
-    const finalBibtex = await generateBibtexFromForm(formData);
-    console.log("🔄 Regenerated BibTeX from form data:", finalBibtex);
-
-
-    // Update the record with new data AND regenerated BibTeX
-    const updatedRecord: LibraryRecord = {
-      ...originalRecord,
-      ...formData,
-      bibtex: finalBibtex,
-      timestamp: Date.now(), // Update timestamp when record is modified
-
-      book: originalRecord.book, // Keep original book ID (primary key)
-    };
-
-    // 🧹 Clean the record before saving to prevent payload bloat
-    const cleanedRecord = prepareLibraryForIndexedDB(updatedRecord);
-
-    // Save to IndexedDB
-    const db = await openDatabase();
-    const tx = db.transaction("library", "readwrite");
-    const store = tx.objectStore("library");
-    await store.put(cleanedRecord);
-
-    // A human has chosen this title — stop the first-node sync tracking the
-    // heading, or the next edit to node 100 would overwrite it.
-    forgetAutoDerivedTitle(cleanedRecord.book);
-
-    console.log("Library record updated successfully:", cleanedRecord);
-
-    console.log("Final BibTeX:", finalBibtex);
-
-    // Sync to backend database
-    try {
-      await self.syncLibraryRecordToBackend(cleanedRecord);
-      console.log("✅ Library record synced to backend successfully");
-    } catch (syncError) {
-      console.warn("⚠️ Backend sync failed, but local update succeeded:", syncError);
-      // Don't fail the entire operation if backend sync fails
-    }
-
-
-    // Hide the form and refresh the container content
-    self.hideEditForm();
-
-    // Refresh the citation display
-    await self.refreshCitationDisplay();
-
-    alert("Library record updated successfully!");
-
-  } catch (error: any) {
-    console.error("Error updating library record:", error);
-    alert("Error updating library record: " + error.message);
-  }
+/** The form's own Save button: same commit as the edit-button toggle. */
+export async function handleFormSubmit(self: any, _originalRecord: any) {
+  await self.commitEditForm();
 }
 
 export async function syncLibraryRecordToBackend(self: any, libraryRecord: LibraryRecord) {
@@ -682,14 +697,52 @@ export function collectFormData(self: any) {
   return data;
 }
 
+/**
+ * Re-render ONLY what the library card drives — the citation line (with its
+ * wand), the licence line, the completeness line and the source-status block —
+ * swapped in place from a fresh build. The rest of the panel (download
+ * buttons mid-state, the Tools drawer, likes, the versions rail, polls in
+ * flight) is left alone: re-injecting the whole panel used to tear all of it
+ * down and re-request every status endpoint on every save.
+ */
 export async function refreshCitationDisplay(self: any) {
-  self._creatorToolsLoaded = false;
-  // Rebuild the HTML with updated citation
   const html = await buildSourceHtml(book);
-  self.container.innerHTML = html;
+  const live: HTMLElement | null = self.container?.querySelector('#source-content');
+  if (!live) return;
+  const fresh = document.createElement('template');
+  fresh.innerHTML = html;
+  const next = fresh.content.querySelector('#source-content');
+  if (!next) return;
 
-  // Re-attach all internal listeners (download, edit, privacy toggle)
-  self.attachInternalListeners();
+  const swap = (sel: string, mode: 'outer' | 'inner' = 'outer') => {
+    const a = live.querySelector(sel);
+    const b = next.querySelector(sel);
+    if (a && b) {
+      if (mode === 'inner') a.innerHTML = b.innerHTML;
+      else a.replaceWith(b);
+    } else if (a && !b) {
+      a.remove();
+    }
+    return { a, b };
+  };
+
+  swap('.citation');
+  // The licence line may be absent before and present after (or vice versa).
+  const lic = swap('.license-line');
+  if (!lic.a && lic.b) live.querySelector('.citation-translation-note')?.after(lic.b);
+  const comp = swap('.completeness-line');
+  if (!comp.a && comp.b) (live.querySelector('.license-line') ?? live.querySelector('.citation'))?.after(comp.b);
+  // The wand's proposal card (applying it is one of the callers): the fresh
+  // build's mount is empty, so this clears an applied card; and the mount
+  // comes and goes with the wand itself.
+  const mount = swap('#auto-meta-mount');
+  if (!mount.a && mount.b) live.querySelector('.completeness-line, .license-line, .citation')?.after(mount.b);
+  // Delegated listeners live on the section element itself — replace its
+  // contents, never the element.
+  swap('#check-source-section', 'inner');
+
+  // New wand button inside the citation line → wire it (idempotent, fetch-free).
+  self.wireListeners();
 }
 
 const SERVER_LICENSE_FIELDS = ['license', 'custom_license_text', 'license_url', 'license_book', 'license_book_at'] as const;

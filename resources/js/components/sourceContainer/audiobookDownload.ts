@@ -6,20 +6,31 @@
 // remember your place, whereas an mp3 imports into Apple Books as music with no
 // chapter UI at all.
 //
-// The button is a small state machine because packaging is real work:
-//   hidden    — no narration yet, an encrypted book, or a host without ffmpeg
-//   busy      — dimmed with a % readout, while EITHER the narration run or the
-//               .m4b packaging is in flight (from the reader's point of view
-//               both are just "the audiobook isn't ready yet")
-//   ready     — press to download
+// The button holds its slot in the Download row from the FIRST frame (a button
+// that appeared a second later used to shove its neighbours along under the
+// reader's finger), so it is a state machine over a always-present button:
+//   pending     — dimmed (aria-disabled) until the status read answers
+//   unnarrated  — dimmed (but NOT aria-disabled — it acts); a press is the way
+//                 IN to narrating the book (the panel steps aside for the audio
+//                 player's own create flow)
+//   unavailable — dimmed; an encrypted book or a host without ffmpeg — a press
+//                 says why
+//   busy        — dimmed with a % readout, while EITHER the narration run or the
+//                 .m4b packaging is in flight (from the reader's point of view
+//                 both are just "the audiobook isn't ready yet")
+//   ready       — press to download
 // Server state comes from GET /api/book-audio/{book}/audiobook, which answers
 // all of that in one poll.
 
 import { log, verbose } from '../../utilities/logger';
 import { ensureCsrfToken } from '../../utilities/auth/csrf';
+import { showSourcePanelToast } from '../toast/toast';
 
 const BUTTON_ID = 'download-audiobook';
 const BUSY_CLASS = 'is-busy';
+/** Dimmed-but-present: pending / unnarrated / unavailable. */
+const PENDING_CLASS = 'is-pending';
+const UNNARRATED_LABEL = 'Not narrated yet — press to narrate this book';
 const POLL_MS = 2000;
 /** Stop polling a build that never reports progress rather than spinning forever. */
 const MAX_POLLS = 900; // 30 minutes
@@ -40,6 +51,11 @@ interface AudiobookStatus {
 
 export interface AudiobookDownloadHandle {
   destroy(): void;
+}
+
+export interface AudiobookDownloadOptions {
+  /** A press on the "not narrated yet" button: hand over to the narration flow. */
+  onNarrate?: () => void;
 }
 
 async function fetchStatus(bookId: string): Promise<AudiobookStatus | null> {
@@ -73,17 +89,44 @@ function describe(status: AudiobookStatus): string {
   return `Build and download the audiobook (.m4b with chapters)${coverageNote(status)}`;
 }
 
-export function initAudiobookDownload(container: HTMLElement, bookId: string): AudiobookDownloadHandle | null {
+export function initAudiobookDownload(
+  container: HTMLElement,
+  bookId: string,
+  options: AudiobookDownloadOptions = {},
+): AudiobookDownloadHandle | null {
   const button = container.querySelector<HTMLButtonElement>(`#${BUTTON_ID}`);
   if (!button) return null;
 
   const readout = button.querySelector<HTMLElement>('.audiobook-progress');
-  const label = button.querySelector<HTMLElement>('.audiobook-label');
+  const labelEl = button.querySelector<HTMLElement>('.audiobook-label');
   let timer: number | null = null;
   let polls = 0;
   let destroyed = false;
   let downloadWhenReady = false;
   let latest: AudiobookStatus | null = null;
+  /** Why the button is dimmed-but-pressable, or null when it is live. */
+  let dimmed: 'pending' | 'unnarrated' | 'unavailable' | 'unknown' | null = 'pending';
+
+  const label = (text: string): void => {
+    button.title = text;
+    button.setAttribute('aria-label', text);
+  };
+  const setDimmed = (why: typeof dimmed, text: string): void => {
+    dimmed = why;
+    button.classList.add(PENDING_CLASS);
+    // "Not narrated" LOOKS dimmed but is a real action (it starts narrating),
+    // so it is not announced as disabled; the others only explain themselves.
+    if (why === 'unnarrated') button.removeAttribute('aria-disabled');
+    else button.setAttribute('aria-disabled', 'true');
+    button.dataset.audiobookState = why ?? '';
+    label(text);
+  };
+  const setLive = (): void => {
+    dimmed = null;
+    button.classList.remove(PENDING_CLASS);
+    button.removeAttribute('aria-disabled');
+    delete button.dataset.audiobookState;
+  };
 
   const stopPolling = (): void => {
     if (timer !== null) window.clearTimeout(timer);
@@ -94,7 +137,7 @@ export function initAudiobookDownload(container: HTMLElement, bookId: string): A
     button.classList.toggle(BUSY_CLASS, busy);
     button.disabled = busy;
     if (readout) readout.textContent = percent;
-    if (label) label.textContent = busy ? what : '';
+    if (labelEl) labelEl.textContent = busy ? what : '';
   };
 
   const triggerDownload = (): void => {
@@ -107,20 +150,32 @@ export function initAudiobookDownload(container: HTMLElement, bookId: string): A
   };
 
   const apply = (status: AudiobookStatus | null): void => {
-    if (destroyed || !status) return;
+    if (destroyed) return;
+    if (!status) {
+      // Offline / refused: keep the slot, dimmed, rather than guessing. A
+      // poll that fails mid-build leaves the busy state as it was.
+      if (dimmed === 'pending') setDimmed('unknown', 'Couldn’t check for an audiobook');
+      return;
+    }
     latest = status;
 
-    // Nothing to offer: no narration, an encrypted book, or no ffmpeg here.
-    if (!status.supported || status.state === 'empty') {
-      button.hidden = true;
+    // An encrypted book or a host without ffmpeg: nothing can be packaged.
+    if (!status.supported) {
+      setDimmed('unavailable', 'Audiobooks aren’t available for this book');
+      stopPolling();
+
+      return;
+    }
+    // No narration yet: dimmed, but pressing it is the way in to narrating.
+    if (status.state === 'empty' && !status.generating) {
+      setDimmed('unnarrated', UNNARRATED_LABEL);
       stopPolling();
 
       return;
     }
 
-    button.hidden = false;
-    button.title = describe(status);
-    button.setAttribute('aria-label', describe(status));
+    setLive();
+    label(describe(status));
 
     if (status.state === 'ready' && downloadWhenReady) {
       downloadWhenReady = false;
@@ -171,6 +226,24 @@ export function initAudiobookDownload(container: HTMLElement, bookId: string): A
   const onClick = (event: Event): void => {
     event.preventDefault();
     event.stopPropagation();
+    if (dimmed === 'unnarrated') {
+      if (options.onNarrate) options.onNarrate();
+      return;
+    }
+    if (dimmed === 'unavailable') {
+      showSourcePanelToast(latest?.reason === 'encrypted'
+        ? 'This book is encrypted, so the server can’t package an audiobook of it.'
+        : 'Audiobooks can’t be packaged on this server right now.');
+      return;
+    }
+    if (dimmed === 'pending') {
+      showSourcePanelToast('Still checking whether this book has an audiobook…');
+      return;
+    }
+    if (dimmed === 'unknown') {
+      showSourcePanelToast('Couldn’t check for an audiobook — try again in a moment.');
+      return;
+    }
     if (!latest || button.disabled) return;
 
     if (latest.state === 'ready') {
@@ -213,6 +286,9 @@ export function initAudiobookDownload(container: HTMLElement, bookId: string): A
   };
 
   button.addEventListener('click', onClick);
+  // Seat the pending state ourselves (the markup ships it too) so a rebuilt
+  // button can never sit live-looking while its read is in flight.
+  setDimmed('pending', 'Checking for an audiobook…');
   void fetchStatus(bookId).then(apply);
   verbose.init('audiobook download button armed', '/components/sourceContainer/audiobookDownload');
 

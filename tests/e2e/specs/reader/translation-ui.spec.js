@@ -18,6 +18,7 @@
 // Run: npm run test:e2e -- specs/reader/translation-ui.spec.js
 
 import { test, expect } from '@playwright/test';
+import { openSourcePanel as openPanel } from '../../helpers/sourcePanel.js';
 
 test.use({ serviceWorkers: 'block' });
 
@@ -110,17 +111,23 @@ async function mockTranslationApi(page, state) {
 
 async function openSourcePanel(page) {
   await page.goto(`${BASE}/${READER_BOOK}`);
-  await page.waitForLoadState('networkidle');
   await page.waitForSelector('.main-content', { timeout: 15_000 });
-  await page.waitForSelector('#cloudRef', { timeout: 15_000 });
-  // ButtonRegistry binds handlers after boot, so the first click can land on
-  // a deaf button (the auth.setup lesson) — retry the whole gesture. And
-  // click through the DOM: perimeter buttons can fail Playwright's
-  // interception check (the post-nav probe lesson).
-  await expect(async () => {
-    await page.evaluate(() => document.getElementById('cloudRef')?.click());
-    await page.waitForFunction(() => !!document.querySelector('#source-container.open'), null, { timeout: 2000 });
-  }).toPass({ timeout: 20_000 });
+  await openPanel(page);
+}
+
+/** Translate lives in the collapsed Tools drawer — open it. */
+async function openTools(page) {
+  const toggle = page.locator('#tools-toggle');
+  if ((await toggle.getAttribute('aria-expanded')) !== 'true') await toggle.click();
+  await expect(toggle).toHaveAttribute('aria-expanded', 'true');
+}
+
+/** The Versions rail opens from its action-bar tab (it appears only when there are other editions). */
+async function openVersions(page) {
+  const tab = page.locator('#versions-book');
+  await expect(tab).toBeVisible();
+  if ((await tab.getAttribute('aria-expanded')) !== 'true') await tab.click();
+  await expect(page.locator('#book-versions-section')).toBeVisible();
 }
 
 test.beforeEach(() => {
@@ -131,6 +138,7 @@ test('offer → confirm → running: commons wording, live row, overlay narrates
   const state = { current: OFFER, afterStart: RUNNING, rail: { success: true, book: READER_BOOK, versions: [] } };
   const posts = await mockTranslationApi(page, state);
   await openSourcePanel(page);
+  await openTools(page);
 
   // The offer, with the commons promise spelled out.
   const button = page.locator('.book-translation-btn');
@@ -170,6 +178,7 @@ test('cancel sends nothing and the offer stays armed', async ({ page }) => {
   const state = { current: OFFER, afterStart: RUNNING, rail: { success: true, book: READER_BOOK, versions: [] } };
   const posts = await mockTranslationApi(page, state);
   await openSourcePanel(page);
+  await openTools(page);
 
   const button = page.locator('.book-translation-btn');
   await expect(button).toHaveText('Translate into Chinese');
@@ -187,12 +196,15 @@ test('an existing translation: Translate section hides, the Versions rail is the
   await openSourcePanel(page);
 
   // The section never shows an open-link of its own any more.
+  await openTools(page);
   await expect(page.locator('#book-translation-section')).toBeHidden();
 
-  // The rail: translate glyph in the heading, the LANGUAGE as the link,
-  // full MT provenance in the meta line.
+  // The rail opens from its tab (translate glyph on the tab too): translate
+  // glyph in the heading, the LANGUAGE as the link, full MT provenance in the
+  // meta line.
+  await expect(page.locator('#versions-book .book-version-translate-icon')).toHaveCount(1);
+  await openVersions(page);
   const rail = page.locator('#book-versions-section');
-  await expect(rail).toBeVisible();
   await expect(rail.locator('.book-versions-heading')).toContainText('Translations');
   await expect(rail.locator('.book-versions-heading .book-version-translate-icon')).toHaveCount(1);
   const link = rail.locator('a.book-version-title');
@@ -214,5 +226,6 @@ test('a translation copy discloses MT provenance under its citation', async ({ p
   await expect(note).toContainText('describe the original work');
   await expect(note.locator('a')).toHaveAttribute('href', '/book_mock_original');
   // The rail names the original by language, linked.
+  await openVersions(page);
   await expect(page.locator('#book-versions-section a.book-version-title').first()).toContainText('Original');
 });

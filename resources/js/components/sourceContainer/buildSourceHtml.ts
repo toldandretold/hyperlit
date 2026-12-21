@@ -12,10 +12,11 @@ import { getRecord, isSyntheticBook } from './helpers';
 import { sourceStatusSectionHtml, librarianSectionHtml, isCitationLinked } from './checkSource';
 import { autoMetaIconHtml, proposalMountHtml } from './autoMetadata/card';
 import { buildVisibilityControlHtml, CHECK_SVG } from './visibilityControl';
-import { researchWorkflowsSectionHtml } from './researchWorkflows';
+import { toolsSectionHtml } from './toolsDrawer';
 import { fetchLicenseBookInfo, licenseLineHtml, licenseLinkFor } from './licenseInfo';
 import { licenseFieldsHtml } from './licensePicker';
 import type { LibraryRecord } from '../../indexedDB/types';
+import { perfMark, perfMeasure } from '../../utilities/perfMarks';
 
 /**
  * Build the inner-HTML for the source container:
@@ -24,6 +25,7 @@ import type { LibraryRecord } from '../../indexedDB/types';
  *  - append a Download section with two buttons
  */
 export async function buildSourceHtml(currentBookId: any): Promise<string> {
+  perfMark('source-build-start');
   const db = await openDatabase();
   let record: LibraryRecord | null = await getRecord(db, "library", book);
 
@@ -52,7 +54,8 @@ export async function buildSourceHtml(currentBookId: any): Promise<string> {
     }
   }
 
-  console.log("buildSourceHtml got:", { book, record, accessDenied });
+  perfMark('source-build-record');
+  perfMeasure('source-build-record', 'source-build-start', 'source-build-record');
 
   let bibtex = record?.bibtex || "";
 
@@ -98,6 +101,8 @@ ${urlField}${publisherField}${journalField}${pagesField}${schoolField}${noteFiel
   }
 
   const citation = (await formatBibtexToCitation(bibtex)).trim();
+  perfMark('source-build-citation');
+  perfMeasure('source-build-citation', 'source-build-record', 'source-build-citation');
 
   // Check if user can edit this book
   let canEdit;
@@ -107,6 +112,8 @@ ${urlField}${publisherField}${journalField}${pagesField}${schoolField}${noteFiel
     console.error("Error checking edit permissions:", error);
     canEdit = false;
   }
+  perfMark('source-build-permission');
+  perfMeasure('source-build-permission', 'source-build-citation', 'source-build-permission');
 
   // Only show edit button if user can edit AND we have access to the record
   const editButtonHtml = (canEdit && !accessDenied && record) ? `
@@ -181,7 +188,12 @@ ${urlField}${publisherField}${journalField}${pagesField}${schoolField}${noteFiel
             <span class="share-option-check">${CHECK_SVG}</span>
           </button>
         </div>
-      </div>` : '';
+      </div>
+      <!-- Versions tab: LAST in this group on purpose — bookVersions.ts reveals
+           it only when other editions exist, and arriving at the end of the
+           row moves nothing already in it. Opens #book-versions-section. -->
+      <button type="button" id="versions-book" hidden aria-expanded="false"
+              aria-controls="book-versions-section" aria-label="Other versions of this work" title="Versions"></button>` : '';
 
   // The action bar: one glass strip pinned to the bottom of the panel, content
   // scrolling UNDER it (both scrollers carry a matching padding-bottom). Reader
@@ -224,6 +236,12 @@ ${urlField}${publisherField}${journalField}${pagesField}${schoolField}${noteFiel
   // detail can change later and they'll want to run it again), but withheld once
   // the record is citation-linked, where the fields ARE the verified canonical's
   // and a first-heading heuristic would silently downgrade them.
+  // A real, readable book: the only kind with live sections (versions,
+  // translation) or files of its own (audiobook, original PDF — a sub-book's
+  // footnote/hyperlight text has neither, and audio refuses '/' ids).
+  const readableRealBook = !isSyntheticBook(book) && !accessDenied;
+  const hasOwnFiles = readableRealBook && !String(book).includes('/');
+
   const showWand =
     !!record && !!canEdit && !accessDenied && !isSyntheticBook(book) && !isCitationLinked(record);
 
@@ -323,11 +341,13 @@ ${urlField}${publisherField}${journalField}${pagesField}${schoolField}${noteFiel
     </div>
   </button>
 
-    <!-- Audiobook (.m4b, chapters from the book's headings). Rendered hidden;
-         audiobookDownload.ts reveals it only when this book actually has
-         narration and this host can package it, and drives its busy state. -->
-    <button type="button" id="download-audiobook" class="download-btn" hidden
-            aria-label="Download audiobook">
+    ${hasOwnFiles ? `<!-- Audiobook (.m4b, chapters from the book's headings). Holds its slot
+         from the FIRST frame, dimmed (aria-disabled) until audiobookDownload.ts
+         hears back — a button that appeared later used to shove "raw" along
+         the row under the reader's finger. Not narrated yet = a way in to
+         narrating it, not a dead end. -->
+    <button type="button" id="download-audiobook" class="download-btn is-pending"
+            aria-disabled="true" aria-label="Checking for an audiobook…" title="Checking for an audiobook…">
   <div class="icon-wrapper">
     <svg
       class="download-icon"
@@ -346,13 +366,14 @@ ${urlField}${publisherField}${journalField}${pagesField}${schoolField}${noteFiel
     </div>
   </button>
 
-    <!-- The original PDF this book was imported from ("PDF phile"). Rendered
-         hidden; originalPdfDownload.ts probes HEAD /{book}/original.pdf and
-         reveals it only when the file exists and this reader may have it.
-         PDF only — an original epub/docx would read as a duplicate of our
-         epub/docx exports (those stay in the owner's download-all zip). -->
-    <button type="button" id="download-original-pdf" class="download-btn" hidden
-            aria-label="Download original PDF">
+    <!-- The original PDF this book was imported from ("PDF phile"). Holds
+         its slot from the first frame, dimmed until originalPdfDownload.ts's
+         HEAD /{book}/original.pdf answers; a book with no PDF keeps it dimmed
+         and says so when pressed. PDF only — an original epub/docx would read
+         as a duplicate of our epub/docx exports (those stay in the owner's
+         download-all zip). -->
+    <button type="button" id="download-original-pdf" class="download-btn is-pending"
+            aria-disabled="true" aria-label="Checking for the original PDF…" title="Checking for the original PDF…">
   <div class="icon-wrapper">
     <svg
       class="download-icon"
@@ -375,7 +396,7 @@ ${urlField}${publisherField}${journalField}${pagesField}${schoolField}${noteFiel
       <text x="200" y="348" text-anchor="middle" font-size="68" font-style="italic" fill="var(--icon-fill-primary)" font-family="sans-serif">phile</text>
     </svg>
     </div>
-  </button>
+  </button>` : ''}
 
     ${canEdit ? `<button type="button" id="download-all" class="download-btn">
   <div class="icon-wrapper">
@@ -395,28 +416,7 @@ ${urlField}${publisherField}${journalField}${pagesField}${schoolField}${noteFiel
 
     ${librarianSectionHtml(record, accessDenied)}
 
-    ${(!isSyntheticBook(book) && !accessDenied) ? `
-    <!-- Other visible editions of this work: its translation family + other
-         versions of the same canonical source. Rendered hidden;
-         bookVersions.ts fills and reveals it only when there IS another
-         edition. (Not .version-history-* — that's Creator Tools' snapshots.) -->
-    <div id="book-versions-section" style="margin-top: 15px; padding-top: 15px;" hidden>
-      <h3 class="book-versions-heading">Versions</h3>
-      <ul class="book-versions-list"></ul>
-    </div>
-
-    <!-- Translate this book (Chinese ↔ English, into a new copy whose
-         visibility inherits the original's). Rendered hidden;
-         bookTranslation.ts reveals it when this book can be translated,
-         and drives its states. -->
-    <div id="book-translation-section" style="margin-top: 15px; padding-top: 15px;" hidden>
-      <h3>Translate</h3>
-      <button type="button" class="book-translation-btn"></button>
-      <a class="book-translation-open" hidden></a>
-      <p class="book-translation-note" aria-live="polite"></p>
-    </div>` : ''}
-
-    ${researchWorkflowsSectionHtml(record, canEdit)}
+    ${toolsSectionHtml(record, !!canEdit, readableRealBook)}
 
     ${(canEdit && !accessDenied) ? `
     <div id="creator-tools-section" style="margin-top: 15px; padding-top: 15px;">
@@ -427,6 +427,19 @@ ${urlField}${publisherField}${journalField}${pagesField}${schoolField}${noteFiel
         </svg>
       </button>
       <div id="creator-tools-content" style="display: none;"></div>
+    </div>` : ''}
+
+    ${readableRealBook ? `
+    <!-- Other visible editions of this work: its translation family + other
+         versions of the same canonical source. Rendered hidden at the BOTTOM
+         of the panel; bookVersions.ts fills it and reveals the action bar's
+         #versions-book tab when there IS another edition — the rail opens on
+         a press, never by itself (on a short panel it grew the panel and
+         dropped the action bar under the reader's finger).
+         (Not .version-history-* — that's Creator Tools' snapshots.) -->
+    <div id="book-versions-section" style="margin-top: 15px; padding-top: 15px;" hidden>
+      <h3 class="book-versions-heading">Versions</h3>
+      <ul class="book-versions-list"></ul>
     </div>` : ''}
 
     </div>

@@ -278,7 +278,7 @@ export async function pollHarvestStatus(self: any) {
       }
 
       // New canonical links + versions exist — re-render the citations panel.
-      self.refreshCitationDisplay?.();
+      self.rebuildPanel?.();
     } else if (harvest.status === 'failed') {
       self.stopHarvestPolling();
       self._harvestId = null;

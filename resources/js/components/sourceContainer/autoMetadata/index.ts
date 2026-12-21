@@ -267,8 +267,8 @@ export async function applyAutoMetadata(self: PanelHost, proposal: MetadataPropo
 
     log.user('Auto metadata: applied', FILE, { book, fields: applicable.map((f) => f.field) });
 
-    // Rebuilds the panel from IDB, so the citation line updates, the card is
-    // destroyed and attachInternalListeners re-wires both buttons.
+    // Re-renders the card-driven lines from IDB in place: the citation line
+    // updates, the proposal card is cleared, and wireListeners re-wires the wand.
     await self.refreshCitationDisplay();
   } catch (err) {
     log.error('Auto metadata: apply failed', FILE, err);

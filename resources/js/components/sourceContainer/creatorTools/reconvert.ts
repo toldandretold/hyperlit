@@ -22,17 +22,18 @@ export async function loadReconvertInfo(self: any) {
     if (!section && info.canAdminReconvert) {
       // Maintainer loop: Creator Tools render only for the OWNER, but an
       // admin may reconvert ANY book (the endpoint enforces the same bypass
-      // server-side) — give admins a standalone section so flagged
-      // auto-imports can be fixed from the reader. Seated AFTER the
-      // Librarian block (its own sibling, not inside the status section —
-      // right under the verified pill it read as a feature for everyone).
-      const anchor = self.container.querySelector('#source-librarian-section')
-        ?? self.container.querySelector('#check-source-section');
-      if (anchor) {
+      // server-side) — give admins a section so flagged auto-imports can be
+      // fixed from the reader. Seated inside the collapsed Tools drawer: it
+      // only exists once this fetch answers, and seating it in the open panel
+      // (it used to go after the Librarian block) pushed everything below it
+      // down under the reader's finger.
+      const slot = self.container.querySelector('#tools-admin-slot');
+      if (slot) {
         section = document.createElement('div');
         section.id = 'reconvert-section';
-        section.style.cssText = 'margin-top: 15px; padding-top: 15px;';
-        anchor.after(section);
+        section.style.cssText = 'margin-top: 15px;';
+        slot.appendChild(section);
+        self.container.querySelector('#tools-content .tools-empty')?.setAttribute('hidden', '');
       }
     }
     if (!section) return;

@@ -9,6 +9,7 @@
 import { ContainerManager } from "../utilities/containerManager";
 import { book } from "../../app";
 import { buildSourceHtml } from "./buildSourceHtml";
+import { perfMark, perfMeasure } from "../../utilities/perfMarks";
 import { initAudiobookDownload } from "./audiobookDownload";
 import { initOriginalPdfDownload } from "./originalPdfDownload";
 import { initBookTranslation } from "./bookTranslation";
@@ -18,7 +19,7 @@ import { exportBookAsMarkdown, exportBookAsDocxStyled, exportBookAsEpub, downloa
 import {
   handleEditClick, showEditForm, populateEditForm, showOptionalFieldsForType,
   populateFieldsFromBibtex, cleanUrl, validateUrl, expandForEditForm,
-  setupEditFormListeners, saveEditForm, hideEditForm, handleFormSubmit,
+  setupEditFormListeners, saveEditForm, commitEditForm, hideEditForm, handleFormSubmit,
   syncLibraryRecordToBackend, collectFormData, refreshCitationDisplay,
 } from "./editForm";
 import { attachVisibilityControlListeners } from "./visibilityControl";
@@ -30,7 +31,7 @@ import { loadReconvertInfo, handleReconvert, _awaitReconvert } from "./creatorTo
 import { handleReupload } from "./creatorTools/reupload";
 import { handleDeleteBook } from "./creatorTools/deleteBook";
 import { loadHarvestSection, handleHarvestNetwork, startHarvestPolling, stopHarvestPolling, pollHarvestStatus } from "./creatorTools/harvestNetwork";
-import { loadResearchWorkflows } from "./researchWorkflows";
+import { loadToolsDrawer } from "./toolsDrawer";
 import { handleCommonsFeedback } from "./commonsFeedback";
 import { openHarvestVizOverlay, closeHarvestVizOverlay, fetchHarvestMap, renderHarvestViz } from "./creatorTools/harvestViz";
 import { loadAiReviewStatus, setAiReviewState, handleAiReviewGenerate, openAiReviewConfirm, ensureAiReviewLivePanel } from "./aiReview/index";
@@ -70,7 +71,64 @@ export class SourceContainerManager extends (ContainerManager as any) {
     // but no longer sets inline styles
   }
 
+  /**
+   * Wire the freshly built panel AND start its live sections. Called once per
+   * build (openContainer). A library-card save does NOT come back through here:
+   * it swaps the card in place (editForm.refreshCitationDisplay) and calls only
+   * wireListeners(), because the live sections (audiobook / PDF / translation /
+   * versions / likes / AI review / reconvert) don't depend on the card and
+   * re-requesting them on every save was most of what made saving feel slow.
+   */
   attachInternalListeners() {
+    this.wireListeners();
+    this.startLiveSections();
+  }
+
+  /**
+   * Fire the panel's post-open status reads. Each one lands in a slot that was
+   * reserved from the first frame (dimmed download buttons), the collapsed
+   * Tools drawer, or the bottom of the panel (Versions) — never above or
+   * beside something a reader may already be reaching for.
+   */
+  startLiveSections() {
+    // The audiobook button owns its own state machine (pending / unnarrated /
+    // busy with a readout / ready) and polls the server, so it gets a handle
+    // rather than a bare listener. Re-created whenever the HTML is rebuilt —
+    // tear the previous one down or its poll timer outlives its button.
+    this.audiobookDownload?.destroy();
+    this.audiobookDownload = initAudiobookDownload(this.container, book, {
+      // "Not narrated yet" is a way IN, not a dead end: step aside and hand
+      // over to the audio player's own create flow (price + confirm) — the
+      // same choreography as the settings menu's Listen button.
+      onNarrate: () => {
+        void this.closeContainer();
+        setTimeout(() => { void import("../audioPlayer/index").then((m) => m.openAudioPlayer()); }, 100);
+      },
+    });
+    // The original-PDF button holds its slot dimmed until one HEAD probe says
+    // whether the file exists; same handle lifecycle.
+    this.originalPdfDownload?.destroy();
+    this.originalPdfDownload = initOriginalPdfDownload(this.container, book);
+    // Same lifecycle for the Translate section (it polls a running job).
+    this.bookTranslation?.destroy();
+    this.bookTranslation = initBookTranslation(this.container, book);
+    // And the Versions rail (one lazy fetch; renders only when there is
+    // another visible edition of this work).
+    this.bookVersions?.destroy();
+    this.bookVersions = initBookVersions(this.container, book);
+
+    // Maintainer loop: for NON-owners this is the only loadReconvertInfo call
+    // (Creator Tools never render) — it self-gates on the server's
+    // canAdminReconvert, so ordinary readers see nothing.
+    if (!this.container.querySelector('#creator-tools-section')) {
+      this.loadReconvertInfo();
+    }
+
+    this.loadAiReviewStatus();
+  }
+
+  /** Attach every click/keyboard listener. Idempotent (per-element flags) and fetch-free. */
+  wireListeners() {
     const mdBtn = this.container.querySelector("#download-md");
     const docxBtn = this.container.querySelector("#download-docx");
     const editBtn = this.container.querySelector("#edit-source");
@@ -100,24 +158,6 @@ export class SourceContainerManager extends (ContainerManager as any) {
         exportBookAsEpub(book);
       });
     }
-    // The audiobook button owns its own state machine (hidden / dimmed with a
-    // progress readout / ready) and polls the server, so it gets a handle
-    // rather than a bare listener. Re-created whenever the HTML is rebuilt —
-    // tear the previous one down or its poll timer outlives its button.
-    this.audiobookDownload?.destroy();
-    this.audiobookDownload = initAudiobookDownload(this.container, book);
-    // The original-PDF button reveals itself after one HEAD probe; same
-    // handle lifecycle so a probe can't un-hide a torn-down panel's button.
-    this.originalPdfDownload?.destroy();
-    this.originalPdfDownload = initOriginalPdfDownload(this.container, book);
-    // Same lifecycle for the Translate section (it polls a running job).
-    this.bookTranslation?.destroy();
-    this.bookTranslation = initBookTranslation(this.container, book);
-    // And the Versions rail (one lazy fetch; renders only when there is
-    // another visible edition of this work).
-    this.bookVersions?.destroy();
-    this.bookVersions = initBookVersions(this.container, book);
-
     const downloadAllBtn = this.container.querySelector("#download-all");
     if (downloadAllBtn && !downloadAllBtn._listenerAttached) {
       downloadAllBtn._listenerAttached = true;
@@ -163,23 +203,26 @@ export class SourceContainerManager extends (ContainerManager as any) {
       });
     }
 
-    // Research Workflows (commons books) — collapsed by default; lazy-build its
-    // harvest tool on first expand (the AI-review elements inside are wired by
-    // the shared #ai-review-* handlers below regardless of expand state).
-    const researchToggle = this.container.querySelector("#research-workflows-toggle");
-    if (researchToggle && !researchToggle._listenerAttached) {
-      researchToggle._listenerAttached = true;
-      researchToggle.addEventListener("click", (e: any) => {
+    // Tools — collapsed by default. It holds everything whose availability
+    // needs a server answer (Translate, AI citation review, the harvester, an
+    // admin's reconvert), so those answers arrive inside a closed drawer
+    // instead of shoving the panel around. Lazy-builds the harvester on first
+    // expand (the AI-review elements inside are wired by the shared
+    // #ai-review-* handlers below regardless of expand state).
+    const toolsToggle = this.container.querySelector("#tools-toggle");
+    if (toolsToggle && !toolsToggle._listenerAttached) {
+      toolsToggle._listenerAttached = true;
+      toolsToggle.addEventListener("click", (e: any) => {
         e.preventDefault();
         e.stopPropagation();
-        const content = this.container.querySelector("#research-workflows-content");
+        const content = this.container.querySelector("#tools-content");
         if (!content) return;
         const isExpanded = content.style.display !== 'none';
         content.style.display = isExpanded ? 'none' : 'block';
-        researchToggle.classList.toggle('expanded', !isExpanded);
-        researchToggle.setAttribute('aria-expanded', String(!isExpanded));
+        toolsToggle.classList.toggle('expanded', !isExpanded);
+        toolsToggle.setAttribute('aria-expanded', String(!isExpanded));
         if (!isExpanded) {
-          this.loadResearchWorkflows();
+          this.loadToolsDrawer();
           setTimeout(() => { content.scrollIntoView({ behavior: 'smooth', block: 'nearest' }); }, 50);
         }
       });
@@ -246,14 +289,6 @@ export class SourceContainerManager extends (ContainerManager as any) {
       wireSourceActions(this, sourceStatusSection);
     }
 
-    // Maintainer loop: for NON-owners this is the only loadReconvertInfo call
-    // (Creator Tools never render) — it self-gates on the server's
-    // canAdminReconvert, so ordinary readers see nothing.
-    if (!this.container.querySelector('#creator-tools-section')) {
-      this.loadReconvertInfo();
-    }
-
-    this.loadAiReviewStatus();
   }
 
   /**
@@ -288,9 +323,10 @@ export class SourceContainerManager extends (ContainerManager as any) {
   async openContainer() {
     if (this.isAnimating || !this.container) return;
     this.isAnimating = true;
+    perfMark('source-open-start');
 
     this._creatorToolsLoaded = false;
-    this._researchWorkflowsLoaded = false;
+    this._toolsLoaded = false;
 
     const html = await buildSourceHtml(book);
     this.container.innerHTML = html;
@@ -303,6 +339,8 @@ export class SourceContainerManager extends (ContainerManager as any) {
     (window as any).activeContainer = this.container.id;
     this.updateState(); // Adds .open class via parent's updateState()
     this._engageFocusTrap(); // base ContainerManager: Tab trap + Escape + focus restore
+    perfMark('source-open-shown');
+    perfMeasure('source-open', 'source-open-start', 'source-open-shown');
 
     this._settleAnimation();
   }
@@ -313,8 +351,10 @@ export class SourceContainerManager extends (ContainerManager as any) {
     if (!this.container || !this.isOpen) return;
 
     if (this.isInEditMode) {
-      await this.saveEditForm();
-      this.hideEditForm();
+      // Commit WITHOUT waiting: the card is collected synchronously, the form
+      // hides, and the IndexedDB write + server upsert finish in the
+      // background — the panel slides out now, not after a round trip.
+      void this.commitEditForm();
     }
 
     this.isAnimating = true;
@@ -370,11 +410,24 @@ export class SourceContainerManager extends (ContainerManager as any) {
   expandForEditForm() { return expandForEditForm(this); }
   setupEditFormListeners(record: any) { return setupEditFormListeners(this, record); }
   saveEditForm() { return saveEditForm(this); }
+  commitEditForm() { return commitEditForm(this); }
   hideEditForm() { return hideEditForm(this); }
   handleFormSubmit(originalRecord: any) { return handleFormSubmit(this, originalRecord); }
   syncLibraryRecordToBackend(libraryRecord: any) { return syncLibraryRecordToBackend(this, libraryRecord); }
   collectFormData() { return collectFormData(this); }
   refreshCitationDisplay() { return refreshCitationDisplay(this); }
+  /**
+   * Rebuild the WHOLE panel and restart its live sections — for changes that
+   * reach beyond the library card (a source verified/unlinked, a harvest that
+   * minted new versions). A card save uses refreshCitationDisplay instead.
+   */
+  async rebuildPanel() {
+    if (!this.container || !this.isOpen) return;
+    this._creatorToolsLoaded = false;
+    this._toolsLoaded = false;
+    this.container.innerHTML = await buildSourceHtml(book);
+    this.attachInternalListeners();
+  }
 
   // checkSource
   handleCheckSource() { return handleCheckSource(this); }
@@ -399,7 +452,7 @@ export class SourceContainerManager extends (ContainerManager as any) {
 
   // harvestNetwork (Source Network Harvester)
   loadHarvestSection() { return loadHarvestSection(this); }
-  loadResearchWorkflows() { return loadResearchWorkflows(this); }
+  loadToolsDrawer() { return loadToolsDrawer(this); }
   handleHarvestNetwork() { return handleHarvestNetwork(this); }
   startHarvestPolling(intervalMs?: any) { return startHarvestPolling(this, intervalMs); }
   stopHarvestPolling() { return stopHarvestPolling(this); }
@@ -437,7 +490,6 @@ export default sourceManager;
 // Destroy function for cleanup during navigation
 export function destroySourceManager() {
   if (sourceManager) {
-    console.log('🧹 Destroying source container manager');
     sourceManager.destroy();
     return true;
   }

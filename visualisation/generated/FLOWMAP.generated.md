@@ -2,7 +2,7 @@
 
 # Full-stack data map — Hyperlit
 
-**MarkdownDB** schema v28 · 2107 functions in 437 modules · 10 object stores · 10 PG tables · 4389 edges
+**MarkdownDB** schema v28 · 2113 functions in 437 modules · 10 object stores · 10 PG tables · 4400 edges
 
 Data moves DOM (bottom) → functions → IndexedDB object stores → PostgreSQL tables (top), via JS here and PHP at the API seam. Interactive (collapse/expand by module): `visualisation/generated/full-stack-data-map.html`.
 
@@ -411,14 +411,15 @@ Data moves DOM (bottom) → functions → IndexedDB object stores → PostgreSQL
 | `htmlToMarkdown` | `components/sourceContainer/downloads` | — | — | — | — |
 | `cleanUrl` | `components/sourceContainer/editForm` | — | — | — | — |
 | `collectFormData` | `components/sourceContainer/editForm` | — | — | read | — |
+| `commitEditForm` | `components/sourceContainer/editForm` | — | `library` | read/write | — |
 | `expandForEditForm` | `components/sourceContainer/editForm` | — | — | — | — |
-| `handleEditClick` | `components/sourceContainer/editForm` | — | — | — | — |
-| `handleFormSubmit` | `components/sourceContainer/editForm` | — | `library` | — | — |
+| `handleEditClick` | `components/sourceContainer/editForm` | — | — | read/write | — |
+| `handleFormSubmit` | `components/sourceContainer/editForm` | — | — | — | — |
 | `hideEditForm` | `components/sourceContainer/editForm` | — | — | read/write | — |
 | `populateEditForm` | `components/sourceContainer/editForm` | — | — | read | — |
 | `populateFieldsFromBibtex` | `components/sourceContainer/editForm` | — | — | read | — |
-| `refreshCitationDisplay` | `components/sourceContainer/editForm` | — | — | write | — |
-| `saveEditForm` | `components/sourceContainer/editForm` | — | `library` | — | — |
+| `refreshCitationDisplay` | `components/sourceContainer/editForm` | — | — | read/write | — |
+| `saveEditForm` | `components/sourceContainer/editForm` | — | — | — | — |
 | `setupEditFormListeners` | `components/sourceContainer/editForm` | — | — | read | — |
 | `showEditForm` | `components/sourceContainer/editForm` | — | — | read/write | — |
 | `showOptionalFieldsForType` | `components/sourceContainer/editForm` | — | — | read | — |
@@ -432,13 +433,14 @@ Data moves DOM (bottom) → functions → IndexedDB object stores → PostgreSQL
 | `SourceContainerManager._awaitReconvert` | `components/sourceContainer/index` | — | — | — | — |
 | `SourceContainerManager._settleAnimation` | `components/sourceContainer/index` | — | — | — | — |
 | `SourceContainerManager.applyAutoMetadata` | `components/sourceContainer/index` | — | — | — | — |
-| `SourceContainerManager.attachInternalListeners` | `components/sourceContainer/index` | — | — | read/write | — |
+| `SourceContainerManager.attachInternalListeners` | `components/sourceContainer/index` | — | — | — | — |
 | `SourceContainerManager.cleanUrl` | `components/sourceContainer/index` | — | — | — | — |
 | `SourceContainerManager.closeAiReviewVizOverlay` | `components/sourceContainer/index` | — | — | — | — |
 | `SourceContainerManager.closeContainer` | `components/sourceContainer/index` | — | — | write | — |
 | `SourceContainerManager.closeHarvestVizOverlay` | `components/sourceContainer/index` | — | — | — | — |
 | `SourceContainerManager.closeOnOverlayClick` | `components/sourceContainer/index` | — | — | — | — |
 | `SourceContainerManager.collectFormData` | `components/sourceContainer/index` | — | — | — | — |
+| `SourceContainerManager.commitEditForm` | `components/sourceContainer/index` | — | — | — | — |
 | `SourceContainerManager.constructor` | `components/sourceContainer/index` | — | — | read | — |
 | `SourceContainerManager.ensureAiReviewLivePanel` | `components/sourceContainer/index` | — | — | — | — |
 | `SourceContainerManager.expandForEditForm` | `components/sourceContainer/index` | — | — | — | — |
@@ -459,8 +461,8 @@ Data moves DOM (bottom) → functions → IndexedDB object stores → PostgreSQL
 | `SourceContainerManager.loadCreatorTools` | `components/sourceContainer/index` | — | — | — | — |
 | `SourceContainerManager.loadHarvestSection` | `components/sourceContainer/index` | — | — | — | — |
 | `SourceContainerManager.loadReconvertInfo` | `components/sourceContainer/index` | — | — | — | — |
-| `SourceContainerManager.loadResearchWorkflows` | `components/sourceContainer/index` | — | — | — | — |
 | `SourceContainerManager.loadSlugSection` | `components/sourceContainer/index` | — | — | — | — |
+| `SourceContainerManager.loadToolsDrawer` | `components/sourceContainer/index` | — | — | — | — |
 | `SourceContainerManager.loadVersionHistory` | `components/sourceContainer/index` | — | — | — | — |
 | `SourceContainerManager.openAiReviewConfirm` | `components/sourceContainer/index` | — | — | — | — |
 | `SourceContainerManager.openAiReviewVizOverlay` | `components/sourceContainer/index` | — | — | — | — |
@@ -471,6 +473,7 @@ Data moves DOM (bottom) → functions → IndexedDB object stores → PostgreSQL
 | `SourceContainerManager.populateEditForm` | `components/sourceContainer/index` | — | — | — | — |
 | `SourceContainerManager.populateFieldsFromBibtex` | `components/sourceContainer/index` | — | — | — | — |
 | `SourceContainerManager.rebindElements` | `components/sourceContainer/index` | — | — | — | — |
+| `SourceContainerManager.rebuildPanel` | `components/sourceContainer/index` | — | — | write | — |
 | `SourceContainerManager.refreshCitationDisplay` | `components/sourceContainer/index` | — | — | — | — |
 | `SourceContainerManager.renderHarvestViz` | `components/sourceContainer/index` | — | — | — | — |
 | `SourceContainerManager.renderPipelineViz` | `components/sourceContainer/index` | — | — | — | — |
@@ -482,11 +485,13 @@ Data moves DOM (bottom) → functions → IndexedDB object stores → PostgreSQL
 | `SourceContainerManager.showOptionalFieldsForType` | `components/sourceContainer/index` | — | — | — | — |
 | `SourceContainerManager.startAiReviewPolling` | `components/sourceContainer/index` | — | — | — | — |
 | `SourceContainerManager.startHarvestPolling` | `components/sourceContainer/index` | — | — | — | — |
+| `SourceContainerManager.startLiveSections` | `components/sourceContainer/index` | — | — | read | — |
 | `SourceContainerManager.stopAiReviewPolling` | `components/sourceContainer/index` | — | — | — | — |
 | `SourceContainerManager.stopHarvestPolling` | `components/sourceContainer/index` | — | — | — | — |
 | `SourceContainerManager.syncLibraryRecordToBackend` | `components/sourceContainer/index` | — | — | — | — |
 | `SourceContainerManager.syncPipelineHighlights` | `components/sourceContainer/index` | — | — | — | — |
 | `SourceContainerManager.validateUrl` | `components/sourceContainer/index` | — | — | — | — |
+| `SourceContainerManager.wireListeners` | `components/sourceContainer/index` | — | — | read/write | — |
 | `canonicalLicenseCode` | `components/sourceContainer/licenseInfo` | — | — | — | — |
 | `fetchLicenseBookInfo` | `components/sourceContainer/licenseInfo` | — | — | — | — |
 | `isoFromMs` | `components/sourceContainer/licenseInfo` | — | — | — | — |
@@ -506,9 +511,9 @@ Data moves DOM (bottom) → functions → IndexedDB object stores → PostgreSQL
 | `initReaderActions` | `components/sourceContainer/readerActions` | — | — | read/write | — |
 | `wirePanelPopover` | `components/sourceContainer/readerActions` | — | — | read/write | — |
 | `wireShareControl` | `components/sourceContainer/readerActions` | — | — | read/write | — |
-| `isCommonsBook` | `components/sourceContainer/researchWorkflows` | — | — | — | — |
-| `loadResearchWorkflows` | `components/sourceContainer/researchWorkflows` | — | — | read | — |
-| `researchWorkflowsSectionHtml` | `components/sourceContainer/researchWorkflows` | — | — | — | — |
+| `isCommonsBook` | `components/sourceContainer/toolsDrawer` | — | — | — | — |
+| `loadToolsDrawer` | `components/sourceContainer/toolsDrawer` | — | — | read | — |
+| `toolsSectionHtml` | `components/sourceContainer/toolsDrawer` | — | — | — | — |
 | `closeTranslationVizOverlay` | `components/sourceContainer/translationViz` | — | — | read/write | — |
 | `openTranslationVizOverlay` | `components/sourceContainer/translationViz` | — | — | read/write | — |
 | `updateTranslationViz` | `components/sourceContainer/translationViz` | — | — | read/write | — |
@@ -516,6 +521,7 @@ Data moves DOM (bottom) → functions → IndexedDB object stores → PostgreSQL
 | `attachVisibilityControlListeners` | `components/sourceContainer/visibilityControl` | — | — | read/write | — |
 | `buildVisibilityControlHtml` | `components/sourceContainer/visibilityControl` | — | — | — | — |
 | `deriveVisibilityState` | `components/sourceContainer/visibilityControl` | — | — | — | — |
+| `showSourcePanelToast` | `components/toast/toast` | — | — | read/write | — |
 | `showTargetNotFoundToast` | `components/toast/toast` | — | — | read/write | — |
 | `showTranslationBlockedToast` | `components/toast/toast` | — | — | read/write | — |
 | `setInitialBookmarkPosition` | `components/tocContainer/bookmark` | — | — | read | — |

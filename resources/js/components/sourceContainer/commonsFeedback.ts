@@ -14,7 +14,7 @@
 // here in the panel, where someone who does spot a problem will look for it.
 import { book } from '../../app';
 import { checklistDialog, alertDialog } from '../dialog/dialog';
-import { isCommonsBook } from './researchWorkflows';
+import { isCommonsBook } from './toolsDrawer';
 import { log } from '../../utilities/logger';
 import { drainResponse } from '../../utilities/drainResponse';
 

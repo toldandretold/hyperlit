@@ -187,6 +187,16 @@ body[data-page="journal"] #topRightContainer::after {
   stroke-linejoin: round;
 }
 
+/* Dimmed-but-present download buttons (audiobook, original PDF): they hold
+   their slot in the row from the first frame and stay dimmed until a status
+   read says they can act — a button that APPEARED late used to shove the
+   row's other buttons along under the reader's finger. Still pressable: a
+   press explains (or, for "not narrated", starts narrating). */
+.download-btn.is-pending {
+  opacity: 0.35;
+  cursor: default;
+}
+
 /* Busy = the narration run OR the .m4b packaging is in flight. Dimmed with a
    percentage over the glyph, so it reads as "not yet" rather than "broken". */
 #download-audiobook .icon-wrapper {

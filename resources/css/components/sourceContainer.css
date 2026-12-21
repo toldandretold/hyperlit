@@ -228,6 +228,26 @@
   border-radius: 50%;
 }
 
+/* `display: flex` above would otherwise beat the UA's [hidden] rule — the
+   Versions tab is rendered hidden and revealed only when other editions exist. */
+:is(#source-container, #archive-container) #source-action-bar button[hidden] {
+  display: none;
+}
+
+/* Versions tab: its translate glyph strokes currentColor (shared with the
+   rail heading), so give it the bar's icon colour; open = filled disc, the
+   same inverted look #edit-source wears while its form is open. */
+#source-container #versions-book {
+  color: var(--icon-stroke-primary);
+}
+#source-container #source-action-bar #versions-book.inverted {
+  background-color: var(--color-text);
+}
+#source-container #source-action-bar #versions-book.inverted svg,
+#source-container #source-action-bar #versions-book.inverted svg path {
+  stroke: var(--color-background) !important;
+}
+
 /* !important, reluctantly: editToolbar.css sizes #edit-source's icon at
    `width: 90% !important` from its corner-button era, which would make the
    edit glyph noticeably larger than its four neighbours in the bar. Two IDs
@@ -599,7 +619,7 @@
 
 /* Creator Tools toggle button */
 /* #creator-tools-toggle now shares the collapsible-heading style with
-   #research-workflows-toggle (defined below, near #source-container h3). */
+   #tools-toggle (defined below, near #source-container h3). */
 /* SOURCE CONTAINER FORM STYLING - Make it match newbook-container */
 
 #source-container input,
@@ -697,11 +717,11 @@
   padding-bottom: 8px;
 }
 
-/* Collapsible section headings (Research Workflows + Creator Tools): styled to
+/* Collapsible section headings (Tools + Creator Tools): styled to
    match the <h3> headings (uppercase, 13px, underlined) but carrying a chevron
    that toggles their content. Scoped under #source-container to outrank
    `#source-container button` (16px). Both use the identical dropdown style. */
-#source-container #research-workflows-toggle,
+#source-container #tools-toggle,
 #source-container #creator-tools-toggle,
 #archive-container #creator-tools-toggle {
   width: 100%;
@@ -724,14 +744,14 @@
   margin: 0 0 10px 0;
 }
 
-#source-container #research-workflows-toggle .research-workflows-chevron,
+#source-container #tools-toggle .tools-chevron,
 #source-container #creator-tools-toggle .creator-tools-chevron,
 #archive-container #creator-tools-toggle .creator-tools-chevron {
   transition: transform 0.2s ease;
   flex-shrink: 0;
 }
 
-#source-container #research-workflows-toggle.expanded .research-workflows-chevron,
+#source-container #tools-toggle.expanded .tools-chevron,
 #source-container #creator-tools-toggle.expanded .creator-tools-chevron,
 #archive-container #creator-tools-toggle.expanded .creator-tools-chevron {
   transform: rotate(180deg);

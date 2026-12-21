@@ -340,6 +340,28 @@
             "reference": "verified",
             "reference_errors": [],
             "from_other_work": false
+        },
+        "deloitte-2025-pdf/c72": {
+            "gt_id": "deloitte-2025-pdf/c72",
+            "referenceId": "seq1_Fn1792492071064_0020",
+            "run_id": "20260920_015210_1a7e9767",
+            "reference": "verified",
+            "reference_errors": [],
+            "reference_correction": null,
+            "supported_scope": "whole_claim",
+            "from_other_work": false,
+            "label": "verified_intact",
+            "cause": null,
+            "note": "mentions quality controls as part of effective governance",
+            "found_url": null,
+            "reference_exists": true,
+            "source_match": null,
+            "evidence": "\"Application assessment processes must be adequately documented to support accountability by the\nregulator. This can involve the recording of the assessment outcomes against each of the requirements\nor criteria and the conclusions reached. Incorporating internal quality control and review processes into\nthe assessment process can also support transparency and accountability, and help to ensure that\nofficers assessing applications have the required knowledge, skills and experience.\" p. 36.",
+            "evidence_locator": null,
+            "adjudicated_at": "2026-12-21T07:24:29+00:00",
+            "adjudicated_by": "encryptER",
+            "evidenced_at": "2026-12-21T07:24:29+00:00",
+            "evidenced_by": "encryptER"
         }
     }
 }

@@ -198,6 +198,8 @@ test.describe('translation viz overlay keeps the keyboard contract', () => {
     test.skip(!(await cloud.isVisible().catch(() => false)), 'no visible #cloudRef');
     await cloud.click();
     await page.waitForSelector('#source-container.open', { timeout: 8000 });
+    // Translate lives in the collapsed Tools drawer.
+    await page.click('#tools-toggle');
     await page.waitForSelector('#book-translation-live .book-translation-viz-toggle', { timeout: 10_000 });
     await page.click('#book-translation-live .book-translation-viz-toggle');
 
