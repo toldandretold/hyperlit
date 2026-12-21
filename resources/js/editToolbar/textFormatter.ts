@@ -67,7 +67,7 @@ export class TextFormatter {
         || document.querySelector(this.editableSelector);
       if (!editableContent) return;
 
-      editableContent.focus();
+      editableContent.focus({ preventScroll: true });
 
       const affectedElementsBefore = getElementsInSelectionRange(workingRange);
       const originalStates = affectedElementsBefore.map((el) => ({

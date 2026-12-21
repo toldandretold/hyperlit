@@ -1,8 +1,8 @@
 {
   "_comment": "Ratchet baseline for `: any` type-annotation counts in the type-tightened folders. The noNewAny gate fails if any group EXCEEDS its number here. When you REDUCE anys, lower the matching number (the test prints the new count to copy in). Never raise a number without a deliberate reason in the PR.",
-  "resources/js/divEditor": 157,
+  "resources/js/divEditor": 147,
   "resources/js/editToolbar": 162,
-  "resources/js/paste": 634,
-  "resources/js/components/editButton": 24,
+  "resources/js/paste": 628,
+  "resources/js/components/editButton": 22,
   "resources/js/utilities/idHelpers.ts": 16
 }

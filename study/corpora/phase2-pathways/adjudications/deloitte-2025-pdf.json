@@ -2200,6 +2200,28 @@
             "adjudicated_by": "encryptER",
             "evidenced_at": "2026-11-28T23:36:15+00:00",
             "evidenced_by": "encryptER"
+        },
+        "deloitte-2025-pdf/c70": {
+            "gt_id": "deloitte-2025-pdf/c70",
+            "referenceId": "seq1_Fn1792492071064_001y",
+            "run_id": "20261020_102844_cf4bd589.2",
+            "reference": "verified",
+            "reference_errors": [],
+            "reference_correction": null,
+            "supported_scope": "none",
+            "from_other_work": false,
+            "label": "claim_distortion",
+            "cause": null,
+            "note": "The listed pages are not about assurance. They are about discrimination and debates about the marriage act.",
+            "found_url": "https://apo.org.au/sites/default/files/resource-files/2016-03/apo-nid70695.pdf",
+            "reference_exists": true,
+            "source_match": "same_work",
+            "evidence": "5.110 The ACL argued that ‘religious freedom should not be considered as a\nconcession to more fundamental freedoms from non-discrimination’.131 It summarised\nobjections to the current exemptions model as follows:\nThe language of exemptions sends a message of ‘special pleading’ or preferential\ntreatment towards religious bodies. Rather than being the rule, or the assumption,\nfreedom of religion is relegated to being the exception, or the special accommodation.\nThis is a reversal of the place of fundamental freedoms in a free society such as\nAustralia. If the narrative promoted by the relevant legislation clearly articulated the\nlimits of discrimination law and t",
+            "evidence_locator": null,
+            "adjudicated_at": "2026-12-21T06:49:38+00:00",
+            "adjudicated_by": "encryptER",
+            "evidenced_at": "2026-12-21T06:49:38+00:00",
+            "evidenced_by": "encryptER"
         }
     }
 }

@@ -87,7 +87,7 @@ export default defineConfig({
       // script (npm run test:e2e:seed-crossbook) and performance/ measures a
       // PRODUCTION build (npm run test:perf) — neither is a regression test
       // against the Vite dev server, so neither is in the default run.
-      testIgnore: /specs\/(mobile|stripe|security|setup|performance)\//,
+      testIgnore: /specs\/(mobile|tablet|stripe|security|setup|performance)\//,
       use: {
         browserName: 'chromium',
         storageState: resolve(import.meta.dirname, 'fixtures/.auth-state.json'),
@@ -105,6 +105,33 @@ export default defineConfig({
       use: {
         browserName: 'chromium',
         viewport: { width: 390, height: 844 },
+        hasTouch: true,
+        isMobile: true,
+        storageState: resolve(import.meta.dirname, 'fixtures/.auth-state.json'),
+      },
+      dependencies: ['setup'],
+    },
+    // Tablet (iPad-shaped) touch: the width band neither the phone projects (≤400px, where the
+    // scroller is already full-width) nor desktop (mouse wheel) can see — dead side margins and
+    // the clipped homepage header both lived only here. Portrait + landscape.
+    {
+      name: 'tablet-touch',
+      testMatch: /specs\/tablet\/.*\.spec\.js/,
+      use: {
+        browserName: 'chromium',
+        viewport: { width: 834, height: 1194 },
+        hasTouch: true,
+        isMobile: true,
+        storageState: resolve(import.meta.dirname, 'fixtures/.auth-state.json'),
+      },
+      dependencies: ['setup'],
+    },
+    {
+      name: 'tablet-touch-landscape',
+      testMatch: /specs\/tablet\/.*\.spec\.js/,
+      use: {
+        browserName: 'chromium',
+        viewport: { width: 1194, height: 834 },
         hasTouch: true,
         isMobile: true,
         storageState: resolve(import.meta.dirname, 'fixtures/.auth-state.json'),

@@ -772,9 +772,6 @@ export function registerAllComponents() {
     required: false
   });
 
-  // Forwards the mouse wheel to the content wrapper when the pointer sits in a
-  // dead zone (over the fixed header, or the margins beside the centered column),
-  // which otherwise have no scroll target on desktop. Document-delegated singleton.
   // Code-block header buttons (copy / expand / edit-mode language picker) —
   // document-delegated, since code blocks render wherever chunk content does.
   buttonRegistry.register({
@@ -786,6 +783,11 @@ export function registerAllComponents() {
     required: false
   });
 
+  // Forwards the mouse wheel to the content wrapper when the pointer sits in a
+  // dead zone (over the fixed header, or the margins beside the centered column),
+  // which otherwise have no scroll target on desktop. Document-delegated singleton.
+  // (Touch devices don't need it: layout.css makes the wrapper full-width under
+  // `pointer: coarse`, so a finger in the margins is already over the scroller.)
   buttonRegistry.register({
     name: 'wheelScrollForwarder',
     initFn: initWheelScrollForwarder,

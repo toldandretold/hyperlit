@@ -2,11 +2,11 @@
   "meta": {
     "dbName": "MarkdownDB",
     "dbVersion": 28,
-    "fnCount": 2100,
-    "moduleCount": 436,
+    "fnCount": 2107,
+    "moduleCount": 437,
     "storeCount": 10,
     "tableCount": 10,
-    "edgeCount": 4375,
+    "edgeCount": 4389,
     "sources": [
       "exported functions (TS AST)",
       "indexedDB layer + hyperlights/hypercites/divEditor (DOM↔IDB modules)",
@@ -5897,6 +5897,14 @@
       "leaf": false
     },
     {
+      "id": "components/utilities/keyboardManager:KeyboardManager.handleCaretMove",
+      "label": "KeyboardManager.handleCaretMove",
+      "kind": "fn",
+      "stage": "components",
+      "module": "components/utilities/keyboardManager",
+      "leaf": true
+    },
+    {
       "id": "components/utilities/keyboardManager:KeyboardManager.handleFocusIn",
       "label": "KeyboardManager.handleFocusIn",
       "kind": "fn",
@@ -5982,7 +5990,7 @@
       "kind": "fn",
       "stage": "components",
       "module": "components/utilities/keyboardManager",
-      "leaf": false
+      "leaf": true
     },
     {
       "id": "components/utilities/registerComponents:registerAllComponents",
@@ -7481,7 +7489,7 @@
       "kind": "fn",
       "stage": "divEditor",
       "module": "divEditor/enterKeyHandler/caretHelpers",
-      "leaf": false
+      "leaf": true
     },
     {
       "id": "divEditor/enterKeyHandler/caretHelpers:moveCaretTo",
@@ -7497,7 +7505,7 @@
       "kind": "fn",
       "stage": "divEditor",
       "module": "divEditor/enterKeyHandler/caretHelpers",
-      "leaf": false
+      "leaf": true
     },
     {
       "id": "divEditor/enterKeyHandler/index:EnterKeyHandler._handleBlockquotePreEnter",
@@ -15910,6 +15918,54 @@
       "dir": "pull"
     },
     {
+      "id": "scrolling/caretVisibility:ensureCaretVisible",
+      "label": "ensureCaretVisible",
+      "kind": "fn",
+      "stage": "scrolling",
+      "module": "scrolling/caretVisibility",
+      "leaf": false
+    },
+    {
+      "id": "scrolling/caretVisibility:ensureElementVisible",
+      "label": "ensureElementVisible",
+      "kind": "fn",
+      "stage": "scrolling",
+      "module": "scrolling/caretVisibility",
+      "leaf": false
+    },
+    {
+      "id": "scrolling/caretVisibility:getCaretSpan",
+      "label": "getCaretSpan",
+      "kind": "fn",
+      "stage": "scrolling",
+      "module": "scrolling/caretVisibility",
+      "leaf": false
+    },
+    {
+      "id": "scrolling/caretVisibility:getVisibleBand",
+      "label": "getVisibleBand",
+      "kind": "fn",
+      "stage": "scrolling",
+      "module": "scrolling/caretVisibility",
+      "leaf": false
+    },
+    {
+      "id": "scrolling/caretVisibility:isElementVisibleInReader",
+      "label": "isElementVisibleInReader",
+      "kind": "fn",
+      "stage": "scrolling",
+      "module": "scrolling/caretVisibility",
+      "leaf": false
+    },
+    {
+      "id": "scrolling/caretVisibility:overshoot",
+      "label": "overshoot",
+      "kind": "fn",
+      "stage": "scrolling",
+      "module": "scrolling/caretVisibility",
+      "leaf": true
+    },
+    {
       "id": "scrolling/internalNav:fallbackScrollPosition",
       "label": "fallbackScrollPosition",
       "kind": "fn",
@@ -20626,6 +20682,7 @@
         "components/utilities/keyboardManager:KeyboardManager.constructor",
         "components/utilities/keyboardManager:KeyboardManager.createOrUpdateSpacer",
         "components/utilities/keyboardManager:KeyboardManager.destroy",
+        "components/utilities/keyboardManager:KeyboardManager.handleCaretMove",
         "components/utilities/keyboardManager:KeyboardManager.handleFocusIn",
         "components/utilities/keyboardManager:KeyboardManager.handleFocusOut",
         "components/utilities/keyboardManager:KeyboardManager.handleViewportChange",
@@ -23600,6 +23657,20 @@
       "fnIds": [
         "paste/utils/youtube-transcript:detectYouTubeTranscript",
         "paste/utils/youtube-transcript:transformYouTubeTranscript"
+      ]
+    },
+    {
+      "id": "scrolling/caretVisibility",
+      "label": "scrolling/caretVisibility",
+      "stage": "scrolling",
+      "band": "capture",
+      "fnIds": [
+        "scrolling/caretVisibility:ensureCaretVisible",
+        "scrolling/caretVisibility:ensureElementVisible",
+        "scrolling/caretVisibility:getCaretSpan",
+        "scrolling/caretVisibility:getVisibleBand",
+        "scrolling/caretVisibility:isElementVisibleInReader",
+        "scrolling/caretVisibility:overshoot"
       ]
     },
     {
@@ -30534,6 +30605,18 @@
       "dataPath": true
     },
     {
+      "id": "components/utilities/keyboardManager:KeyboardManager.handleCaretMove__call__scrolling/caretVisibility:ensureCaretVisible",
+      "source": "components/utilities/keyboardManager:KeyboardManager.handleCaretMove",
+      "target": "scrolling/caretVisibility:ensureCaretVisible",
+      "rel": "call"
+    },
+    {
+      "id": "components/utilities/keyboardManager:KeyboardManager.scrollCaretIntoView__call__scrolling/caretVisibility:ensureCaretVisible",
+      "source": "components/utilities/keyboardManager:KeyboardManager.scrollCaretIntoView",
+      "target": "scrolling/caretVisibility:ensureCaretVisible",
+      "rel": "call"
+    },
+    {
       "id": "components/utilities/registerComponents:registerAllComponents__call__hyperlitContainer/footnoteTapExtender:initFootnoteTapExtender",
       "source": "components/utilities/registerComponents:registerAllComponents",
       "target": "hyperlitContainer/footnoteTapExtender:initFootnoteTapExtender",
@@ -30897,6 +30980,12 @@
       "dataPath": true
     },
     {
+      "id": "divEditor/chunkManager:handleChunkOverflow__call__scrolling/caretVisibility:ensureElementVisible",
+      "source": "divEditor/chunkManager:handleChunkOverflow",
+      "target": "scrolling/caretVisibility:ensureElementVisible",
+      "rel": "call"
+    },
+    {
       "id": "divEditor/chunkManager:handleChunkOverflow__domwrite__dom",
       "source": "divEditor/chunkManager:handleChunkOverflow",
       "target": "dom",
@@ -31211,6 +31300,18 @@
       "rel": "domwrite"
     },
     {
+      "id": "divEditor/enterKeyHandler/caretHelpers:isElementInViewport__call__scrolling/caretVisibility:isElementVisibleInReader",
+      "source": "divEditor/enterKeyHandler/caretHelpers:isElementInViewport",
+      "target": "scrolling/caretVisibility:isElementVisibleInReader",
+      "rel": "call"
+    },
+    {
+      "id": "divEditor/enterKeyHandler/caretHelpers:scrollCaretIntoView__call__scrolling/caretVisibility:ensureCaretVisible",
+      "source": "divEditor/enterKeyHandler/caretHelpers:scrollCaretIntoView",
+      "target": "scrolling/caretVisibility:ensureCaretVisible",
+      "rel": "call"
+    },
+    {
       "id": "divEditor/enterKeyHandler/index:EnterKeyHandler._handleBlockquotePreEnter__call__divEditor/editorState:queueNodeForSave",
       "source": "divEditor/enterKeyHandler/index:EnterKeyHandler._handleBlockquotePreEnter",
       "target": "divEditor/editorState:queueNodeForSave",
@@ -31238,6 +31339,12 @@
       "id": "divEditor/enterKeyHandler/index:EnterKeyHandler._handleHeadingAtStart__call__divEditor/enterKeyHandler/caretHelpers:isElementInViewport",
       "source": "divEditor/enterKeyHandler/index:EnterKeyHandler._handleHeadingAtStart",
       "target": "divEditor/enterKeyHandler/caretHelpers:isElementInViewport",
+      "rel": "call"
+    },
+    {
+      "id": "divEditor/enterKeyHandler/index:EnterKeyHandler._handleHeadingAtStart__call__scrolling/caretVisibility:ensureElementVisible",
+      "source": "divEditor/enterKeyHandler/index:EnterKeyHandler._handleHeadingAtStart",
+      "target": "scrolling/caretVisibility:ensureElementVisible",
       "rel": "call"
     },
     {
@@ -33402,12 +33509,6 @@
       "rel": "domread"
     },
     {
-      "id": "dom__domread__components/utilities/keyboardManager:KeyboardManager.scrollCaretIntoView",
-      "source": "dom",
-      "target": "components/utilities/keyboardManager:KeyboardManager.scrollCaretIntoView",
-      "rel": "domread"
-    },
-    {
       "id": "dom__domread__divEditor/chunkManager:handleChunkOverflow",
       "source": "dom",
       "target": "divEditor/chunkManager:handleChunkOverflow",
@@ -33510,21 +33611,9 @@
       "rel": "domread"
     },
     {
-      "id": "dom__domread__divEditor/enterKeyHandler/caretHelpers:isElementInViewport",
-      "source": "dom",
-      "target": "divEditor/enterKeyHandler/caretHelpers:isElementInViewport",
-      "rel": "domread"
-    },
-    {
       "id": "dom__domread__divEditor/enterKeyHandler/caretHelpers:moveCaretTo",
       "source": "dom",
       "target": "divEditor/enterKeyHandler/caretHelpers:moveCaretTo",
-      "rel": "domread"
-    },
-    {
-      "id": "dom__domread__divEditor/enterKeyHandler/caretHelpers:scrollCaretIntoView",
-      "source": "dom",
-      "target": "divEditor/enterKeyHandler/caretHelpers:scrollCaretIntoView",
       "rel": "domread"
     },
     {
@@ -35925,6 +36014,36 @@
       "id": "dom__domread__paste/utils/youtube-transcript:transformYouTubeTranscript",
       "source": "dom",
       "target": "paste/utils/youtube-transcript:transformYouTubeTranscript",
+      "rel": "domread"
+    },
+    {
+      "id": "dom__domread__scrolling/caretVisibility:ensureCaretVisible",
+      "source": "dom",
+      "target": "scrolling/caretVisibility:ensureCaretVisible",
+      "rel": "domread"
+    },
+    {
+      "id": "dom__domread__scrolling/caretVisibility:ensureElementVisible",
+      "source": "dom",
+      "target": "scrolling/caretVisibility:ensureElementVisible",
+      "rel": "domread"
+    },
+    {
+      "id": "dom__domread__scrolling/caretVisibility:getCaretSpan",
+      "source": "dom",
+      "target": "scrolling/caretVisibility:getCaretSpan",
+      "rel": "domread"
+    },
+    {
+      "id": "dom__domread__scrolling/caretVisibility:getVisibleBand",
+      "source": "dom",
+      "target": "scrolling/caretVisibility:getVisibleBand",
+      "rel": "domread"
+    },
+    {
+      "id": "dom__domread__scrolling/caretVisibility:isElementVisibleInReader",
+      "source": "dom",
+      "target": "scrolling/caretVisibility:isElementVisibleInReader",
       "rel": "domread"
     },
     {
@@ -47866,6 +47985,42 @@
       "label": "/api/vibes/{}"
     },
     {
+      "id": "scrolling/caretVisibility:ensureCaretVisible__call__scrolling/caretVisibility:getCaretSpan",
+      "source": "scrolling/caretVisibility:ensureCaretVisible",
+      "target": "scrolling/caretVisibility:getCaretSpan",
+      "rel": "call"
+    },
+    {
+      "id": "scrolling/caretVisibility:ensureCaretVisible__call__scrolling/caretVisibility:getVisibleBand",
+      "source": "scrolling/caretVisibility:ensureCaretVisible",
+      "target": "scrolling/caretVisibility:getVisibleBand",
+      "rel": "call"
+    },
+    {
+      "id": "scrolling/caretVisibility:ensureCaretVisible__call__scrolling/caretVisibility:overshoot",
+      "source": "scrolling/caretVisibility:ensureCaretVisible",
+      "target": "scrolling/caretVisibility:overshoot",
+      "rel": "call"
+    },
+    {
+      "id": "scrolling/caretVisibility:ensureElementVisible__call__scrolling/caretVisibility:getVisibleBand",
+      "source": "scrolling/caretVisibility:ensureElementVisible",
+      "target": "scrolling/caretVisibility:getVisibleBand",
+      "rel": "call"
+    },
+    {
+      "id": "scrolling/caretVisibility:ensureElementVisible__call__scrolling/caretVisibility:overshoot",
+      "source": "scrolling/caretVisibility:ensureElementVisible",
+      "target": "scrolling/caretVisibility:overshoot",
+      "rel": "call"
+    },
+    {
+      "id": "scrolling/caretVisibility:isElementVisibleInReader__call__scrolling/caretVisibility:getVisibleBand",
+      "source": "scrolling/caretVisibility:isElementVisibleInReader",
+      "target": "scrolling/caretVisibility:getVisibleBand",
+      "rel": "call"
+    },
+    {
       "id": "scrolling/internalNav:fallbackScrollPosition__call__indexedDB/core/utilities:getLocalStorageKey",
       "source": "scrolling/internalNav:fallbackScrollPosition",
       "target": "indexedDB/core/utilities:getLocalStorageKey",
@@ -53972,6 +54127,11 @@
       "kind": "lazy"
     },
     {
+      "source": "components/utilities/keyboardManager",
+      "target": "scrolling/caretVisibility",
+      "kind": "static"
+    },
+    {
       "source": "components/utilities/registerComponents",
       "target": "components/archivePanel/archiveRefButton",
       "kind": "static"
@@ -54137,6 +54297,11 @@
       "kind": "static"
     },
     {
+      "source": "divEditor/chunkManager",
+      "target": "scrolling/caretVisibility",
+      "kind": "static"
+    },
+    {
       "source": "divEditor/chunkMutationHandler/index",
       "target": "components/tocContainer/index",
       "kind": "static"
@@ -54262,6 +54427,11 @@
       "kind": "static"
     },
     {
+      "source": "divEditor/enterKeyHandler/caretHelpers",
+      "target": "scrolling/caretVisibility",
+      "kind": "static"
+    },
+    {
       "source": "divEditor/enterKeyHandler/index",
       "target": "divEditor/editorState",
       "kind": "static"
@@ -54269,6 +54439,11 @@
     {
       "source": "divEditor/enterKeyHandler/index",
       "target": "divEditor/enterKeyHandler/caretHelpers",
+      "kind": "static"
+    },
+    {
+      "source": "divEditor/enterKeyHandler/index",
+      "target": "scrolling/caretVisibility",
       "kind": "static"
     },
     {

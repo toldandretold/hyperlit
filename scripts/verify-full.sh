@@ -132,7 +132,24 @@ run "4. JS unit tests (vitest run)"               npx vitest run
 run "5. bundle TDZ probe (npm run test:tdz)"      npm run test:tdz
 run "6. PHP suite (php artisan test)"             php artisan test
 run "7. Python conversion unit tests (pytest)"    python3 -m pytest
-run "8. e2e (npm run test:e2e, all projects)"     npm run test:e2e
+# The e2e run's artifacts are SNAPSHOTTED after the run: tests/e2e/test-results/ and report/ are
+# wiped by the next Playwright invocation, so re-running one failed spec to check it used to
+# destroy the only screenshot / page snapshot of the failure. Last 3 runs are kept.
+E2E_KEEP_DIR="tests/e2e/verify-runs"
+E2E_SNAPSHOT=""
+e2e_all() {
+  local rc=0
+  npm run test:e2e || rc=$?
+  E2E_SNAPSHOT="$E2E_KEEP_DIR/$(date +%Y%m%d-%H%M%S)"
+  mkdir -p "$E2E_SNAPSHOT"
+  [ -d tests/e2e/test-results ] && cp -R tests/e2e/test-results "$E2E_SNAPSHOT/" 2>/dev/null
+  [ -d tests/e2e/report ] && cp -R tests/e2e/report "$E2E_SNAPSHOT/" 2>/dev/null
+  # keep the newest 3 snapshots
+  ls -1d "$E2E_KEEP_DIR"/*/ 2>/dev/null | sort -r | tail -n +4 | xargs -I{} rm -rf {}
+  return $rc
+}
+
+run "8. e2e (npm run test:e2e, all projects)"     e2e_all
 run "9. a11y report merge"                        node tests/e2e/scripts/merge-a11y-report.mjs
 
 # ── summary ─────────────────────────────────────────────────────────────────
@@ -147,6 +164,14 @@ for i in "${!NAMES[@]}"; do
 done
 printf '  total %s\n' "$(fmt_secs "$SECONDS")"
 printf '\n  (The e2e skip summary is printed at the end of step 8 above; HTML report: tests/e2e/report/)\n'
+if [ -n "$E2E_SNAPSHOT" ]; then
+  printf '  e2e artifacts kept in %s (survives re-running a spec)\n' "$E2E_SNAPSHOT"
+  failed_dirs="$(find "$E2E_SNAPSHOT/test-results" -maxdepth 2 -name error-context.md 2>/dev/null | xargs -n1 dirname 2>/dev/null | xargs -n1 basename 2>/dev/null)"
+  if [ -n "$failed_dirs" ]; then
+    printf '  e2e failures (each dir has error-context.md + screenshot):\n'
+    printf '%s\n' "$failed_dirs" | sed 's/^/    • /'
+  fi
+fi
 
 if [ "$overall" -eq 0 ]; then
   printf '\n\033[1;32mALL SUITES PASSED.\033[0m\n'

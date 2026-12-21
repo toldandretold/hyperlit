@@ -55,7 +55,7 @@ export function rescueCaretFromSentinel(element: Element | null, selection: Sele
   const validElement = editableDiv?.querySelector('[id]:not([id$="-top-sentinel"]):not([id$="-bottom-sentinel"])') as HTMLElement | null;
 
   if (validElement) {
-    validElement.focus();
+    validElement.focus({ preventScroll: true });
     const newRange = document.createRange();
     newRange.selectNodeContents(validElement);
     newRange.collapse(false);

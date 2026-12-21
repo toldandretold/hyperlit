@@ -84,6 +84,50 @@ body[data-page="timemachine"] #app-container {
   scroll-padding-top: 192px;
 }
 
+/* EDIT MODE: the scroll padding describes what is genuinely hidden, nothing more.
+   The browser's own "reveal the caret" (after every keystroke, paste, IME commit,
+   dictation, spellcheck replacement, and every .focus() without preventScroll) is a
+   scroll-into-view against the scrollport MINUS scroll-padding. With the 192px
+   fragment-nav band in force, a caret anywhere in the top 192px counts as
+   off-screen and typing jumps the page even though the caret is plainly visible.
+   A keydown-armed timed override (selectionAutoScroll.ts) used to cover only
+   keystrokes; this is STATE, so it covers every input source for the whole session.
+   Top = the 15px clip-path inset. Bottom = whichever covers more of the scrollport's
+   foot: the 40px clip-path inset or the fixed edit toolbar (its measured height is
+   published as --edit-toolbar-height by viewportMetrics.trackEditToolbarHeight) —
+   plus a little air, so the native reveal stops the caret ABOVE the toolbar instead
+   of behind it. On a phone KeyboardManager pins #app-container to the visual
+   viewport, so the wrapper's bottom IS the keyboard top and the toolbar sits on it. */
+.reader-content-wrapper:has(.main-content[contenteditable="true"]) {
+  scroll-padding-top: 15px;
+  scroll-padding-bottom: calc(max(40px, var(--edit-toolbar-height, 63px)) + 12px);
+}
+
+/* TOUCH DEVICES: the scroller fills the screen; the text column is made with padding.
+   On a wide screen the wrapper is a narrow centred column (max-width above), and
+   html/body are overflow:hidden — so the side margins are over NOTHING scrollable.
+   Desktop forwards the mouse wheel from there (scrolling/wheelScrollForwarder.ts),
+   but a finger in the margin of an iPad had nothing to drag: dead side columns.
+   It also clipped the homepage's position:fixed header card on iPadOS WebKit, which
+   clips fixed descendants of an overflow scroller to the scroller's box — the card
+   overhangs the column by design (homepage.css "+148px"), so its ends were cut off.
+   (Phones never saw either: at ≤400px --content-width is 100%.)
+   Same column, different box: max-width off (!important beats the reader width
+   setting's inline max-width — textControls.ts writes the same value to
+   --content-width, so the padding reproduces the chosen column exactly; `ch`
+   resolves on the wrapper's own font either way), padding centres the content.
+   Excluded: paginated mode (paginator.ts derives its page stride from the wrapper's
+   clientWidth) and the MEGA embed (megaRail.css positions this wrapper itself). */
+@media (pointer: coarse) {
+  .home-content-wrapper,
+  .user-content-wrapper,
+  body:not(.mega-embed) .reader-content-wrapper:not(.paginated-active) {
+    max-width: none !important;
+    padding-left: max(0px, calc((100% - var(--content-width, 38ch)) / 2));
+    padding-right: max(0px, calc((100% - var(--content-width, 38ch)) / 2));
+  }
+}
+
 /* Flexbox sizing only for reader */
 body[data-page="reader"] .reader-content-wrapper {
   flex: 1; /* Take up remaining space */

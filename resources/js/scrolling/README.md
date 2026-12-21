@@ -102,7 +102,7 @@ Restoration and navigation must yield to manual input. Two time windows and one 
 The header offset **192** appears in three places and they must stay in sync:
 - `scrollHelpers.ts` `headerOffset` default (where nav lands a target).
 - `.reader-content-wrapper { scroll-padding-top: 192px }` in CSS (fragment-nav alignment).
-- `selectionAutoScroll.ts` zeroes that `scroll-padding-top` **during a drag-select AND around edit-mode keystrokes**, because the browser honours the padding band for every native scroll-into-view: the selection auto-scroll races the reader upward during a drag, and the UA caret-reveal after typing yanks a caret sitting in the top 192px down to the 192px line (see the `selectionAutoScroll.ts` docstring for the measured mechanism). It restores on pointer-up / a short typing-idle hold.
+- `selectionAutoScroll.ts` zeroes that `scroll-padding-top` **during a drag-select**, because the browser honours the padding band for every native scroll-into-view and the selection auto-scroll races the reader upward (see its docstring for the measured mechanism). It restores on pointer-up. **Edit mode is a CSS state rule instead** (`.reader-content-wrapper:has(.main-content[contenteditable="true"])` in `layout.css`: top padding = the 15px clip, bottom = the edit toolbar + the 40px clip), because the UA caret reveal fires on paste, IME, dictation and toolbar `.focus()` too — the old keydown-armed hold missed all of those and the page still jumped while typing.
 
 ## Module map
 
@@ -119,6 +119,7 @@ Each module, its role, and its key exports:
 - **`userScrollDetection.ts`** — the "is the user scrolling?" guards. Exports: `isUserCurrentlyScrolling`, `shouldSkipScrollRestoration`, `setupUserScrollDetection`.
 - **`navOverlay.ts`** — legacy wrappers over `ProgressOverlayConductor`. Exports: `showNavigationLoading`, `hideNavigationLoading`.
 - **`selectionAutoScroll.ts`** — stops the upward race during a drag-select. Exports: `initSelectionAutoScroll`, `isSelectionDragActive`.
+- **`caretVisibility.ts`** — the ONE "keep the caret visible" rule: scroll the reader wrapper only when the caret is outside the visible band (clip insets, edit toolbar, visual viewport / keyboard), and only by the overshoot. Used by the Enter path, chunk overflow, and KeyboardManager's typing follow (input / selectionchange while the keyboard is open). Exports: `ensureCaretVisible`, `ensureElementVisible`, `isElementVisibleInReader`, `getVisibleBand`, `getCaretSpan`, `overshoot`. Gate: `tests/javascript/architecture/caretRevealSingleDefinition.test.js`.
 - **`wheelScrollForwarder.ts`** — forwards the wheel from dead zones (header / side margins). Exports: `initWheelScrollForwarder`.
 - **`scrollTrace.ts`** — the **dormant diagnostic**; records every scroll write. Exports: `installScrollTrace`, `recordScrollWrite`, `recordNavDecision`.
 

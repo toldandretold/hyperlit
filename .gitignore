@@ -117,3 +117,4 @@ tests/conversion/.env.pull
 
 # Citation study harness — corpora are committed, results are run artifacts
 /study/results/
+tests/e2e/verify-runs/

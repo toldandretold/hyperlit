@@ -3,6 +3,7 @@
 import { getKeyboardWasRecentlyClosed, setKeyboardWasRecentlyClosed } from '../../utilities/operationState';
 import { verbose } from '../../utilities/logger';
 import { getPanelMaxHeight, resizeOpenPanels } from '../../utilities/viewportMetrics';
+import { ensureCaretVisible } from '../../scrolling/caretVisibility';
 
 class KeyboardManager {
   [key: string]: any;
@@ -27,6 +28,8 @@ class KeyboardManager {
     this.preventToolbarScroll = this.preventToolbarScroll.bind(this);
     this.handleFocusIn = this.handleFocusIn.bind(this);
     this.handleFocusOut = this.handleFocusOut.bind(this);
+    this.handleCaretMove = this.handleCaretMove.bind(this);
+    this.caretFollowFrame = null;
     this.init();
 
     window.addEventListener("focusin", this.handleFocusIn, true);
@@ -58,6 +61,25 @@ class KeyboardManager {
       "scroll",
       this.handleViewportScroll,
     );
+    // CARET FOLLOW while the keyboard is up. Without this the caret was only brought into view
+    // once, ~500ms after the keyboard opened; as you typed and lines wrapped it slid down behind
+    // the edit toolbar and the keyboard (the native reveal aims at the wrapper's foot, which the
+    // pinned toolbar covers). Every edit / caret move now gets one rAF-coalesced check, and the
+    // check itself scrolls ONLY when the caret is outside the visible band.
+    document.addEventListener("input", this.handleCaretMove, true);
+    document.addEventListener("selectionchange", this.handleCaretMove);
+  }
+
+  /** input / selectionchange → at most one caret-visibility check per frame, keyboard open only. */
+  handleCaretMove(e: Event) {
+    if (!this.isKeyboardOpen) return;
+    const target = (e.type === "input" ? e.target : document.activeElement) as HTMLElement | null;
+    if (!target || !target.isContentEditable) return;
+    if (this.caretFollowFrame !== null) return;
+    this.caretFollowFrame = requestAnimationFrame(() => {
+      this.caretFollowFrame = null;
+      if (this.isKeyboardOpen) ensureCaretVisible("auto");
+    });
   }
 
   // SIMPLIFIED: This now only tracks the focused element. No more guessing.
@@ -424,55 +446,11 @@ processViewportChange() {
   }
 }
 
-// Renamed and cleaned up for production
-scrollCaretIntoView(element: any) {
-  // Get the actual cursor/caret position
-  const selection: any = window.getSelection();
-  let caretRect = null;
-
-  if (selection.rangeCount > 0) {
-    const range = selection.getRangeAt(0);
-    caretRect = range.getBoundingClientRect();
-
-    // If caret rect is empty (in empty paragraph with <br>), use parent element's rect
-    if (!caretRect || (caretRect.width === 0 && caretRect.height === 0)) {
-      const node = range.startContainer;
-      const el: any = node.nodeType === Node.ELEMENT_NODE ? node : node.parentElement;
-      if (el) {
-        caretRect = el.getBoundingClientRect();
-      }
-    }
-  }
-
-  if (!caretRect || (caretRect.width === 0 && caretRect.height === 0)) {
-    return; // Silently fail if no caret
-  }
-  
-  const toolbar = document.querySelector("#edit-toolbar");
-  const toolbarRect = toolbar ? toolbar.getBoundingClientRect() : null;
-  const vv: any = window.visualViewport;
-  
-  if (toolbarRect) {
-    const viewportTop = vv.offsetTop;
-    const toolbarTop = toolbarRect.top;
-    const buffer = 20; // Add some breathing room
-    
-    // Check if caret is visible (between viewport top and toolbar with buffer)
-    const isCaretVisible = caretRect.top >= viewportTop && 
-                          caretRect.bottom <= (toolbarTop - buffer);
-    
-    if (!isCaretVisible) {
-      // Use scrollBy for more precise control
-      const scrollContainer = document.querySelector(".reader-content-wrapper");
-      if (scrollContainer) {
-        const scrollAmount = caretRect.bottom - (toolbarTop - buffer);
-        scrollContainer.scrollBy({
-          top: scrollAmount,
-          behavior: "smooth"
-        });
-      }
-    }
-  }
+// Bring the caret into view after the keyboard opens / the layout re-pins. The band (toolbar top,
+// visual viewport, clip insets) and the "visible ⇒ don't move" rule live in
+// scrolling/caretVisibility.ts — the same function the typing follow and the Enter path use.
+scrollCaretIntoView(_element?: any) {
+  ensureCaretVisible("smooth");
 }
 
   // All the functions below are from YOUR working version. They are unchanged.
@@ -817,6 +795,12 @@ removeSpacer() {
 
     window.removeEventListener("focusin", this.handleFocusIn, true);
     window.removeEventListener("focusout", this.handleFocusOut, true);
+    document.removeEventListener("input", this.handleCaretMove, true);
+    document.removeEventListener("selectionchange", this.handleCaretMove);
+    if (this.caretFollowFrame !== null) {
+      cancelAnimationFrame(this.caretFollowFrame);
+      this.caretFollowFrame = null;
+    }
     if (window.visualViewport) {
       window.visualViewport.removeEventListener(
         "resize",

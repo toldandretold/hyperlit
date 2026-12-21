@@ -12,8 +12,12 @@
  *      (Home / user only — the reader has no `.fixed-header`.)
  *   2. The viewport margins beside the column, which belong to `#app-container` (no overflow).
  *      On the reader these are the `.spacer`s flanking the centered `.reader-content-wrapper`.
- * Both work on touch because at ≤400px `--content-width` becomes `100%` and the wrapper fills
- * the viewport (theme/variables.css) — hence "scrolls on phone, not with the mouse".
+ * Touch is NOT covered by this file and does not need to be: under `@media (pointer: coarse)`
+ * layout.css makes the wrapper full-width (the column is made with padding instead), so a finger
+ * anywhere on the page is over the scroller. Do not "fix" touch here with a touchmove forwarder —
+ * that would lose native momentum. (The old note here said touch was fine "because at ≤400px
+ * `--content-width` becomes 100%" — true for phones, false for tablets: an iPad got the narrow
+ * column and dead side margins, and the fixed header card was clipped by the scroller on iPadOS.)
  *
  * Fix: a single document capture-phase `wheel` listener. When the pointer is in a dead zone
  * (over `.fixed-header`, or NOT over the scrollable reading content), forward the delta to the

@@ -2,7 +2,7 @@
 
 # Full-stack data map — Hyperlit
 
-**MarkdownDB** schema v28 · 2100 functions in 436 modules · 10 object stores · 10 PG tables · 4375 edges
+**MarkdownDB** schema v28 · 2107 functions in 437 modules · 10 object stores · 10 PG tables · 4389 edges
 
 Data moves DOM (bottom) → functions → IndexedDB object stores → PostgreSQL tables (top), via JS here and PHP at the API seam. Interactive (collapse/expand by module): `visualisation/generated/full-stack-data-map.html`.
 
@@ -717,6 +717,7 @@ Data moves DOM (bottom) → functions → IndexedDB object stores → PostgreSQL
 | `KeyboardManager.constructor` | `components/utilities/keyboardManager` | — | — | — | — |
 | `KeyboardManager.createOrUpdateSpacer` | `components/utilities/keyboardManager` | — | — | read | — |
 | `KeyboardManager.destroy` | `components/utilities/keyboardManager` | — | — | read | — |
+| `KeyboardManager.handleCaretMove` | `components/utilities/keyboardManager` | — | — | — | — |
 | `KeyboardManager.handleFocusIn` | `components/utilities/keyboardManager` | — | — | — | — |
 | `KeyboardManager.handleFocusOut` | `components/utilities/keyboardManager` | — | — | — | — |
 | `KeyboardManager.handleViewportChange` | `components/utilities/keyboardManager` | — | — | — | — |
@@ -727,7 +728,7 @@ Data moves DOM (bottom) → functions → IndexedDB object stores → PostgreSQL
 | `KeyboardManager.processViewportChange` | `components/utilities/keyboardManager` | — | — | read | — |
 | `KeyboardManager.removeSpacer` | `components/utilities/keyboardManager` | — | — | read | — |
 | `KeyboardManager.resetInlineStyles` | `components/utilities/keyboardManager` | — | — | — | — |
-| `KeyboardManager.scrollCaretIntoView` | `components/utilities/keyboardManager` | — | — | read | — |
+| `KeyboardManager.scrollCaretIntoView` | `components/utilities/keyboardManager` | — | — | — | — |
 | `registerAllComponents` | `components/utilities/registerComponents` | — | — | — | — |
 | `handleChunkOverflow` | `divEditor/chunkManager` | — | — | read/write | — |
 | `trackChunkNodeCount` | `divEditor/chunkManager` | — | — | read | — |
@@ -771,9 +772,9 @@ Data moves DOM (bottom) → functions → IndexedDB object stores → PostgreSQL
 | `unregisterEditSession` | `divEditor/editSessionManager` | — | — | — | — |
 | `verifyMutationSource` | `divEditor/editSessionManager` | — | — | — | — |
 | `createAndInsertParagraph` | `divEditor/enterKeyHandler/caretHelpers` | — | — | read/write | — |
-| `isElementInViewport` | `divEditor/enterKeyHandler/caretHelpers` | — | — | read | — |
+| `isElementInViewport` | `divEditor/enterKeyHandler/caretHelpers` | — | — | — | — |
 | `moveCaretTo` | `divEditor/enterKeyHandler/caretHelpers` | — | — | read | — |
-| `scrollCaretIntoView` | `divEditor/enterKeyHandler/caretHelpers` | — | — | read | — |
+| `scrollCaretIntoView` | `divEditor/enterKeyHandler/caretHelpers` | — | — | — | — |
 | `EnterKeyHandler._handleBlockquotePreEnter` | `divEditor/enterKeyHandler/index` | — | — | read/write | — |
 | `EnterKeyHandler._handleHeadingAtStart` | `divEditor/enterKeyHandler/index` | — | — | write | — |
 | `EnterKeyHandler._handleListItemEnter` | `divEditor/enterKeyHandler/index` | — | — | read/write | — |
@@ -1763,6 +1764,12 @@ Data moves DOM (bottom) → functions → IndexedDB object stores → PostgreSQL
 | `transformYouTubeTranscript` | `paste/utils/youtube-helpers` | — | — | read | — |
 | `detectYouTubeTranscript` | `paste/utils/youtube-transcript` | — | — | — | — |
 | `transformYouTubeTranscript` | `paste/utils/youtube-transcript` | — | — | read | — |
+| `ensureCaretVisible` | `scrolling/caretVisibility` | — | — | read | — |
+| `ensureElementVisible` | `scrolling/caretVisibility` | — | — | read | — |
+| `getCaretSpan` | `scrolling/caretVisibility` | — | — | read | — |
+| `getVisibleBand` | `scrolling/caretVisibility` | — | — | read | — |
+| `isElementVisibleInReader` | `scrolling/caretVisibility` | — | — | read | — |
+| `overshoot` | `scrolling/caretVisibility` | — | — | — | — |
 | `fallbackScrollPosition` | `scrolling/internalNav` | `localStorage` `sessionStorage` | — | read/write | — |
 | `findRenderedTarget` | `scrolling/internalNav` | — | — | read | — |
 | `loadDefaultContent` | `scrolling/internalNav` | — | — | write | — |

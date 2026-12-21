@@ -3,6 +3,7 @@ import { generateIdBetween, asChunkId, parseChunkId } from '../utilities/idHelpe
 import { movedNodesByOverflow } from './editorState';
 import { setChunkOverflowInProgress } from '../utilities/operationState';
 import { verbose } from '../utilities/logger';
+import { ensureElementVisible } from '../scrolling/caretVisibility';
 // ✅ Lazy-loaded: divEditor index only used during editing
 // import { startObserving, stopObserving, movedNodesByOverflow } from './index';
 
@@ -35,15 +36,11 @@ function countNumericalNodes(container: HTMLElement): number {
  * Chunk overflow fires on every Enter while a chunk is full; the previous
  * scrollIntoView({behavior:'smooth', block:'center'}) re-centred the viewport each time,
  * which is both the most visible part of the Enter lag and jarring while typing. A node
- * that's already within the viewport needs no scroll at all.
+ * that's already within the reader's visible band needs no scroll at all — measured against the
+ * wrapper's band (clip insets, edit toolbar, keyboard) by scrolling/caretVisibility, not `window`.
  */
 function scrollNodeIntoViewIfNeeded(node: HTMLElement): void {
-  const rect = node.getBoundingClientRect();
-  const viewportHeight = window.innerHeight || document.documentElement.clientHeight;
-  const fullyVisible = rect.top >= 0 && rect.bottom <= viewportHeight;
-  if (!fullyVisible) {
-    node.scrollIntoView({ behavior: 'auto', block: 'nearest' });
-  }
+  ensureElementVisible(node);
 }
 
 /**

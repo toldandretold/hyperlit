@@ -16,6 +16,7 @@ import { verbose } from '../../utilities/logger';
 import { placeCaretInEmptyListItem, listItemIsEmpty } from '../../utilities/listItemCaret';
 
 import { isElementInViewport, scrollCaretIntoView, moveCaretTo, createAndInsertParagraph } from './caretHelpers';
+import { ensureElementVisible } from '../../scrolling/caretVisibility';
 
 /**
  * EnterKeyHandler class
@@ -307,19 +308,11 @@ export class EnterKeyHandler {
           // 3. Insert the new paragraph before the heading
           blockElement.parentNode.insertBefore(newParagraph, blockElement);
 
-          // 4. Save the current scroll position
-          const scrollYBefore = window.scrollY;
-
-          // 5. Ensure the heading stays visible by restoring scroll position
+          // 4. Keep the heading visible — a minimal scroll of the reader wrapper, and none at
+          //    all when it is already on screen. (The old window.scrollY save/restore was a
+          //    no-op: the wrapper is the scroller, not the window.)
           setTimeout(() => {
-            window.scrollTo(0, scrollYBefore);
-
-            if (!isElementInViewport(blockElement)) {
-              blockElement.scrollIntoView({
-                behavior: "auto",
-                block: "nearest",
-              });
-            }
+            if (!isElementInViewport(blockElement)) ensureElementVisible(blockElement);
           }, 0);
         }
 

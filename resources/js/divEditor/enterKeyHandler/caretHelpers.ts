@@ -8,6 +8,7 @@ import { ensureNodeHasValidId, setElementIds } from '../../utilities/idHelpers';
 import { queueNodeForSave } from '../editorState';
 import { verbose } from '../../utilities/logger';
 import { BLOCK_ELEMENT_SELECTOR } from '../../utilities/blockElements';
+import { ensureCaretVisible, isElementVisibleInReader } from '../../scrolling/caretVisibility';
 
 // A <p> may not contain block-level content: `<p><ul>…</ul></p>` survives in the
 // live DOM (moves never re-parse) but collapses to an EMPTY node on the next
@@ -17,84 +18,25 @@ import { BLOCK_ELEMENT_SELECTOR } from '../../utilities/blockElements';
 const P_ILLEGAL_CHILD_SELECTOR = `${BLOCK_ELEMENT_SELECTOR}, li`;
 
 /**
- * Helper: Check if element is in viewport
+ * Helper: is the element inside the reader's VISIBLE band (the wrapper is the scroller, its edges
+ * are clipped and the edit toolbar / keyboard cover its foot — `window` is the wrong yardstick).
  */
 export function isElementInViewport(el: HTMLElement): boolean {
-  const rect = el.getBoundingClientRect();
-  return (
-    rect.top >= 0 &&
-    rect.left >= 0 &&
-    rect.bottom <= (window.innerHeight || document.documentElement.clientHeight) &&
-    rect.right <= (window.innerWidth || document.documentElement.clientWidth)
-  );
+  return isElementVisibleInReader(el);
 }
 
 /**
- * Helper: Scroll caret into view
- * Uses .reader-content-wrapper as the scroll container (not window)
+ * Helper: keep the caret visible — scrolls the reader wrapper only when the caret is outside the
+ * visible band, and only by the overshoot. The band logic lives in scrolling/caretVisibility.ts
+ * (one definition, shared with KeyboardManager's typing follow).
  */
 export function scrollCaretIntoView(): void {
   // Deferred callers (moveCaretTo's 50ms settle timer) can outlive the page —
   // in vitest that timer fires after the jsdom environment is torn down and
   // `document` no longer exists, crashing the whole run as an uncaught error.
   if (typeof document === 'undefined') return;
-  verbose.content("scrollCaretIntoView start", 'divEditor/enterKeyHandler.js');
-  const sel = document.getSelection();
-  if (!sel || !sel.rangeCount) {
-    verbose.content("no selection range → abort", 'divEditor/enterKeyHandler.js');
-    return;
-  }
-
-  const range = sel.getRangeAt(0);
-  let rect: any = range.getBoundingClientRect();
-
-  // If caret rect has no height (empty paragraph with <br>), use parent element's rect
-  if (!rect || rect.height === 0) {
-    const node: any = range.startContainer;
-    const element = node.nodeType === Node.ELEMENT_NODE ? node : node.parentElement;
-    if (element) {
-      rect = element.getBoundingClientRect();
-      verbose.content(`caret rect was empty, using parent element rect`, 'divEditor/enterKeyHandler.js');
-    }
-  }
-
-  if (!rect || rect.height === 0) {
-    verbose.content("no valid rect found → abort", 'divEditor/enterKeyHandler.js');
-    return;
-  }
-
-  verbose.content(`caret rect: top=${Math.round(rect.top)} bottom=${Math.round(rect.bottom)} height=${Math.round(rect.height)}`, 'divEditor/enterKeyHandler.js');
-
-  // Find the scroll container (not window)
-  const scrollContainer = document.querySelector('.reader-content-wrapper');
-  if (!scrollContainer) {
-    verbose.content("no scroll container found", 'divEditor/enterKeyHandler.js');
-    return;
-  }
-
-  const containerRect = scrollContainer.getBoundingClientRect();
-  const clipBottom = 40; // clip-path: inset(15px 0 40px 0) clips 40px from bottom
-  const clipTop = 15;    // clip-path clips 15px from top
-  const padding = 20;    // Extra buffer space
-
-  // Visible area is smaller than containerRect due to clip-path
-  const visibleBottom = containerRect.bottom - clipBottom;
-  const visibleTop = containerRect.top + clipTop;
-
-  // Check if caret is below visible area
-  if (rect.bottom > visibleBottom - padding) {
-    const delta = rect.bottom - (visibleBottom - padding);
-    verbose.content(`scrolling container down by ${delta}px`, 'divEditor/enterKeyHandler.js');
-    scrollContainer.scrollBy({ top: delta, behavior: "smooth" });
-  }
-  // Check if caret is above visible area
-  else if (rect.top < visibleTop + padding) {
-    const delta = rect.top - (visibleTop + padding);
-    verbose.content(`scrolling container up by ${delta}px`, 'divEditor/enterKeyHandler.js');
-    scrollContainer.scrollBy({ top: delta, behavior: "smooth" });
-  } else {
-    verbose.content("caret in view, no scroll", 'divEditor/enterKeyHandler.js');
-  }
+  const delta = ensureCaretVisible('smooth');
+  if (delta) verbose.content(`caret off-screen → scrolled ${Math.round(delta)}px`, 'divEditor/enterKeyHandler/caretHelpers.ts');
 }
 
 /**

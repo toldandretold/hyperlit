@@ -519,7 +519,7 @@ export class UndoManager {
 
     // Ensure the contenteditable ancestor is focused before setting cursor
     const editable = el.closest('[contenteditable="true"]');
-    if (editable && document.activeElement !== editable) (editable as HTMLElement).focus();
+    if (editable && document.activeElement !== editable) (editable as HTMLElement).focus({ preventScroll: true });
 
     setCursorAtTextOffset(el, entry.cursorBefore);
 
@@ -535,7 +535,7 @@ export class UndoManager {
     el.innerHTML = entry.newHTML;
 
     const editable = el.closest('[contenteditable="true"]');
-    if (editable && document.activeElement !== editable) (editable as HTMLElement).focus();
+    if (editable && document.activeElement !== editable) (editable as HTMLElement).focus({ preventScroll: true });
 
     setCursorAtTextOffset(el, entry.cursorAfter);
 
@@ -556,7 +556,7 @@ export class UndoManager {
 
       // Restore cursor into the new element after replaceChild
       const editable = newEl.closest('[contenteditable="true"]');
-      if (editable && document.activeElement !== editable) (editable as HTMLElement).focus();
+      if (editable && document.activeElement !== editable) (editable as HTMLElement).focus({ preventScroll: true });
       setCursorAtTextOffset(newEl, entry.cursorOffset || 0);
 
       if (saveCallback) {
@@ -574,7 +574,7 @@ export class UndoManager {
       entry.elementId = newEl.id;
 
       const editable = newEl.closest('[contenteditable="true"]');
-      if (editable && document.activeElement !== editable) (editable as HTMLElement).focus();
+      if (editable && document.activeElement !== editable) (editable as HTMLElement).focus({ preventScroll: true });
       setCursorAtTextOffset(newEl, entry.cursorOffset || 0);
 
       if (saveCallback) {
@@ -653,7 +653,7 @@ export class UndoManager {
       const cursorEl = document.getElementById(entry.cursorBefore.elementId);
       if (cursorEl) {
         const editable2 = cursorEl.closest('[contenteditable="true"]');
-        if (editable2 && document.activeElement !== editable2) (editable2 as HTMLElement).focus();
+        if (editable2 && document.activeElement !== editable2) (editable2 as HTMLElement).focus({ preventScroll: true });
         setCursorAtTextOffset(cursorEl, entry.cursorBefore.offset);
       }
     }
@@ -726,7 +726,7 @@ export class UndoManager {
       const cursorEl = document.getElementById(entry.cursorAfter.elementId);
       if (cursorEl) {
         const editable2 = cursorEl.closest('[contenteditable="true"]');
-        if (editable2 && document.activeElement !== editable2) (editable2 as HTMLElement).focus();
+        if (editable2 && document.activeElement !== editable2) (editable2 as HTMLElement).focus({ preventScroll: true });
         setCursorAtTextOffset(cursorEl, entry.cursorAfter.offset);
       }
     }
