@@ -324,6 +324,14 @@ export interface GateDefaults {
  * Pinned alongside serverSync's ServerLibraryRow; the two MUST agree on the wire
  * fields. Traced by the `library` type lens (visualisation TABLE_TYPES.library).
  */
+/** Other editions of a work this viewer can see — see LibraryRecord.version_hint. */
+export interface VersionHint {
+  translations: number;
+  versions: number;
+  /** The original's book id when this book IS a translation and the original is visible. */
+  original: string | null;
+}
+
 export interface LibraryRecord {
   book: BookId;
   title?: string | null;
@@ -391,6 +399,19 @@ export interface LibraryRecord {
   canonical_match_score?: number | null;
   canonical_metadata_score?: number | null;
   human_reviewed_at?: string | null;
+  /** Translation lineage: the book this copy was machine-translated from, and into what. */
+  translated_from?: string | null;
+  translation_target?: string | null;
+  /** The MT model that made this copy (from the server's raw_json, sent top-level). */
+  translation_model?: string | null;
+  /** The book's declared language (BCP 47), when known. */
+  language?: string | null;
+  /**
+   * Server-derived, PER VIEWER (RLS-counted): how many other editions this viewer can see,
+   * re-read on every load. Drives the source panel's Versions row on its first frame. See
+   * utilities/versionHint.ts and App\Services\Books\BookVersionsQuery::hint.
+   */
+  version_hint?: VersionHint | null;
   /**
    * Provenance for the source-panel categories + Librarian attribution (read-only).
    * `conversion_method='pdf_ocr_auto_raw'` / `creator='canonicalizer_v1'` mark an auto-version;

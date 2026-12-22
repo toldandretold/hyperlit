@@ -1271,6 +1271,10 @@ class DbLibraryController extends Controller
 
         // Remove any other problematic nested fields
         unset($cleanItem['full_library_array']);
+        // Server-derived, per-viewer read fields the client echoes back with the record —
+        // never stored (a viewer's edition count baked into raw_json would go stale and
+        // describe the wrong viewer).
+        unset($cleanItem['version_hint']);
 
         return $cleanItem;
     }

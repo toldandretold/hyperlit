@@ -11,11 +11,14 @@
 //
 //   nothing in the main panel moves or appears after the panel is on screen.
 //   Anything that needs a server answer either has a fixed slot from the first
-//   frame (dimmed until known) or lives in the collapsed Tools drawer.
+//   frame (dimmed until known), is drawn from data the panel already has (the
+//   Versions row, from the library record's version_hint), or lives in the
+//   collapsed Tools drawer.
 //
 // The late endpoints are answered LATE on purpose (slowLateEndpoints, 1.2s) and
 // with the worst-case answer ("everything exists": audiobook, original PDF,
-// translation offer, another edition, admin reconvert) — on a fast dev box the
+// translation offer, admin reconvert; the commons fixture also has a real,
+// seeded translation, so its Versions row carries an editions pill) — on a fast dev box the
 // same shifts happen inside one frame and nobody sees them, which is how they
 // shipped. Each run writes its measurements to
 // test-results/source-panel-audit/<project>--<case>.json (the audit).
@@ -30,6 +33,8 @@ import {
 
 const APP_ROOT = resolve(import.meta.dirname, '../../../../..');
 export const COMMONS_BOOK = 'book_e2e_source_panel_commons';
+/** Its seeded machine translation — the commons book's one other edition. */
+export const COMMONS_TRANSLATION = 'book_e2e_source_panel_commons_zh';
 
 /**
  * @param {{ touch?: boolean, cpuRate?: number, openBudgetMs?: number }} opts
@@ -91,40 +96,93 @@ export function defineStabilitySuite({ touch = false, cpuRate = 1, openBudgetMs 
     });
   }
 
-  test('Versions: a tab at the END of the action bar, the rail opens on a press', async ({ page }) => {
+  const press = (loc) => (touch ? loc.tap() : loc.click());
+
+  test('Versions row: on the first frame, the editions pill comes from the server hint and its list opens on a press', async ({ page }) => {
+    // Lists answered 1.2s late: a pill visible before that came from the hint.
     await slowLateEndpoints(page, { scenario: 'everything' });
     await gotoCommons(page);
     await openSourcePanel(page, { tap: touch });
-    const tab = page.locator('#versions-book');
-    await expect(tab).toBeVisible({ timeout: 5000 });
-    // Last in its group: arriving there moves nothing already in the row.
-    const lastInGroup = await page.evaluate(() => {
-      const t = document.getElementById('versions-book');
-      return t?.parentElement?.lastElementChild === t;
-    });
-    expect(lastInGroup).toBe(true);
-    // The rail itself waits for the press, then opens at the bottom of the panel.
-    const rail = page.locator('#book-versions-section');
-    await expect(rail).toBeHidden();
-    if (touch) await tab.tap(); else await tab.click();
-    await expect(rail).toBeVisible();
-    await expect(tab).toHaveAttribute('aria-expanded', 'true');
-    await expect(rail.locator('a.book-version-title')).toContainText('Another edition');
-    const isLast = await page.evaluate(() => {
-      const sc = document.getElementById('source-content');
-      const kids = [...(sc?.children ?? [])].filter((el) => !(el instanceof HTMLElement && el.hidden));
-      return kids.at(-1)?.id ?? null;
-    });
-    expect(isLast).toBe('book-versions-section');
+
+    const row = page.locator('#versions-section .versions-row');
+    const translate = row.locator('#translate-toggle');
+    const editions = row.locator('#editions-toggle');
+    await expect(translate, 'Translate holds its slot from the first frame').toBeVisible();
+    await expect(editions, 'the editions pill is drawn from version_hint, not the late list').toBeVisible();
+    await expect(editions).toContainText('Translation (1)');
+    // Editions is LAST in its row (a stale-hint late reveal then moves nothing).
+    expect(await page.evaluate(() => {
+      const e = document.getElementById('editions-toggle');
+      return e?.parentElement?.lastElementChild === e;
+    })).toBe(true);
+    // Right under Download, next to the citation it is about.
+    expect(await page.evaluate(() => {
+      const v = document.getElementById('versions-section');
+      return !!v?.previousElementSibling?.querySelector('#download-md');
+    })).toBe(true);
+
+    const list = page.locator('#book-versions-section');
+    await expect(list).toBeHidden();
+    const rowTop = await row.evaluate((el) => el.getBoundingClientRect().top);
+    await press(editions);
+    await expect(list).toBeVisible();
+    await expect(editions).toHaveAttribute('aria-expanded', 'true');
+    const link = list.locator('a.book-version-title');
+    await expect(link).toContainText('简体中文', { timeout: 5000 });
+    await expect(link).toHaveAttribute('href', `/${COMMONS_TRANSLATION}`);
+    await expect(list.locator('.book-version-meta')).toContainText('machine translation (Kimi K3)');
+    expect(await row.evaluate((el) => el.getBoundingClientRect().top), 'opening the list moved the row').toBe(rowTop);
   });
 
-  test('no other editions: no Versions tab at all', async ({ page }) => {
+  test('no other editions: Translate only, no editions pill', async ({ page, spa }) => {
     await slowLateEndpoints(page, { scenario: 'nothing', delayMs: 200 });
-    await gotoCommons(page);
+    await spa.createNewBook(page, spa);
     await openSourcePanel(page, { tap: touch });
     await page.waitForTimeout(800);
-    await expect(page.locator('#versions-book')).toBeHidden();
+    await expect(page.locator('#translate-toggle')).toBeVisible();
+    await expect(page.locator('#editions-toggle')).toBeHidden();
     await expect(page.locator('#book-versions-section')).toBeHidden();
+  });
+
+  test('Translate: dimmed until known, a dimmed press explains, a live press opens the offer below', async ({ page }) => {
+    await slowLateEndpoints(page, { scenario: 'nothing', delayMs: 600 });
+    await gotoCommons(page);
+    await openSourcePanel(page, { tap: touch });
+    const translate = page.locator('#translate-toggle');
+    await expect(translate).toHaveClass(/is-pending/);
+    await expect(translate).toHaveAttribute('data-translate-state', 'unavailable', { timeout: 5000 });
+    await press(translate);
+    await expect(page.locator('#source-panel-toast')).toContainText('unsupported language');
+    await expect(page.locator('#book-translation-section')).toBeHidden();
+  });
+
+  test('Translate: when offered, the pill goes live and opens the offer (with its price) on a press', async ({ page }) => {
+    await slowLateEndpoints(page, { scenario: 'everything', delayMs: 300 });
+    await gotoCommons(page);
+    await openSourcePanel(page, { tap: touch });
+    const translate = page.locator('#translate-toggle');
+    await expect(translate).toHaveAttribute('data-translate-state', 'offer', { timeout: 5000 });
+    await expect(translate).not.toHaveClass(/is-pending/);
+    const section = page.locator('#book-translation-section');
+    await expect(section, 'the offer never opens by itself').toBeHidden();
+    await press(translate);
+    await expect(section).toBeVisible();
+    await expect(section.locator('.book-translation-btn')).toHaveText('Translate into Chinese');
+    await expect(section.locator('.book-translation-note')).toContainText('$0.02', { timeout: 5000 });
+  });
+
+  test('a translation copy says so under its citation, on the first frame', async ({ page }) => {
+    await slowLateEndpoints(page, { scenario: 'nothing' });
+    await page.goto(`/${COMMONS_TRANSLATION}`);
+    await page.waitForSelector('.main-content', { timeout: 20_000 });
+    await openSourcePanel(page, { tap: touch });
+    const note = page.locator('.citation-translation-note');
+    await expect(note).toBeVisible();
+    await expect(note).toContainText('Machine translation (Kimi K3) into 简体中文, commissioned by e2e_translator');
+    await expect(note).toContainText('describe the original work');
+    await expect(note.locator('a')).toHaveAttribute('href', `/${COMMONS_BOOK}`);
+    // Its original is its one other edition.
+    await expect(page.locator('#editions-toggle')).toContainText('Other version (1)');
   });
 
   test('Tools drawer: late tools live inside it, and opening it moves nothing above', async ({ page }, testInfo) => {
@@ -140,7 +198,7 @@ export function defineStabilitySuite({ touch = false, cpuRate = 1, openBudgetMs 
     await expect(toggle).toHaveAttribute('aria-expanded', 'false');
 
     // Everything that arrives late is IN the drawer, not loose in the panel.
-    for (const sel of ['#book-translation-section', '#ai-review-section', '#harvest-network-section', '#reconvert-section']) {
+    for (const sel of ['#ai-review-section', '#harvest-network-section', '#reconvert-section']) {
       await expect(page.locator(`#tools-content ${sel}`), `${sel} should live inside the Tools drawer`).toHaveCount(1);
     }
 
@@ -171,7 +229,8 @@ export function defineStabilitySuite({ touch = false, cpuRate = 1, openBudgetMs 
     for (let i = 0; i < above.length; i++) {
       expect(after[i].y, `${above[i].id} moved when Tools expanded`).toBe(above[i].y);
     }
-    await expect(page.locator('#tools-content .book-translation-btn')).toBeVisible();
+    // Translate is NOT a tool: it lives with the editions, in the Versions row.
+    await expect(page.locator('#tools-content #book-translation-section')).toHaveCount(0);
     testInfo.annotations.push({ type: 'tools', description: `${above.length} controls above the drawer held still` });
   });
 
@@ -203,8 +262,17 @@ export function defineStabilitySuite({ touch = false, cpuRate = 1, openBudgetMs 
     await expect(pdf).not.toHaveAttribute('aria-disabled', 'true', { timeout: 5000 });
   });
 
-  test('audiobook: dimmed when not narrated, and a press leads to narrating it', async ({ page, spa }) => {
+  test('audiobook: dimmed when not narrated; a press offers narration OVER the panel, which closes only on yes', async ({ page, spa }) => {
     await slowLateEndpoints(page, { scenario: 'nothing', delayMs: 200 });
+    // Never bill a real run: the accept leg's POST is answered here.
+    let generatePosts = 0;
+    await page.route(/\/api\/book-audio\/[^/]+\/generate$/, (route) => {
+      generatePosts++;
+      return route.fulfill({ status: 202, contentType: 'application/json', body: '{"queued":true}' });
+    });
+    await page.route(/\/api\/book-audio\/[^/]+\/progress$/, (route) => route.fulfill({
+      status: 200, contentType: 'application/json', body: '{"state":"running","done":0,"total":4}',
+    }));
     await spa.createNewBook(page, spa);
     await openSourcePanel(page, { tap: touch });
 
@@ -216,11 +284,31 @@ export function defineStabilitySuite({ touch = false, cpuRate = 1, openBudgetMs 
     await expect(audio).not.toHaveAttribute('aria-disabled', 'true');
     await expect(audio).toHaveAttribute('aria-label', /narrat/i);
 
+    const panelOpen = () => page.evaluate(() => !!document.querySelector('#source-container.open'));
+    const dialog = page.locator('.app-dialog-card');
+
+    // A mis-press: the price dialog opens OVER the panel, and "Cancel" leaves
+    // the panel exactly where it was.
     if (touch) await audio.tap(); else await audio.click();
-    // The panel steps aside and the narration entry point (the audio player's
-    // own create flow) takes over — its confirm dialog names the price.
+    await expect(dialog).toBeVisible({ timeout: 10_000 });
+    expect(await panelOpen(), 'the panel must stay open behind the narration offer').toBe(true);
+    const hit = await page.evaluate(() => {
+      const btn = document.querySelector('.app-dialog-card [data-act="cancel"]');
+      const r = btn?.getBoundingClientRect();
+      return !!r && document.elementFromPoint(r.x + r.width / 2, r.y + r.height / 2)?.closest('.app-dialog-card') != null;
+    });
+    expect(hit, 'the dialog must sit ABOVE the panel (its buttons hit-testable)').toBe(true);
+    if (touch) await dialog.locator('[data-act="cancel"]').tap(); else await dialog.locator('[data-act="cancel"]').click();
+    await expect(dialog).toBeHidden();
+    await page.waitForTimeout(400);
+    expect(await panelOpen(), 'declining must not close the panel').toBe(true);
+    expect(generatePosts).toBe(0);
+
+    // A real yes: the panel steps aside and the run starts.
+    if (touch) await audio.tap(); else await audio.click();
+    await expect(dialog).toBeVisible({ timeout: 10_000 });
+    if (touch) await dialog.locator('[data-act="confirm"]').tap(); else await dialog.locator('[data-act="confirm"]').click();
     await page.waitForFunction(() => !document.querySelector('#source-container.open'), null, { timeout: 5000 });
-    await expect(page.locator('.app-dialog-card')).toBeVisible({ timeout: 10_000 });
-    await page.click('.app-dialog-card [data-act="cancel"]');
+    expect(generatePosts).toBe(1);
   });
 }

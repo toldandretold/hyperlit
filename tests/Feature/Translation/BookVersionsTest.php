@@ -166,3 +166,46 @@ it('returns only the book itself when nothing else exists — the rail stays hid
     expect($versions)->toHaveCount(1)
         ->and($versions[0]['is_current'])->toBeTrue();
 });
+
+/*
+ * The FIRST-FRAME hint: the library payload carries `version_hint`, counted by
+ * the same BookVersionsQuery as the rail, so the source panel can draw its
+ * Versions row before the rail is fetched — and the two can never disagree.
+ */
+$hintFor = fn ($test, string $book) => $test->getJson("/api/database-to-indexeddb/books/{$book}/library")
+    ->assertOk()->json('library.version_hint');
+
+it('carries an edition count on the library payload that agrees with the rail', function () use ($hintFor) {
+    $owner = $this->seedUser();
+    $canonical = Str::uuid()->toString();
+    $original = ($this->seedVersionBook)(['creator' => $owner->name, 'canonical_source_id' => $canonical]);
+    $copy = ($this->seedVersionBook)(['creator' => $owner->name, 'translated_from' => $original, 'translation_target' => 'en']);
+    $sibling = ($this->seedVersionBook)(['creator' => $owner->name, 'canonical_source_id' => $canonical]);
+
+    expect($hintFor($this, $original))->toBe(['translations' => 1, 'versions' => 1, 'original' => null]);
+    $rail = collect($this->getJson("/api/book-versions/{$original}")->json('versions'))->where('is_current', false);
+    expect($rail)->toHaveCount(2);
+
+    // From the translation: its original is the one other edition, linked.
+    expect($hintFor($this, $copy))->toBe(['translations' => 0, 'versions' => 1, 'original' => $original]);
+    // A sibling with no family of its own still sees the original as a version.
+    expect($hintFor($this, $sibling)['versions'])->toBe(1);
+});
+
+it('counts per viewer: a private translation counts only for its owner', function () use ($hintFor) {
+    $owner = $this->seedUser();
+    $payer = $this->seedUser();
+    $original = ($this->seedVersionBook)(['creator' => $owner->name]);
+    ($this->seedVersionBook)(['creator' => $payer->name, 'visibility' => 'private', 'translated_from' => $original, 'translation_target' => 'en']);
+
+    expect($hintFor($this, $original)['translations'])->toBe(0);
+    expect($hintFor($this->actingAs($payer), $original)['translations'])->toBe(1);
+});
+
+it('counts nothing for a book with no other editions, or a deleted one', function () use ($hintFor) {
+    $owner = $this->seedUser();
+    $lonely = ($this->seedVersionBook)(['creator' => $owner->name]);
+    ($this->seedVersionBook)(['creator' => $owner->name, 'visibility' => 'deleted', 'translated_from' => $lonely, 'translation_target' => 'en']);
+
+    expect($hintFor($this->actingAs($owner), $lonely))->toBe(['translations' => 0, 'versions' => 0, 'original' => null]);
+});

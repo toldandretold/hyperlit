@@ -2,11 +2,11 @@
   "meta": {
     "dbName": "MarkdownDB",
     "dbVersion": 28,
-    "fnCount": 2113,
-    "moduleCount": 437,
+    "fnCount": 2117,
+    "moduleCount": 438,
     "storeCount": 10,
     "tableCount": 10,
-    "edgeCount": 4400,
+    "edgeCount": 4408,
     "sources": [
       "exported functions (TS AST)",
       "indexedDB layer + hyperlights/hypercites/divEditor (DOM↔IDB modules)",
@@ -3045,12 +3045,28 @@
       "leaf": false
     },
     {
+      "id": "components/sourceContainer/bookVersions:editionsLabel",
+      "label": "editionsLabel",
+      "kind": "fn",
+      "stage": "components",
+      "module": "components/sourceContainer/bookVersions",
+      "leaf": true
+    },
+    {
       "id": "components/sourceContainer/bookVersions:initBookVersions",
       "label": "initBookVersions",
       "kind": "fn",
       "stage": "components",
       "module": "components/sourceContainer/bookVersions",
       "leaf": false
+    },
+    {
+      "id": "components/sourceContainer/bookVersions:languageLabel",
+      "label": "languageLabel",
+      "kind": "fn",
+      "stage": "components",
+      "module": "components/sourceContainer/bookVersions",
+      "leaf": true
     },
     {
       "id": "components/sourceContainer/bookVersions:modelLabel",
@@ -4292,6 +4308,28 @@
       "stage": "components",
       "module": "components/sourceContainer/translationViz",
       "leaf": false
+    },
+    {
+      "id": "components/sourceContainer/versionsSection:translationNoteHtml",
+      "label": "translationNoteHtml",
+      "kind": "fn",
+      "stage": "components",
+      "module": "components/sourceContainer/versionsSection",
+      "leaf": true,
+      "types": [
+        "LibraryRecord"
+      ]
+    },
+    {
+      "id": "components/sourceContainer/versionsSection:versionsSectionHtml",
+      "label": "versionsSectionHtml",
+      "kind": "fn",
+      "stage": "components",
+      "module": "components/sourceContainer/versionsSection",
+      "leaf": true,
+      "types": [
+        "LibraryRecord"
+      ]
     },
     {
       "id": "components/sourceContainer/visibilityControl:applyVisibilityState",
@@ -6240,6 +6278,7 @@
         "is_owner",
         "issue",
         "journal",
+        "language",
         "license",
         "license_book",
         "license_book_at",
@@ -6255,8 +6294,12 @@
         "school",
         "timestamp",
         "title",
+        "translated_from",
+        "translation_model",
+        "translation_target",
         "type",
         "url",
+        "version_hint",
         "visibility",
         "volume",
         "work_license",
@@ -6500,6 +6543,7 @@
         "is_owner",
         "issue",
         "journal",
+        "language",
         "license",
         "license_book",
         "license_book_at",
@@ -6515,8 +6559,12 @@
         "school",
         "timestamp",
         "title",
+        "translated_from",
+        "translation_model",
+        "translation_target",
         "type",
         "url",
+        "version_hint",
         "visibility",
         "volume",
         "work_license",
@@ -19935,7 +19983,9 @@
       "stage": "components",
       "band": "components",
       "fnIds": [
+        "components/sourceContainer/bookVersions:editionsLabel",
         "components/sourceContainer/bookVersions:initBookVersions",
+        "components/sourceContainer/bookVersions:languageLabel",
         "components/sourceContainer/bookVersions:modelLabel"
       ]
     },
@@ -20279,6 +20329,16 @@
         "components/sourceContainer/translationViz:closeTranslationVizOverlay",
         "components/sourceContainer/translationViz:openTranslationVizOverlay",
         "components/sourceContainer/translationViz:updateTranslationViz"
+      ]
+    },
+    {
+      "id": "components/sourceContainer/versionsSection",
+      "label": "components/sourceContainer/versionsSection",
+      "stage": "components",
+      "band": "components",
+      "fnIds": [
+        "components/sourceContainer/versionsSection:translationNoteHtml",
+        "components/sourceContainer/versionsSection:versionsSectionHtml"
       ]
     },
     {
@@ -27876,6 +27936,12 @@
       "dataPath": true
     },
     {
+      "id": "components/sourceContainer/bookTranslation:initBookTranslation__call__components/toast/toast:showSourcePanelToast",
+      "source": "components/sourceContainer/bookTranslation:initBookTranslation",
+      "target": "components/toast/toast:showSourcePanelToast",
+      "rel": "call"
+    },
+    {
       "id": "components/sourceContainer/bookTranslation:initBookTranslation__domwrite__dom",
       "source": "components/sourceContainer/bookTranslation:initBookTranslation",
       "target": "dom",
@@ -27891,6 +27957,18 @@
       "id": "components/sourceContainer/bookTranslation:watchTranslation__call__components/sourceContainer/translationViz:closeTranslationVizOverlay",
       "source": "components/sourceContainer/bookTranslation:watchTranslation",
       "target": "components/sourceContainer/translationViz:closeTranslationVizOverlay",
+      "rel": "call"
+    },
+    {
+      "id": "components/sourceContainer/bookVersions:initBookVersions__call__components/sourceContainer/bookVersions:editionsLabel",
+      "source": "components/sourceContainer/bookVersions:initBookVersions",
+      "target": "components/sourceContainer/bookVersions:editionsLabel",
+      "rel": "call"
+    },
+    {
+      "id": "components/sourceContainer/bookVersions:initBookVersions__call__components/sourceContainer/bookVersions:languageLabel",
+      "source": "components/sourceContainer/bookVersions:initBookVersions",
+      "target": "components/sourceContainer/bookVersions:languageLabel",
       "rel": "call"
     },
     {
@@ -27976,6 +28054,18 @@
       "id": "components/sourceContainer/buildSourceHtml:buildSourceHtml__call__components/sourceContainer/toolsDrawer:toolsSectionHtml",
       "source": "components/sourceContainer/buildSourceHtml:buildSourceHtml",
       "target": "components/sourceContainer/toolsDrawer:toolsSectionHtml",
+      "rel": "call"
+    },
+    {
+      "id": "components/sourceContainer/buildSourceHtml:buildSourceHtml__call__components/sourceContainer/versionsSection:translationNoteHtml",
+      "source": "components/sourceContainer/buildSourceHtml:buildSourceHtml",
+      "target": "components/sourceContainer/versionsSection:translationNoteHtml",
+      "rel": "call"
+    },
+    {
+      "id": "components/sourceContainer/buildSourceHtml:buildSourceHtml__call__components/sourceContainer/versionsSection:versionsSectionHtml",
+      "source": "components/sourceContainer/buildSourceHtml:buildSourceHtml",
+      "target": "components/sourceContainer/versionsSection:versionsSectionHtml",
       "rel": "call"
     },
     {
@@ -29306,6 +29396,24 @@
       "source": "components/sourceContainer/translationViz:updateTranslationViz",
       "target": "dom",
       "rel": "domwrite"
+    },
+    {
+      "id": "components/sourceContainer/versionsSection:translationNoteHtml__call__components/sourceContainer/bookVersions:languageLabel",
+      "source": "components/sourceContainer/versionsSection:translationNoteHtml",
+      "target": "components/sourceContainer/bookVersions:languageLabel",
+      "rel": "call"
+    },
+    {
+      "id": "components/sourceContainer/versionsSection:translationNoteHtml__call__components/sourceContainer/bookVersions:modelLabel",
+      "source": "components/sourceContainer/versionsSection:translationNoteHtml",
+      "target": "components/sourceContainer/bookVersions:modelLabel",
+      "rel": "call"
+    },
+    {
+      "id": "components/sourceContainer/versionsSection:versionsSectionHtml__call__components/sourceContainer/bookVersions:editionsLabel",
+      "source": "components/sourceContainer/versionsSection:versionsSectionHtml",
+      "target": "components/sourceContainer/bookVersions:editionsLabel",
+      "rel": "call"
     },
     {
       "id": "components/sourceContainer/visibilityControl:applyVisibilityState__call__components/sourceContainer/helpers:getRecord",
@@ -53598,6 +53706,11 @@
       "kind": "lazy"
     },
     {
+      "source": "components/sourceContainer/bookTranslation",
+      "target": "components/toast/toast",
+      "kind": "lazy"
+    },
+    {
       "source": "components/sourceContainer/bookVersions",
       "target": "hyperlights/translateSelection",
       "kind": "static"
@@ -53630,6 +53743,11 @@
     {
       "source": "components/sourceContainer/buildSourceHtml",
       "target": "components/sourceContainer/toolsDrawer",
+      "kind": "static"
+    },
+    {
+      "source": "components/sourceContainer/buildSourceHtml",
+      "target": "components/sourceContainer/versionsSection",
       "kind": "static"
     },
     {
@@ -53915,6 +54033,11 @@
     {
       "source": "components/sourceContainer/toolsDrawer",
       "target": "components/sourceContainer/aiReview/section",
+      "kind": "static"
+    },
+    {
+      "source": "components/sourceContainer/versionsSection",
+      "target": "components/sourceContainer/bookVersions",
       "kind": "static"
     },
     {
@@ -58598,6 +58721,6 @@
       ]
     ],
     "breakerCount": 7,
-    "lazyCount": 322
+    "lazyCount": 323
   }
 }

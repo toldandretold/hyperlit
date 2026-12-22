@@ -19,6 +19,11 @@ use Illuminate\Support\Facades\DB;
  * citation review + harvester) inside the Tools drawer. The suite opens it
  * both logged in (the e2e user is not its creator) and anonymously.
  *
+ * Plus ONE public machine translation of it (translated_from = the commons
+ * book), so the panel's Versions row has a real edition to draw from the
+ * server's version_hint on its first frame, and the translation copy has a
+ * real lineage for its provenance note.
+ *
  * Uses the BYPASSRLS `pgsql_admin` connection (same rationale as SeedE2eFixtures).
  */
 class SeedE2eSourcePanelFixture extends Command
@@ -28,6 +33,9 @@ class SeedE2eSourcePanelFixture extends Command
     protected $description = 'Seed the public commons book the source-panel e2e suite opens as a non-owner (idempotent)';
 
     public const BOOK = 'book_e2e_source_panel_commons';
+
+    /** A public machine translation OF the commons book — its one other edition. */
+    public const TRANSLATION = 'book_e2e_source_panel_commons_zh';
 
     public function handle(): int
     {
@@ -87,7 +95,51 @@ class SeedE2eSourcePanelFixture extends Command
             ]);
         }
 
-        $this->info("Seeded: {$book} (public commons book, no owner).");
+        $zh = self::TRANSLATION;
+        $zhTitle = 'Source Panel Fixture: On Commons Texts（中文）';
+        $admin->table('library')->updateOrInsert(['book' => $zh], [
+            'book' => $zh,
+            'title' => $zhTitle,
+            'author' => 'E2E Fixtures',
+            'year' => 2024,
+            'type' => 'article',
+            'creator' => 'e2e_translator',
+            'creator_token' => null,
+            'visibility' => 'public',
+            'listed' => false,
+            'language' => 'zh-Hans',
+            'license' => 'CC-BY-4.0',
+            'has_nodes' => true,
+            'is_publisher_uploaded' => false,
+            'encrypted' => false,
+            'translated_from' => $book,
+            'translation_target' => 'zh-Hans',
+            'human_reviewed_at' => null,
+            'bibtex' => "@article{{$zh},\n  author = {E2E Fixtures},\n  title = {{$zhTitle}},\n  year = {2024}\n}",
+            'annotations_updated_at' => (int) $ms,
+            'timestamp' => $ms,
+            'raw_json' => json_encode([
+                'book' => $zh, 'title' => $zhTitle,
+                'translated_from' => $book, 'translation_target' => 'zh-Hans',
+                'translation_model' => 'accounts/fireworks/models/kimi-k3',
+            ]),
+            'created_at' => $now,
+            'updated_at' => $now,
+        ]);
+        $admin->table('nodes')->where('book', $zh)->delete();
+        foreach ([['h1', '论公共文本'], ['p', '公共文本不属于任何单一账户。']] as $i => [$tag, $text]) {
+            $line = ($i + 1) * 100;
+            $nodeId = "{$zh}_n{$line}";
+            $admin->table('nodes')->insert([
+                'book' => $zh, 'startLine' => $line, 'chunk_id' => 0,
+                'node_id' => $nodeId, 'type' => $tag, 'footnotes' => '[]',
+                'content' => "<{$tag} id=\"{$line}\" data-node-id=\"{$nodeId}\">{$text}</{$tag}>",
+                'plainText' => $text,
+                'created_at' => $now, 'updated_at' => $now,
+            ]);
+        }
+
+        $this->info("Seeded: {$book} (public commons book, no owner) + its translation {$zh}.");
 
         return self::SUCCESS;
     }

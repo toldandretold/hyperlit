@@ -1,8 +1,6 @@
 // "Tools" — the source panel's collapsible drawer (formerly "Research
 // Workflows"). It is the home for everything whose availability needs a SERVER
 // ANSWER after the panel opens:
-//   - Translate (bookTranslation.ts reveals it once /api/book-translation says
-//     this book can be translated),
 //   - AI Citation Review + the Knowledge Commons Harvester (owner's own book, or
 //     any viewer of an owner-less COMMONS book — requester-pays, everyone
 //     benefits, like the audiobook),
@@ -34,21 +32,6 @@ const CHEVRON_SVG = `<svg class="tools-chevron" xmlns="http://www.w3.org/2000/sv
         <polyline points="6 9 12 15 18 9"></polyline>
       </svg>`;
 
-/** The Translate section — hidden until bookTranslation.ts hears it can run. */
-function translateSectionHtml(): string {
-  return `
-    <!-- Translate this book (Chinese ↔ English, into a new copy whose
-         visibility inherits the original's). Rendered hidden;
-         bookTranslation.ts reveals it when this book can be translated,
-         and drives its states. -->
-    <div id="book-translation-section" style="margin-top: 10px;" hidden>
-      <h3>Translate</h3>
-      <button type="button" class="book-translation-btn"></button>
-      <a class="book-translation-open" hidden></a>
-      <p class="book-translation-note" aria-live="polite"></p>
-    </div>`;
-}
-
 /** AI review + harvester: owner's own book, or any viewer of a commons book. */
 function pipelineToolsHtml(record: any, canEdit: boolean): string {
   const commons = isCommonsBook(record);
@@ -75,9 +58,12 @@ function pipelineToolsHtml(record: any, canEdit: boolean): string {
 }
 
 /**
- * The Tools drawer HTML. Rendered for every real, readable book (Translate is
- * offered to any reader) and for owners/commons books regardless (their
- * pipeline tools). Returns '' when there is nothing it could ever hold.
+ * The Tools drawer HTML. Rendered for every real, readable book (an admin's
+ * reconvert can land in it for any book — there is no synchronous admin flag
+ * to ask) and for owners/commons books regardless (their pipeline tools).
+ * Translate is NOT here: it lives with the other editions, in the Versions
+ * section under Download (versionsSection.ts). Returns '' when there is
+ * nothing it could ever hold.
  */
 export function toolsSectionHtml(record: any, canEdit: boolean, readableRealBook: boolean): string {
   const pipeline = pipelineToolsHtml(record, canEdit);
@@ -89,7 +75,6 @@ export function toolsSectionHtml(record: any, canEdit: boolean, readableRealBook
       ${CHEVRON_SVG}
     </button>
     <div id="tools-content" style="display: none;">
-      ${readableRealBook ? translateSectionHtml() : ''}
       ${pipeline}
       <div id="tools-admin-slot"></div>
       <p class="tools-empty" style="font-size: var(--sc-12); color: var(--color-text-faint); margin: 8px 0 0;" hidden>No tools are available for this book.</p>

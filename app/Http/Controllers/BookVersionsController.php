@@ -3,6 +3,7 @@
 namespace App\Http\Controllers;
 
 use App\Models\PgLibrary;
+use App\Services\Books\BookVersionsQuery;
 use Illuminate\Http\JsonResponse;
 
 /**
@@ -22,9 +23,6 @@ use Illuminate\Http\JsonResponse;
  */
 class BookVersionsController extends Controller
 {
-    /** Canonical siblings shown at most — a heavily-versioned work is a feed, not a rail. */
-    private const MAX_CANONICAL_SIBLINGS = 12;
-
     /**
      * "Original edited since this translation" compares the original's
      * `timestamp` (client ms epoch, bumped by every edit session) against the
@@ -55,29 +53,10 @@ class BookVersionsController extends Controller
         // away kept seeing it listed — a rail entry linking to a book with
         // zero nodes. `has_nodes` is no defence either; it stays true on the
         // tombstone. Only the visibility column records the deletion.
-        $rootId = $current->translated_from ?: $current->book;
-        $family = PgLibrary::where(fn ($q) => $q->where('book', $rootId)->orWhere('translated_from', $rootId))
-            ->where('visibility', '!=', 'deleted')
-            ->orderBy('created_at')
-            ->get();
+        $rootId = BookVersionsQuery::rootOf($current->book, $current->translated_from);
+        $family = BookVersionsQuery::family($rootId);
         $root = $family->firstWhere('book', $rootId);
-
-        // Other versions of the same canonical work (the uncalled
-        // CanonicalSource::versions() set), excluding the family itself.
-        $siblings = collect();
-        if ($current->canonical_source_id) {
-            $siblings = PgLibrary::where('canonical_source_id', $current->canonical_source_id)
-                ->whereNotIn('book', $family->pluck('book'))
-                ->where('has_nodes', true)
-                // has_nodes is NOT a deletion check — it stays true on a
-                // tombstone whose nodes are long gone, so a deleted book
-                // excluded from the family above simply reappeared here as a
-                // "canonical version" of the same work.
-                ->where('visibility', '!=', 'deleted')
-                ->orderByDesc('total_views')
-                ->limit(self::MAX_CANONICAL_SIBLINGS)
-                ->get();
-        }
+        $siblings = BookVersionsQuery::canonicalSiblings($current->canonical_source_id, $family->pluck('book')->all());
 
         $versions = $family
             ->map(fn (PgLibrary $row) => $this->entry($row, $root, $row->translated_from !== null ? 'translation' : 'original', $current->book))

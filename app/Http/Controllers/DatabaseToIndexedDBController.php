@@ -1254,6 +1254,23 @@ class DatabaseToIndexedDBController extends Controller
             'open_library_key' => $library->open_library_key ?? null,
             'oa_url' => $library->oa_url ?? null,
             'canonical' => $canonical,
+            // Translation lineage: the source panel's provenance note ("Machine translation … the
+            // citation describes the original") renders from these on its FIRST frame.
+            'language' => $library->language ?? null,
+            'translated_from' => $library->translated_from ?? null,
+            'translation_target' => $library->translation_target ?? null,
+            // Top-level, not left in raw_json: the client REWRITES raw_json as a copy of the
+            // record when it stores it (indexedDB/core/library.ts), so a field only in there is lost.
+            'translation_model' => is_array($rawJson) ? ($rawJson['translation_model'] ?? null) : null,
+            // How many other editions THIS viewer can see (RLS-counted, so never cached into a
+            // shared payload) — the source panel draws its Versions row from it on the first frame
+            // instead of waiting on /api/book-versions. A hint, re-read on every load; the list
+            // itself still comes from that endpoint, through the same BookVersionsQuery.
+            'version_hint' => \App\Services\Books\BookVersionsQuery::hint(
+                $library->book,
+                $library->translated_from ?? null,
+                $library->canonical_source_id ?? null,
+            ),
         ];
     }
 

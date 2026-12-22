@@ -2,7 +2,7 @@
 
 # Full-stack data map — Hyperlit
 
-**MarkdownDB** schema v28 · 2113 functions in 437 modules · 10 object stores · 10 PG tables · 4400 edges
+**MarkdownDB** schema v28 · 2117 functions in 438 modules · 10 object stores · 10 PG tables · 4408 edges
 
 Data moves DOM (bottom) → functions → IndexedDB object stores → PostgreSQL tables (top), via JS here and PHP at the API seam. Interactive (collapse/expand by module): `visualisation/generated/full-stack-data-map.html`.
 
@@ -365,7 +365,9 @@ Data moves DOM (bottom) → functions → IndexedDB object stores → PostgreSQL
 | `initBookTranslation` | `components/sourceContainer/bookTranslation` | — | — | read/write | — |
 | `stopWatching` | `components/sourceContainer/bookTranslation` | — | — | — | — |
 | `watchTranslation` | `components/sourceContainer/bookTranslation` | — | — | read | — |
+| `editionsLabel` | `components/sourceContainer/bookVersions` | — | — | — | — |
 | `initBookVersions` | `components/sourceContainer/bookVersions` | — | — | read/write | — |
+| `languageLabel` | `components/sourceContainer/bookVersions` | — | — | — | — |
 | `modelLabel` | `components/sourceContainer/bookVersions` | — | — | — | — |
 | `buildSourceHtml` | `components/sourceContainer/buildSourceHtml` | — | `library` | — | `↓route:/api/database-to-indexeddb/books/{}/library` |
 | `externalSourceLink` | `components/sourceContainer/checkSource` | — | — | — | — |
@@ -517,6 +519,8 @@ Data moves DOM (bottom) → functions → IndexedDB object stores → PostgreSQL
 | `closeTranslationVizOverlay` | `components/sourceContainer/translationViz` | — | — | read/write | — |
 | `openTranslationVizOverlay` | `components/sourceContainer/translationViz` | — | — | read/write | — |
 | `updateTranslationViz` | `components/sourceContainer/translationViz` | — | — | read/write | — |
+| `translationNoteHtml` | `components/sourceContainer/versionsSection` | — | — | — | — |
+| `versionsSectionHtml` | `components/sourceContainer/versionsSection` | — | — | — | — |
 | `applyVisibilityState` | `components/sourceContainer/visibilityControl` | — | `library` | read/write | — |
 | `attachVisibilityControlListeners` | `components/sourceContainer/visibilityControl` | — | — | read/write | — |
 | `buildVisibilityControlHtml` | `components/sourceContainer/visibilityControl` | — | — | — | — |
@@ -2126,7 +2130,7 @@ Data moves DOM (bottom) → functions → IndexedDB object stores → PostgreSQL
 
 ## Import cycles & dynamic imports
 
-**Static-import cycles (TDZ crash risk): 0** · cycles masked by a dynamic import: 6 · dynamic cycle-breakers (debt): 7 · lazy-loads (code-split): 322
+**Static-import cycles (TDZ crash risk): 0** · cycles masked by a dynamic import: 6 · dynamic cycle-breakers (debt): 7 · lazy-loads (code-split): 323
 
 Only *static-import* rings can crash with a TDZ "Cannot access X before initialization". A **cycle-breaker** is a back-edge deferred to runtime with `await import()` because a static import there would form a ring — so it does not crash, but the **masked cycle** is still real coupling debt (a bidirectional dependency that ideally becomes one-way via events/DI). A **lazy-load** is a dynamic import with no cycle (genuine code-splitting — the JS-loading-optimisation surface).
 
@@ -2238,6 +2242,7 @@ These are acyclic *only* because a back-edge is deferred with `await import()`; 
 - `components/sourceContainer/aiReview/pipelineViz` → `hyperlights/deletion`
 - `components/sourceContainer/aiReview/pipelineViz` → `indexedDB/core/library`
 - `components/sourceContainer/bookTranslation` → `components/shelves/addToShelfMenu`
+- `components/sourceContainer/bookTranslation` → `components/toast/toast`
 - `components/sourceContainer/creatorTools/deleteBook` → `indexedDB/index`
 - `components/sourceContainer/creatorTools/reconvert` → `indexedDB/index`
 - `components/sourceContainer/readerActions` → `components/shelves/addToShelfMenu`

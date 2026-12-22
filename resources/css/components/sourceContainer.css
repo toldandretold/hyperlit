@@ -228,24 +228,10 @@
   border-radius: 50%;
 }
 
-/* `display: flex` above would otherwise beat the UA's [hidden] rule — the
-   Versions tab is rendered hidden and revealed only when other editions exist. */
+/* `display: flex` above would otherwise beat the UA's [hidden] rule for any
+   action-bar button rendered hidden. */
 :is(#source-container, #archive-container) #source-action-bar button[hidden] {
   display: none;
-}
-
-/* Versions tab: its translate glyph strokes currentColor (shared with the
-   rail heading), so give it the bar's icon colour; open = filled disc, the
-   same inverted look #edit-source wears while its form is open. */
-#source-container #versions-book {
-  color: var(--icon-stroke-primary);
-}
-#source-container #source-action-bar #versions-book.inverted {
-  background-color: var(--color-text);
-}
-#source-container #source-action-bar #versions-book.inverted svg,
-#source-container #source-action-bar #versions-book.inverted svg path {
-  stroke: var(--color-background) !important;
 }
 
 /* !important, reluctantly: editToolbar.css sizes #edit-source's icon at
@@ -911,7 +897,79 @@
   stroke: var(--color-background);
 }
 
-/* Translate section (bookTranslation.ts): one outlined action + a quiet note.
+/* Versions section (versionsSection.ts), under Download: ONE fixed-height
+   row of pills — Translate (always; dimmed until its status answers) and the
+   other editions (drawn from the record's version_hint; LAST in the row, so
+   a late reveal moves nothing). What each controls opens BELOW the row on a
+   press. No wrapping: a wrapped row would grow when the editions pill
+   arrived, so the pills shrink their labels instead. */
+#source-container .versions-row {
+  display: flex;
+  flex-wrap: nowrap;
+  gap: 8px;
+  align-items: center;
+  min-width: 0;
+}
+#source-container .versions-pill {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  min-width: 0;
+  flex: 0 1 auto;
+  height: 32px;
+  padding: 0 12px;
+  border: 1px solid var(--border-subtle);
+  border-radius: 999px;
+  background: transparent;
+  color: var(--color-text);
+  font-size: var(--sc-14);
+  white-space: nowrap;
+  cursor: pointer;
+  transition: opacity 0.2s ease, background-color 0.15s ease;
+}
+#source-container .versions-pill[hidden] {
+  display: none;
+}
+#source-container .versions-pill-label {
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+#source-container .versions-pill-icon {
+  width: 15px;
+  height: 15px;
+  flex: none;
+}
+/* Dimmed = not known yet / not possible here. Still pressable: it explains. */
+#source-container .versions-pill.is-pending {
+  opacity: 0.4;
+  cursor: default;
+}
+#source-container .versions-pill:hover:not(.is-pending),
+#source-container .versions-pill.inverted {
+  background: var(--icon-hover-background);
+  color: var(--color-background);
+}
+/* A run in flight: the pill breathes — no size change. */
+#source-container .versions-pill.is-running .versions-pill-icon {
+  animation: versions-pill-pulse 1.6s ease-in-out infinite;
+}
+@keyframes versions-pill-pulse {
+  0%, 100% { opacity: 1; }
+  50% { opacity: 0.35; }
+}
+@media (prefers-reduced-motion: reduce) {
+  #source-container .versions-pill.is-running .versions-pill-icon { animation: none; }
+}
+#source-container #book-translation-section,
+#source-container #book-versions-section {
+  margin-top: 10px;
+}
+#source-container .book-version-loading {
+  font-size: var(--sc-13);
+  color: var(--color-text-faint);
+}
+
+/* Translate offer (bookTranslation.ts): one outlined action + a quiet note.
    The <a> takes the same shape once a translation exists. */
 #source-container .book-translation-btn,
 #source-container .book-translation-open {
@@ -989,13 +1047,6 @@
   font-size: var(--sc-14);
   text-decoration: underline;
 }
-/* The translate glyph in the Versions/Translations HEADING. */
-#source-container .book-versions-heading .book-version-translate-icon {
-  width: 15px;
-  height: 15px;
-  vertical-align: -2px;
-  margin-right: 6px;
-}
 #source-container a.book-version-title:hover {
   color: var(--color-text);
 }
@@ -1011,9 +1062,8 @@
   font-style: italic;
 }
 
-/* MT provenance under the citation (bookVersions.ts fills it on a
-   translation copy). No `display` property on purpose — the [hidden]
-   attribute must keep working natively. */
+/* MT provenance under the citation (versionsSection.ts renders it on a
+   translation copy, from the record — on the first frame). */
 #source-container .citation-translation-note {
   margin: 2px 0 0 0;
   font-size: var(--sc-12);

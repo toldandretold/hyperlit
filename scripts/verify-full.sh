@@ -41,15 +41,27 @@ overall=0
 
 fmt_secs() { printf '%dm%02ds' $(( $1 / 60 )) $(( $1 % 60 )); }
 
+# Per-step output logs for this run (the newest 3 runs are kept).
+VERIFY_LOG_ROOT="storage/logs/verify-full"
+VERIFY_LOG_DIR="$VERIFY_LOG_ROOT/$(date +%Y%m%d-%H%M%S)"
+mkdir -p "$VERIFY_LOG_DIR"
+ls -1d "$VERIFY_LOG_ROOT"/*/ 2>/dev/null | sort -r | tail -n +4 | xargs -I{} rm -rf {}
+FAILED_LOGS=()
+
 run() {
   local name="$1"; shift
   printf '\n\033[1;36m━━━ %s ━━━\033[0m\n' "$name"
   local t0=$SECONDS
-  if "$@"; then
+  # Every step's output is also written to a log, so a failure in a long run can be read
+  # afterwards without re-running the suite (the PHP suite takes 11 minutes).
+  local log="$VERIFY_LOG_DIR/$(printf '%s' "$name" | tr -c 'A-Za-z0-9.' '-' | tr -s '-' | sed 's/-$//').log"
+  "$@" 2>&1 | tee "$log"
+  if [ "${PIPESTATUS[0]}" -eq 0 ]; then
     RESULTS+=("ok")
   else
     RESULTS+=("FAIL")
     overall=1
+    FAILED_LOGS+=("$log")
   fi
   NAMES+=("$name"); TIMES+=("$(( SECONDS - t0 ))")
 }
@@ -164,6 +176,8 @@ for i in "${!NAMES[@]}"; do
 done
 printf '  total %s\n' "$(fmt_secs "$SECONDS")"
 printf '\n  (The e2e skip summary is printed at the end of step 8 above; HTML report: tests/e2e/report/)\n'
+printf '  step logs: %s\n' "$VERIFY_LOG_DIR"
+for f in "${FAILED_LOGS[@]}"; do printf '    ✗ %s\n' "$f"; done
 if [ -n "$E2E_SNAPSHOT" ]; then
   printf '  e2e artifacts kept in %s (survives re-running a spec)\n' "$E2E_SNAPSHOT"
   failed_dirs="$(find "$E2E_SNAPSHOT/test-results" -maxdepth 2 -name error-context.md 2>/dev/null | xargs -n1 dirname 2>/dev/null | xargs -n1 basename 2>/dev/null)"

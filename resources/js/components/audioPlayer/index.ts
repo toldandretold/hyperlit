@@ -42,9 +42,19 @@ function bookId(): string | null {
   return currentLazyLoader?.bookId ?? null;
 }
 
-/** Settings-menu entry point (delegated in settingsContainer/index.ts). */
-export function openAudioPlayer(): void {
-  void handlePlayPress();
+export interface OpenAudioPlayerOptions {
+  /** Fires once the player actually TAKES OVER — playback starts, or the user
+   *  accepted a narration run (or one is already in flight). Never on a
+   *  decline. The source panel's dimmed audiobook button uses it to close
+   *  itself only then: a mis-press answered "Cancel" leaves the reader where
+   *  they were. */
+  onProceed?: () => void;
+}
+
+/** Settings-menu entry point (delegated in settingsContainer/index.ts), and the
+ *  source panel's "not narrated yet" audiobook button. */
+export function openAudioPlayer(options: OpenAudioPlayerOptions = {}): void {
+  void handlePlayPress(options.onProceed);
 }
 
 /** Encrypted book with NO audio yet: the server never sees plaintext, so it
@@ -75,7 +85,13 @@ async function ensureVaultUnlocked(): Promise<void> {
   await showUnlockModal(); // throws if dismissed
 }
 
-async function handlePlayPress(): Promise<void> {
+async function handlePlayPress(onProceed?: () => void): Promise<void> {
+  let proceeded = false;
+  const proceed = (): void => {
+    if (proceeded) return;
+    proceeded = true;
+    onProceed?.();
+  };
   const id = bookId();
   if (!id || busy || id.includes('/')) return;
 
@@ -102,7 +118,9 @@ async function handlePlayPress(): Promise<void> {
         manifest = await toPlayerManifest(id, local);
         const stale = staleCount(manifest);
         const incomplete = await countLocalIncomplete(id, local);
-        if (await offerLocalContinueOrUpdate(id, stale, incomplete)) {
+        const updating = await offerLocalContinueOrUpdate(id, stale, incomplete);
+        proceed(); // either answer plays or narrates
+        if (updating) {
           return; // update/continue accepted — local generation replays when done
         }
         usingLocalAudio = true;
@@ -128,6 +146,7 @@ async function handlePlayPress(): Promise<void> {
         return;
       }
       await ensureVaultUnlocked();
+      proceed();
       await startPlayback(id);
     } catch (e) {
       // Unlock dismissed / decrypt failed — playback just doesn't start.
@@ -156,7 +175,7 @@ async function handlePlayPress(): Promise<void> {
           confirmLabel: 'Generate locally',
           cancelLabel: 'Cancel',
         });
-        if (accepted) runLocalGeneration(id);
+        if (accepted) { proceed(); runLocalGeneration(id); }
 
         return;
       }
@@ -168,6 +187,7 @@ async function handlePlayPress(): Promise<void> {
         const accepted = await confirmAndGenerate(id, status);
         if (!accepted) return;
       }
+      proceed();
       generating = true;
       bar?.show();
       bar?.setGenerating(true);
@@ -179,7 +199,9 @@ async function handlePlayPress(): Promise<void> {
 
     // Audio exists: offer to continue/update if narration is incomplete or
     // stale. Decided HERE, at the press — the pill stays clean during playback.
-    if (manifest && await offerContinueOrUpdate(id)) {
+    const updating = !!manifest && await offerContinueOrUpdate(id);
+    proceed(); // either answer plays or narrates
+    if (updating) {
       return; // accepted — watchGeneration takes over and auto-plays
     }
 

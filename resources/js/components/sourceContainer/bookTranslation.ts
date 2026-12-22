@@ -8,7 +8,13 @@
 // everyone else gets the open-link instead of the paid button — while a
 // private book's translation stays private.
 //
-// The section is a small state machine driven by GET /api/book-translation/{book}:
+// It lives in the panel's Versions section as the Translate PILL
+// (versionsSection.ts): always drawn, dimmed until the status answers, and
+// the offer below it (button + price) opens on a press — never by itself,
+// because nothing in the open panel may move. A dimmed press explains itself
+// (the server's reason, or where the existing translation is).
+//
+// The offer is a small state machine driven by GET /api/book-translation/{book}:
 //   hidden    — a book that can't be translated
 //   login     — a guest: "Log in to translate into English", opening the login prompt
 //   offer     — "Translate into English", with the cost estimate under it
@@ -288,6 +294,52 @@ export function initBookTranslation(container: HTMLElement, bookId: string): Boo
   const rootBook = String(bookId).split('/')[0] ?? String(bookId);
   let destroyed = false;
   let latest: BookTranslationStatus | null = null;
+  // The Versions-row pill. Without one (older markup), the section shows and
+  // hides itself as it always did.
+  const pill = container.querySelector<HTMLButtonElement>('#translate-toggle');
+
+  type PillState = 'pending' | 'unavailable' | 'existing' | 'offer' | 'running';
+  const setSectionOpen = (open: boolean): void => {
+    section!.hidden = !open;
+    pill?.setAttribute('aria-expanded', String(open));
+    pill?.classList.toggle('inverted', open);
+  };
+  /** Reflect a state on the pill — class/attribute changes only, never its size. */
+  const setPill = (state: PillState, label: string): void => {
+    if (!pill) return;
+    pill.dataset.translateState = state;
+    pill.classList.toggle('is-pending', state === 'pending' || state === 'unavailable' || state === 'existing');
+    pill.classList.toggle('is-running', state === 'running');
+    pill.setAttribute('aria-label', label);
+    if ((state === 'unavailable' || state === 'existing') && !section!.hidden) setSectionOpen(false);
+  };
+  const onPill = async (event: Event): Promise<void> => {
+    event.preventDefault();
+    event.stopPropagation();
+    const state = pill?.dataset.translateState as PillState | undefined;
+    if (state === 'offer' || state === 'running') {
+      setSectionOpen(section!.hidden !== false);
+
+      return;
+    }
+    const { showSourcePanelToast } = await import('../toast/toast');
+    if (state === 'unavailable') {
+      showSourcePanelToast(latest?.reason ?? 'This book can’t be translated.');
+    } else if (state === 'existing') {
+      // The translation is already an edition of this work: open that list.
+      const editions = container.querySelector<HTMLButtonElement>('#editions-toggle');
+      if (editions && !editions.hidden) {
+        if (editions.getAttribute('aria-expanded') !== 'true') editions.click();
+        editions.scrollIntoView({ behavior: 'smooth', block: 'nearest' });
+      } else {
+        showSourcePanelToast(`This book already has a ${latest?.target_label ?? ''} translation.`.replace('  ', ' '));
+      }
+    } else {
+      showSourcePanelToast('Checking whether this book can be translated…');
+    }
+  };
+  const pillListener = (event: Event): void => { void onPill(event); };
+  pill?.addEventListener('click', pillListener);
   // The price is held HERE rather than merged into `latest`: a poll's status
   // response legitimately carries `estimated_cost: null`, so merging it would
   // have every tick wipe the cost clause back out of the note.
@@ -355,11 +407,12 @@ export function initBookTranslation(container: HTMLElement, bookId: string): Boo
     latest = status;
 
     if (!status.available) {
-      section!.hidden = true;
+      if (pill) setPill('unavailable', `Translate: ${status.reason ?? 'not available for this book'}`);
+      else section!.hidden = true;
 
       return;
     }
-    section!.hidden = false;
+    if (!pill) section!.hidden = false;
     const language = status.target_label ?? 'the other language';
 
     if (!status.running) {
@@ -372,7 +425,8 @@ export function initBookTranslation(container: HTMLElement, bookId: string): Boo
       // repeating an open-link here would be noise, so the whole section
       // goes away. The module-level watch still reads `existing` to know a
       // run it followed just finished.
-      section!.hidden = true;
+      if (pill) setPill('existing', `Already translated into ${language} — see the other editions`);
+      else section!.hidden = true;
 
       return;
     }
@@ -392,6 +446,7 @@ export function initBookTranslation(container: HTMLElement, bookId: string): Boo
           ? `Translating into ${language}… first results in a minute or two`
           : `Translating ${what} into ${language}… ${percent}%`;
       note!.textContent = 'It opens by itself when it’s done. A long book takes about an hour — you can close this panel meanwhile.';
+      setPill('running', `Translating into ${language} — ${percent}%`);
       ensureProgressRow();
       follow();
 
@@ -401,6 +456,7 @@ export function initBookTranslation(container: HTMLElement, bookId: string): Boo
     button!.disabled = false;
     const failed = status.progress?.status === 'failed';
     const guest = status.logged_in === false;
+    setPill('offer', `Translate into ${language}`);
     button!.textContent = guest
       ? `Log in to translate into ${language}`
       : failed ? `Try again: translate into ${language}` : `Translate into ${language}`;
@@ -501,7 +557,15 @@ export function initBookTranslation(container: HTMLElement, bookId: string): Boo
   button.addEventListener('click', listener);
 
   // Guests too: they're offered "Log in to translate" (the status read is public).
-  void fetchStatus(rootBook).then(apply);
+  void fetchStatus(rootBook).then((status) => {
+    if (status) { apply(status); return; }
+    // Unreadable (or not visible to this reader): the pill must not sit on
+    // "checking" forever — a press says what happened instead.
+    if (!destroyed && !latest) {
+      latest = { success: false, available: false, reason: 'Couldn’t check whether this book can be translated. Try again later.' };
+      setPill('unavailable', 'Translate: couldn’t check this book');
+    }
+  });
   verbose.init('book translation section armed', PATH);
 
   return {
@@ -510,6 +574,7 @@ export function initBookTranslation(container: HTMLElement, bookId: string): Boo
       destroyed = true;
       runs.get(rootBook)?.listeners.delete(apply);
       button.removeEventListener('click', listener);
+      pill?.removeEventListener('click', pillListener);
     },
   };
 }

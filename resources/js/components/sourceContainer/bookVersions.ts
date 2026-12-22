@@ -3,12 +3,14 @@
 // family (translated_from lineage) plus other library versions of the same
 // canonical_source. Nothing at all when there is nothing but the book itself.
 //
-// It is a TAB, not a section that pops in: when other editions exist, a
-// Versions button appears at the END of the action bar's left group (after
-// like / shelf / share, so nothing it joins moves), and pressing it opens the
-// rail at the bottom of the panel. The rail used to reveal itself when the
-// fetch answered, which on a short panel (tablets, phones) grew the panel and
-// dropped the whole action bar out from under the reader's finger.
+// It lives in the panel's Versions section (versionsSection.ts), as a pill
+// drawn on the FIRST frame from the server's per-viewer `version_hint`; the
+// list opens below the pill on a press, never by itself. When the hint was
+// unknown or stale, the pill is revealed here once the list arrives — it is
+// the last thing in its row, so that moves nothing. The list used to reveal
+// itself when the fetch answered, which on a short panel (tablets, phones)
+// grew the panel and dropped the whole action bar out from under the
+// reader's finger.
 //
 // Labelling is the safety mechanism for machine translations: every MT entry
 // names the model and its commissioner, upgraded to "co-translated by" once
@@ -22,10 +24,10 @@ import { verbose } from '../../utilities/logger';
 import { LANGUAGES } from '../../hyperlights/translateSelection';
 
 const SECTION_ID = 'book-versions-section';
-const TAB_ID = 'versions-book';
+const PILL_ID = 'editions-toggle';
 
-/** The "other editions" glyph (stacked layers) for a tab with no translations. */
-const VERSIONS_ICON_SVG = '<svg viewBox="0 0 24 24" fill="none" stroke="var(--icon-stroke-primary)" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" style="pointer-events: none;" aria-hidden="true"><path d="m12 2 9 5-9 5-9-5 9-5z"></path><path d="m3 12 9 5 9-5"></path><path d="m3 17 9 5 9-5"></path></svg>';
+/** The "other editions" glyph (stacked layers). */
+export const VERSIONS_ICON_SVG = '<svg class="versions-pill-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" style="pointer-events: none;" aria-hidden="true"><path d="m12 2 9 5-9 5-9-5 9-5z"></path><path d="m3 12 9 5 9-5"></path><path d="m3 17 9 5 9-5"></path></svg>';
 
 interface VersionEntry {
   book: string;
@@ -52,10 +54,10 @@ export interface BookVersionsHandle {
  * link color. One line with no inter-tag whitespace: stray text nodes inside
  * the svg would leak into the link's textContent.
  */
-const TRANSLATE_ICON_SVG = '<svg class="book-version-translate-icon" xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m5 8 6 6"></path><path d="m4 14 6-6 2-3"></path><path d="M2 5h12"></path><path d="M7 2h1"></path><path d="m22 22-5-10-5 10"></path><path d="M14 18h6"></path></svg>';
+export const TRANSLATE_ICON_SVG = '<svg class="versions-pill-icon" xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m5 8 6 6"></path><path d="m4 14 6-6 2-3"></path><path d="M2 5h12"></path><path d="M7 2h1"></path><path d="m22 22-5-10-5 10"></path><path d="M14 18h6"></path></svg>';
 
 /** 'zh-Hans' → '简体中文'; an unknown code shows as itself. */
-function languageLabel(code: string | null | undefined): string | null {
+export function languageLabel(code: string | null | undefined): string | null {
   if (!code) return null;
 
   return LANGUAGES.find((l) => l.code === code)?.label ?? code;
@@ -132,54 +134,38 @@ function renderEntry(entry: VersionEntry): HTMLLIElement {
   return li;
 }
 
-/**
- * The MT provenance line under the CITATION: on a translation copy, the
- * citation (and any Citation Verified badge) describe the ORIGINAL work, so
- * the disclosure belongs where the citation is read, not only in the rail.
- */
-function renderProvenance(noteEl: HTMLElement, current: VersionEntry, original: VersionEntry | undefined): void {
-  const t = current.translation!;
-  const model = modelLabel(t.model);
-  const lang = languageLabel(current.language);
-  const who = t.human_reviewed
-    ? `co-translated by ${current.creator ?? 'a reader'}`
-    : `commissioned by ${current.creator ?? 'a reader'}`;
-  noteEl.textContent = `Machine translation${model ? ` (${model})` : ''}${lang ? ` into ${lang}` : ''}, ${who}. `
-    + 'The citation and any verification describe the original work';
-  if (original) {
-    noteEl.append(' — ');
-    const a = document.createElement('a');
-    a.href = `/${encodeURIComponent(original.book)}`;
-    a.textContent = 'read the original';
-    noteEl.appendChild(a);
-  }
-  noteEl.append('.');
-  noteEl.hidden = false;
+/** The editions pill's words: what kind of editions, and how many. */
+export function editionsLabel(translations: number, versions: number): string {
+  const n = translations + versions;
+  if (translations > 0 && versions > 0) return `Versions & translations (${n})`;
+  if (translations > 0) return translations === 1 ? 'Translation (1)' : `Translations (${n})`;
+
+  return versions === 1 ? 'Other version (1)' : `Other versions (${n})`;
 }
 
 export function initBookVersions(container: HTMLElement, bookId: string): BookVersionsHandle | null {
   const section = container.querySelector<HTMLElement>(`#${SECTION_ID}`);
-  const heading = section?.querySelector<HTMLElement>('.book-versions-heading');
   const list = section?.querySelector<HTMLUListElement>('.book-versions-list');
-  if (!section || !heading || !list) return null;
+  const pill = container.querySelector<HTMLButtonElement>(`#${PILL_ID}`);
+  if (!section || !list || !pill) return null;
 
   // Sub-book overlays share the source card; versions are of the root book.
   const rootBook = String(bookId).split('/')[0] ?? String(bookId);
   let destroyed = false;
-  const tab = container.querySelector<HTMLButtonElement>(`#${TAB_ID}`);
+  let loaded = false;
 
   const setOpen = (open: boolean): void => {
     section.hidden = !open;
-    tab?.setAttribute('aria-expanded', String(open));
-    tab?.classList.toggle('inverted', open);
-    if (open) setTimeout(() => section.scrollIntoView({ behavior: 'smooth', block: 'nearest' }), 50);
+    pill.setAttribute('aria-expanded', String(open));
+    pill.classList.toggle('inverted', open);
+    if (open && !loaded) list.innerHTML = '<li class="book-version-entry book-version-loading">Loading…</li>';
   };
-  const onTab = (event: Event): void => {
+  const onPill = (event: Event): void => {
     event.preventDefault();
     event.stopPropagation();
     setOpen(section.hidden !== false); // closed (hidden) → open it
   };
-  tab?.addEventListener('click', onTab);
+  pill.addEventListener('click', onPill);
 
   void (async () => {
     let versions: VersionEntry[] = [];
@@ -191,51 +177,41 @@ export function initBookVersions(container: HTMLElement, bookId: string): BookVe
       const data: any = await resp.json().catch(() => ({}));
       if (resp.ok && Array.isArray(data.versions)) versions = data.versions;
     } catch {
-      return; // leave the section hidden — a rail is never worth an error
+      // A rail is never worth an error; an open list says so.
     }
     if (destroyed) return;
-
-    // The provenance disclosure is independent of the rail: it renders even
-    // when the original is invisible to this viewer (rail empty, note not).
-    const current = versions.find((v) => v.is_current);
-    const noteEl = container.querySelector<HTMLElement>('.citation-translation-note');
-    if (noteEl && current?.kind === 'translation' && current.translation) {
-      renderProvenance(noteEl, current, versions.find((v) => v.kind === 'original' && !v.is_current));
-    }
+    loaded = true;
 
     // Only OTHER editions are listed — the reader is already on this book.
     const others = versions.filter((v) => !v.is_current);
-    if (others.length === 0) return;
-
-    const hasTranslations = others.some((v) => v.kind === 'translation');
-    const hasOtherVersions = others.some((v) => v.kind !== 'translation');
-    // The translate glyph rides the HEADING whenever translations are listed.
-    heading.innerHTML = hasTranslations ? TRANSLATE_ICON_SVG : '';
-    heading.append(hasTranslations && hasOtherVersions
-      ? 'Versions & Translations'
-      : hasTranslations ? 'Translations' : 'Versions');
-
     list.textContent = '';
-    for (const entry of others) list.appendChild(renderEntry(entry));
-    if (tab) {
-      // The tab is the late arrival — the rail waits for a press.
-      const what = hasTranslations && hasOtherVersions ? 'versions and translations'
-        : hasTranslations ? 'translations' : 'versions';
-      const label = `Other ${what} of this work (${others.length})`;
-      tab.innerHTML = hasTranslations ? TRANSLATE_ICON_SVG : VERSIONS_ICON_SVG;
-      tab.title = label;
-      tab.setAttribute('aria-label', label);
-      tab.hidden = false;
-    } else {
-      section.hidden = false; // no action bar to carry a tab
+    if (others.length === 0) {
+      // The hint promised editions that are gone (deleted since) — say so
+      // rather than show an empty box; the pill stays, nothing moves.
+      const li = document.createElement('li');
+      li.className = 'book-version-entry book-version-loading';
+      li.textContent = 'No other editions are visible right now.';
+      list.appendChild(li);
+
+      return;
     }
-    verbose.init('book versions tab ready', '/components/sourceContainer/bookVersions');
+    for (const entry of others) list.appendChild(renderEntry(entry));
+
+    const translations = others.filter((v) => v.kind === 'translation').length;
+    const label = editionsLabel(translations, others.length - translations);
+    const labelEl = pill.querySelector('.versions-pill-label');
+    if (labelEl) labelEl.textContent = label;
+    pill.setAttribute('aria-label', `Other editions of this work: ${label}`);
+    // Revealed late only when the first-frame hint didn't know — LAST in its
+    // row, so arriving moves nothing.
+    pill.hidden = false;
+    verbose.init('book versions ready', '/components/sourceContainer/bookVersions');
   })();
 
   return {
     destroy(): void {
       destroyed = true;
-      tab?.removeEventListener('click', onTab);
+      pill.removeEventListener('click', onPill);
     },
   };
 }

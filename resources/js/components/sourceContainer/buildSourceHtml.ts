@@ -13,6 +13,7 @@ import { sourceStatusSectionHtml, librarianSectionHtml, isCitationLinked } from 
 import { autoMetaIconHtml, proposalMountHtml } from './autoMetadata/card';
 import { buildVisibilityControlHtml, CHECK_SVG } from './visibilityControl';
 import { toolsSectionHtml } from './toolsDrawer';
+import { versionsSectionHtml, translationNoteHtml } from './versionsSection';
 import { fetchLicenseBookInfo, licenseLineHtml, licenseLinkFor } from './licenseInfo';
 import { licenseFieldsHtml } from './licensePicker';
 import type { LibraryRecord } from '../../indexedDB/types';
@@ -188,12 +189,7 @@ ${urlField}${publisherField}${journalField}${pagesField}${schoolField}${noteFiel
             <span class="share-option-check">${CHECK_SVG}</span>
           </button>
         </div>
-      </div>
-      <!-- Versions tab: LAST in this group on purpose — bookVersions.ts reveals
-           it only when other editions exist, and arriving at the end of the
-           row moves nothing already in it. Opens #book-versions-section. -->
-      <button type="button" id="versions-book" hidden aria-expanded="false"
-              aria-controls="book-versions-section" aria-label="Other versions of this work" title="Versions"></button>` : '';
+      </div>` : '';
 
   // The action bar: one glass strip pinned to the bottom of the panel, content
   // scrolling UNDER it (both scrollers carry a matching padding-bottom). Reader
@@ -252,8 +248,8 @@ ${urlField}${publisherField}${journalField}${pagesField}${schoolField}${noteFiel
     <!-- MT provenance, directly under the citation: a translation copy must
          say so WHERE the citation is read — the citation (and any Citation
          Verified badge below) describe the ORIGINAL work, not this rendering.
-         Hidden; bookVersions.ts fills it when this book IS a translation. -->
-    <p class="citation-translation-note" hidden></p>
+         From the record's lineage, so it is there on the first frame. -->
+    ${readableRealBook ? translationNoteHtml(String(book), record) : ''}
     ${licenseHtml}
     ${completenessHtml}
     ${showWand ? proposalMountHtml() : ''}
@@ -414,6 +410,8 @@ ${urlField}${publisherField}${journalField}${pagesField}${schoolField}${noteFiel
   </button>` : ''}
     </div>
 
+    ${hasOwnFiles ? versionsSectionHtml(String(book), record) : ''}
+
     ${librarianSectionHtml(record, accessDenied)}
 
     ${toolsSectionHtml(record, !!canEdit, readableRealBook)}
@@ -427,19 +425,6 @@ ${urlField}${publisherField}${journalField}${pagesField}${schoolField}${noteFiel
         </svg>
       </button>
       <div id="creator-tools-content" style="display: none;"></div>
-    </div>` : ''}
-
-    ${readableRealBook ? `
-    <!-- Other visible editions of this work: its translation family + other
-         versions of the same canonical source. Rendered hidden at the BOTTOM
-         of the panel; bookVersions.ts fills it and reveals the action bar's
-         #versions-book tab when there IS another edition — the rail opens on
-         a press, never by itself (on a short panel it grew the panel and
-         dropped the action bar under the reader's finger).
-         (Not .version-history-* — that's Creator Tools' snapshots.) -->
-    <div id="book-versions-section" style="margin-top: 15px; padding-top: 15px;" hidden>
-      <h3 class="book-versions-heading">Versions</h3>
-      <ul class="book-versions-list"></ul>
     </div>` : ''}
 
     </div>

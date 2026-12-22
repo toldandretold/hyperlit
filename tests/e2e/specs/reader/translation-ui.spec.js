@@ -8,9 +8,9 @@
 // Covered: the offer (commons wording), confirm dialog → POST → running state
 // (button text + "See live progress ▸" row), cancel sends nothing, the
 // stage-chain overlay renders live stages and closing it never stops the run,
-// an EXISTING translation hides the Translate section and surfaces in the
-// Versions rail instead (language-as-link + MT provenance meta), and a
-// translation copy's citation provenance note.
+// an EXISTING translation dims the Translate pill and surfaces in the
+// editions list instead (language-as-link + MT provenance meta). Translate
+// is a pill in the panel's Versions row (versionsSection.ts).
 //
 // RegExp routes, never globs (the audio harness's silent-no-match lesson);
 // service workers blocked or page.route never sees the requests.
@@ -66,19 +66,6 @@ const RAIL_WITH_TRANSLATION = (current) => ({
   ],
 });
 
-/** versions payload: viewing the TRANSLATION itself (provenance note case). */
-const RAIL_AS_TRANSLATION = (current) => ({
-  success: true, book: current,
-  versions: [
-    { book: 'book_mock_original', title: 'The Original', language: 'en', creator: 'owner', created_at: null, kind: 'original', is_current: false, translation: null },
-    {
-      book: current, title: 'Mock（中文）', language: 'zh-Hans', creator: 'pleaseplease',
-      created_at: null, kind: 'translation', is_current: true,
-      translation: { target: 'zh-Hans', model: 'accounts/fireworks/models/kimi-k3', human_reviewed: false, original_edited_since: true },
-    },
-  ],
-});
-
 /**
  * Mock the translation/versions API around a mutable state box. The map
  * route stays REAL (static stage descriptions). Returns the POST log.
@@ -115,18 +102,19 @@ async function openSourcePanel(page) {
   await openPanel(page);
 }
 
-/** Translate lives in the collapsed Tools drawer — open it. */
-async function openTools(page) {
-  const toggle = page.locator('#tools-toggle');
-  if ((await toggle.getAttribute('aria-expanded')) !== 'true') await toggle.click();
-  await expect(toggle).toHaveAttribute('aria-expanded', 'true');
+/** Translate is a pill in the Versions row; its offer opens below it on a press. */
+async function openTranslate(page) {
+  const pill = page.locator('#translate-toggle');
+  await expect(pill).toHaveAttribute('data-translate-state', /offer|running/);
+  if ((await pill.getAttribute('aria-expanded')) !== 'true') await pill.click();
+  await expect(pill).toHaveAttribute('aria-expanded', 'true');
 }
 
-/** The Versions rail opens from its action-bar tab (it appears only when there are other editions). */
+/** The editions list opens from its pill in the Versions row. */
 async function openVersions(page) {
-  const tab = page.locator('#versions-book');
-  await expect(tab).toBeVisible();
-  if ((await tab.getAttribute('aria-expanded')) !== 'true') await tab.click();
+  const pill = page.locator('#editions-toggle');
+  await expect(pill).toBeVisible();
+  if ((await pill.getAttribute('aria-expanded')) !== 'true') await pill.click();
   await expect(page.locator('#book-versions-section')).toBeVisible();
 }
 
@@ -138,7 +126,7 @@ test('offer → confirm → running: commons wording, live row, overlay narrates
   const state = { current: OFFER, afterStart: RUNNING, rail: { success: true, book: READER_BOOK, versions: [] } };
   const posts = await mockTranslationApi(page, state);
   await openSourcePanel(page);
-  await openTools(page);
+  await openTranslate(page);
 
   // The offer, with the commons promise spelled out.
   const button = page.locator('.book-translation-btn');
@@ -178,7 +166,7 @@ test('cancel sends nothing and the offer stays armed', async ({ page }) => {
   const state = { current: OFFER, afterStart: RUNNING, rail: { success: true, book: READER_BOOK, versions: [] } };
   const posts = await mockTranslationApi(page, state);
   await openSourcePanel(page);
-  await openTools(page);
+  await openTranslate(page);
 
   const button = page.locator('.book-translation-btn');
   await expect(button).toHaveText('Translate into Chinese');
@@ -190,42 +178,32 @@ test('cancel sends nothing and the offer stays armed', async ({ page }) => {
   expect(posts.length).toBe(0);
 });
 
-test('an existing translation: Translate section hides, the Versions rail is the surface', async ({ page }) => {
+test('an existing translation: Translate dims and points at it; the editions list is the surface', async ({ page }) => {
   const state = { current: DONE, rail: RAIL_WITH_TRANSLATION(READER_BOOK) };
   await mockTranslationApi(page, state);
   await openSourcePanel(page);
 
-  // The section never shows an open-link of its own any more.
-  await openTools(page);
+  // The offer never shows an open-link of its own: the pill dims, and a press
+  // opens the editions list where the translation already is.
+  const translate = page.locator('#translate-toggle');
+  await expect(translate).toHaveAttribute('data-translate-state', 'existing');
   await expect(page.locator('#book-translation-section')).toBeHidden();
+  const editions = page.locator('#editions-toggle');
+  await expect(editions).toContainText('Translation (1)');
+  await translate.click();
+  await expect(editions).toHaveAttribute('aria-expanded', 'true');
 
-  // The rail opens from its tab (translate glyph on the tab too): translate
-  // glyph in the heading, the LANGUAGE as the link, full MT provenance in the
-  // meta line.
-  await expect(page.locator('#versions-book .book-version-translate-icon')).toHaveCount(1);
+  // The list: the LANGUAGE as the link, full MT provenance in the meta line.
   await openVersions(page);
   const rail = page.locator('#book-versions-section');
-  await expect(rail.locator('.book-versions-heading')).toContainText('Translations');
-  await expect(rail.locator('.book-versions-heading .book-version-translate-icon')).toHaveCount(1);
   const link = rail.locator('a.book-version-title');
   await expect(link).toContainText('简体中文');
   await expect(link).toHaveAttribute('href', '/book_mock_zh');
   await expect(rail.locator('.book-version-meta')).toContainText('machine translation (Kimi K3), commissioned by pleaseplease');
-  // The staleness disclosure rides the rail's translation entry.
+  // The staleness disclosure rides the list's translation entry.
   await expect(rail.locator('.book-version-stale')).toContainText('The original has been edited since this translation was made.');
 });
 
-test('a translation copy discloses MT provenance under its citation', async ({ page }) => {
-  const state = { current: { ...OFFER, available: false, reason: 'already a translation' }, rail: RAIL_AS_TRANSLATION(READER_BOOK) };
-  await mockTranslationApi(page, state);
-  await openSourcePanel(page);
-
-  const note = page.locator('.citation-translation-note');
-  await expect(note).toBeVisible();
-  await expect(note).toContainText('Machine translation (Kimi K3) into 简体中文, commissioned by pleaseplease');
-  await expect(note).toContainText('describe the original work');
-  await expect(note.locator('a')).toHaveAttribute('href', '/book_mock_original');
-  // The rail names the original by language, linked.
-  await openVersions(page);
-  await expect(page.locator('#book-versions-section a.book-version-title').first()).toContainText('Original');
-});
+// The translation copy's provenance note renders from the library record's
+// lineage (first frame), so it is covered against REAL seeded data in
+// specs/sourceContainer (stabilitySuite: "a translation copy says so…").

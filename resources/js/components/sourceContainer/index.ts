@@ -97,12 +97,14 @@ export class SourceContainerManager extends (ContainerManager as any) {
     // tear the previous one down or its poll timer outlives its button.
     this.audiobookDownload?.destroy();
     this.audiobookDownload = initAudiobookDownload(this.container, book, {
-      // "Not narrated yet" is a way IN, not a dead end: step aside and hand
-      // over to the audio player's own create flow (price + confirm) — the
-      // same choreography as the settings menu's Listen button.
+      // "Not narrated yet" is a way IN, not a dead end: hand over to the
+      // audio player's own create flow (price + confirm), whose dialog opens
+      // OVER the panel. The panel steps aside only once the user accepts —
+      // a mis-press answered "Cancel" loses them nothing.
       onNarrate: () => {
-        void this.closeContainer();
-        setTimeout(() => { void import("../audioPlayer/index").then((m) => m.openAudioPlayer()); }, 100);
+        void import("../audioPlayer/index").then((m) => m.openAudioPlayer({
+          onProceed: () => { if (this.isOpen) void this.closeContainer(); },
+        }));
       },
     });
     // The original-PDF button holds its slot dimmed until one HEAD probe says

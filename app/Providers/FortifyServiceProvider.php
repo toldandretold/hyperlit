@@ -62,5 +62,12 @@ class FortifyServiceProvider extends ServiceProvider
         RateLimiter::for('two-factor', function (Request $request) {
             return Limit::perMinute(5)->by($request->session()->get('login.id'));
         });
+
+        // Fortify 1.45 throttles POST /user/confirm-password with a bare `throttle:6,1`, which
+        // shares one per-user counter with every other inline-throttled route (CLAUDE.md
+        // §"Rate limiters are named"). Same 6/min, but in its own bucket.
+        RateLimiter::for('confirm-password', function (Request $request) {
+            return Limit::perMinute(6)->by('confirm-password|'.($request->user()?->id ?: $request->ip()));
+        });
     }
 }

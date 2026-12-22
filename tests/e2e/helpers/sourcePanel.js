@@ -126,11 +126,11 @@ export async function armStabilityTracker(page) {
     };
 
     /**
-     * May this control arrive late? Inside a COLLAPSED drawer (Tools, Creator
-     * Tools), or the Versions tab — the LAST button of the action bar's left
-     * group, so its arrival pushes nothing (asserted separately by the suite).
+     * May this control arrive late? Only inside a COLLAPSED drawer (Tools,
+     * Creator Tools). The Versions row is drawn on the first frame from the
+     * record's version_hint, so its editions pill arriving late is a failure.
      */
-    const inDrawer = (el) => el.id === 'versions-book' || !!el.closest('#tools-content, #creator-tools-content');
+    const inDrawer = (el) => !!el.closest('#tools-content, #creator-tools-content');
 
     const sample = () => {
       if (!container) return;
@@ -271,18 +271,10 @@ const TRANSLATION_OFFER = {
   characters: null, estimated_cost: null, logged_in: true, will_be_public: true, running: false, progress: null, existing: null,
 };
 const TRANSLATION_NONE = { ...TRANSLATION_OFFER, available: false, reason: 'unsupported language' };
-const versionsFor = (book) => ({
-  success: true, book,
-  versions: [
-    { book, title: 'This edition', language: 'en', creator: 'x', created_at: null, kind: 'original', is_current: true, translation: null },
-    { book: 'book_e2e_other_edition', title: 'Another edition', language: 'en', creator: 'y', created_at: null, kind: 'version', is_current: false, translation: null },
-  ],
-});
-
 /**
  * Answer the panel's post-open reads late. scenario:
  *   'everything' — audiobook ready, original PDF present, translation offered,
- *                  another edition exists, admin may reconvert (worst case for shifts)
+ *                  admin may reconvert (worst case for shifts)
  *   'nothing'    — none of those exist
  * Each answer is delayed by `delayMs`. Service workers must be blocked by the
  * spec (test.use({ serviceWorkers: 'block' })) or page.route never sees these.
@@ -306,10 +298,10 @@ export async function slowLateEndpoints(page, { scenario = 'everything', delayMs
     if (route.request().method() !== 'GET') return route.continue();
     return json(route, all ? TRANSLATION_OFFER : TRANSLATION_NONE);
   }));
-  await page.route(/\/api\/book-versions\/([^/?]+)(\?.*)?$/, later((route) => {
-    const book = decodeURIComponent(new URL(route.request().url()).pathname.split('/').pop() || '');
-    return json(route, all ? versionsFor(book) : { success: true, book, versions: [] });
-  }));
+  // Editions are REAL (seeded): the first frame draws them from the library
+  // record's version_hint, and the list must agree with it — so the list is
+  // the server's own answer, just late.
+  await page.route(/\/api\/book-versions\/([^/?]+)(\?.*)?$/, later((route) => route.continue()));
   await page.route(/\/api\/books\/[^/]+\/reconvert-info(\?.*)?$/, later((route) => json(route, all
     ? { canReconvert: true, canAdminReconvert: true, hasOcrCache: false }
     : { canReconvert: false })));

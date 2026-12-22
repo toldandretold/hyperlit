@@ -729,7 +729,7 @@ export async function refreshCitationDisplay(self: any) {
   swap('.citation');
   // The licence line may be absent before and present after (or vice versa).
   const lic = swap('.license-line');
-  if (!lic.a && lic.b) live.querySelector('.citation-translation-note')?.after(lic.b);
+  if (!lic.a && lic.b) (live.querySelector('.citation-translation-note') ?? live.querySelector('.citation'))?.after(lic.b);
   const comp = swap('.completeness-line');
   if (!comp.a && comp.b) (live.querySelector('.license-line') ?? live.querySelector('.citation'))?.after(comp.b);
   // The wand's proposal card (applying it is one of the callers): the fresh

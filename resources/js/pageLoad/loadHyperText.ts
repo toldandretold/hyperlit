@@ -1,3 +1,4 @@
+import { rememberVersionHint } from '../utilities/versionHint';
 import { book, bookSlug, OpenHyperlightID, OpenFootnoteID } from '../app';
 import { asBookId, type BookId } from '../indexedDB/types';
 import { log, verbose } from '../utilities/logger';
@@ -593,6 +594,9 @@ async function checkAndUpdateIfNeeded(bookId: BookId, lazyLoader: any) {
       getLibraryRecordFromIndexedDB(bookId),
     ]);
     const serverRecord = serverAnswer.record;
+    // The edition count is per viewer and changes without the book's timestamp
+    // moving (someone translates it), so it is taken from every fresh read.
+    if (serverRecord) rememberVersionHint(bookId, serverRecord.version_hint);
 
     // Handle case where server request failed
     if (!serverRecord) {

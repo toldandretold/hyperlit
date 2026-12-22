@@ -71,7 +71,13 @@ vi.mock('../../../resources/js/components/sourceContainer/translationViz', () =>
   updateTranslationViz: vi.fn(),
 }));
 
+const { toasts } = vi.hoisted(() => ({ toasts: [] }));
+vi.mock('../../../resources/js/components/toast/toast', () => ({
+  showSourcePanelToast: vi.fn((m) => { toasts.push(m); }),
+}));
+
 import { initBookTranslation, formatEstimate, stopWatching } from '../../../resources/js/components/sourceContainer/bookTranslation';
+import { versionsSectionHtml } from '../../../resources/js/components/sourceContainer/versionsSection';
 
 /** The status reply carries no price — the server returns these as null now. */
 const OFFER = {
@@ -546,5 +552,75 @@ describe('the live-progress row', () => {
     await vi.advanceTimersByTimeAsync(5000);
     expect(row()).toBeNull();
     expect(vizOpen).not.toHaveBeenCalled();
+  });
+});
+
+describe('the Translate pill (Versions row)', () => {
+  const pill = () => container.querySelector('#translate-toggle');
+  /** The REAL first-frame markup, with or without an editions pill. */
+  const mountRow = (editions = 0) => {
+    container.innerHTML = versionsSectionHtml('book_1', { book: 'book_1', version_hint: { translations: editions, versions: 0, original: null } });
+  };
+  beforeEach(() => { toasts.length = 0; });
+
+  it('is dimmed until the status answers, then live — and the offer opens only on a press', async () => {
+    mountRow();
+    serve({ status: reply(200, OFFER) });
+    expect(pill().classList.contains('is-pending')).toBe(true);
+    handle = initBookTranslation(container, 'book_1');
+
+    await vi.waitFor(() => expect(pill().dataset.translateState).toBe('offer'));
+    expect(pill().classList.contains('is-pending')).toBe(false);
+    expect(section().hidden).toBe(true); // never by itself
+    expect(button().textContent).toBe('Translate into English');
+    pill().click();
+    await vi.waitFor(() => expect(section().hidden).toBe(false));
+    expect(pill().getAttribute('aria-expanded')).toBe('true');
+  });
+
+  it('stays dimmed for a book that cannot be translated, and a press says why', async () => {
+    mountRow();
+    serve({ status: reply(200, { success: true, available: false, reason: 'Only Chinese and English books can be translated for now.' }) });
+    handle = initBookTranslation(container, 'book_1');
+
+    await vi.waitFor(() => expect(pill().dataset.translateState).toBe('unavailable'));
+    expect(pill().classList.contains('is-pending')).toBe(true);
+    pill().click();
+    await vi.waitFor(() => expect(toasts).toContain('Only Chinese and English books can be translated for now.'));
+    expect(section().hidden).toBe(true);
+  });
+
+  it('never sits on "checking" when the status cannot be read', async () => {
+    mountRow();
+    serve({ status: reply(404, {}) });
+    handle = initBookTranslation(container, 'book_1');
+
+    await vi.waitFor(() => expect(pill().dataset.translateState).toBe('unavailable'));
+    pill().click();
+    await vi.waitFor(() => expect(toasts.at(-1)).toMatch(/couldn.t check/i));
+  });
+
+  it('points at the existing translation: a press opens the editions list', async () => {
+    mountRow(1);
+    serve({ status: reply(200, { ...OFFER, existing: { book: 'book_en', title: 'X (English)', own: false } }) });
+    handle = initBookTranslation(container, 'book_1');
+
+    await vi.waitFor(() => expect(pill().dataset.translateState).toBe('existing'));
+    const editions = container.querySelector('#editions-toggle');
+    let opened = 0;
+    editions.addEventListener('click', () => { opened++; });
+    pill().click();
+    await vi.waitFor(() => expect(opened).toBe(1));
+    expect(section().hidden).toBe(true);
+  });
+
+  it('a live run makes the pill breathe without opening anything', async () => {
+    mountRow();
+    serve({ status: reply(200, { ...OFFER, running: true, progress: { status: 'running', phase: 'text', percent: 0.3, error: null } }) });
+    handle = initBookTranslation(container, 'book_1');
+
+    await vi.waitFor(() => expect(pill().dataset.translateState).toBe('running'));
+    expect(pill().classList.contains('is-running')).toBe(true);
+    expect(section().hidden).toBe(true);
   });
 });
