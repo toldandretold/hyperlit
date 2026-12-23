@@ -68,6 +68,7 @@ class ZipProcessor implements ProcessorInterface
                     // SECURITY: Check for path traversal attempts
                     if (strpos($filename, '..') !== false || strpos($filename, '/') === 0) {
                         Log::warning('ZIP path traversal blocked', ['filename' => $filename]);
+                        \App\Services\Security\SecurityEvent::record(\App\Services\Security\SecurityEvent::IMPORT_BLOCKED, ['reason' => 'zip_path_traversal', 'filename' => $filename]);
                         $skippedFiles++;
                         continue;
                     }
@@ -75,6 +76,7 @@ class ZipProcessor implements ProcessorInterface
                     // SECURITY: Reject files with null bytes (can bypass extension checks)
                     if (strpos($filename, "\0") !== false) {
                         Log::warning('ZIP null byte attack blocked', ['filename' => $filename]);
+                        \App\Services\Security\SecurityEvent::record(\App\Services\Security\SecurityEvent::IMPORT_BLOCKED, ['reason' => 'zip_null_byte', 'filename' => str_replace("\0", '\\0', $filename)]);
                         $skippedFiles++;
                         continue;
                     }

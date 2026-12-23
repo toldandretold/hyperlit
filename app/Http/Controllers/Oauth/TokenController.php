@@ -126,6 +126,12 @@ class TokenController extends Controller
 
         if ($row->rotated_at !== null) {
             // Reuse of a rotated token = possible theft → kill the family.
+            // No session here (it's a token endpoint), so the victim's id rides the context.
+            \App\Services\Security\SecurityEvent::record(\App\Services\Security\SecurityEvent::OAUTH_REFRESH_REUSE, [
+                'family_id' => $row->family_id,
+                'victim_user_id' => $row->user_id,
+                'client_id' => $row->client_id,
+            ]);
             $this->revokeFamily($row->family_id);
 
             return $this->oauthError('invalid_grant', 'Refresh token reuse detected; this connection has been revoked. Re-authorize to continue.');

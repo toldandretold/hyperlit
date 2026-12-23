@@ -180,6 +180,7 @@ class ValidationService
                 Log::warning('Markdown validation failed: suspicious content detected', [
                     'pattern_matched' => $pattern
                 ]);
+                \App\Services\Security\SecurityEvent::record(\App\Services\Security\SecurityEvent::IMPORT_BLOCKED, ['reason' => 'markdown_suspicious_content', 'pattern' => $pattern]);
                 return false;
             }
         }
@@ -233,6 +234,7 @@ class ValidationService
                     'pattern_matched' => $pattern,
                     'file_name' => $file->getClientOriginalName()
                 ]);
+                \App\Services\Security\SecurityEvent::record(\App\Services\Security\SecurityEvent::IMPORT_BLOCKED, ['reason' => 'html_suspicious_content', 'pattern' => $pattern, 'file_name' => $file->getClientOriginalName()]);
                 return false;
             }
         }
@@ -278,6 +280,7 @@ class ValidationService
             // Check for path traversal
             if (strpos($filename, '..') !== false || strpos($filename, '/') === 0) {
                 Log::warning('ZIP validation failed: suspicious path', ['filename' => $filename]);
+                \App\Services\Security\SecurityEvent::record(\App\Services\Security\SecurityEvent::IMPORT_BLOCKED, ['reason' => 'zip_suspicious_path', 'filename' => $filename]);
                 $suspiciousFiles++;
                 continue;
             }
@@ -289,6 +292,7 @@ class ValidationService
                 $hasMarkdown = true;
             } elseif (in_array($extension, ['exe', 'bat', 'sh', 'php', 'js', 'vbs', 'scr'])) {
                 Log::warning('ZIP validation failed: executable file detected', ['filename' => $filename]);
+                \App\Services\Security\SecurityEvent::record(\App\Services\Security\SecurityEvent::IMPORT_BLOCKED, ['reason' => 'zip_executable', 'filename' => $filename]);
                 $suspiciousFiles++;
             }
 

@@ -540,6 +540,14 @@ return [
         'retry_delay_seconds' => (int) env('HARVEST_RETRY_DELAY', 3),
     ],
 
+    // App-level security event log (deploy/security/README.md §8). heartbeat_url is an
+    // OUTSIDE dead-man's switch (e.g. a healthchecks.io check, 25h period): the daily digest
+    // pings it only after the mail went out, so a wiped box, dead scheduler or broken
+    // mailer is reported by its silence. Unset = no ping.
+    'security' => [
+        'heartbeat_url' => env('SECURITY_HEARTBEAT_URL'),
+    ],
+
     'stripe' => [
         'key'            => env('STRIPE_KEY'),
         'secret'         => env('STRIPE_SECRET'),

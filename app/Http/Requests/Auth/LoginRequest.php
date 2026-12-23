@@ -2,6 +2,7 @@
 
 namespace App\Http\Requests\Auth;
 
+use App\Services\Security\SecurityEvent;
 use Illuminate\Auth\Events\Lockout;
 use Illuminate\Foundation\Http\FormRequest;
 use Illuminate\Support\Facades\Auth;
@@ -43,6 +44,10 @@ class LoginRequest extends FormRequest
 
         if (! Auth::attempt($this->only('email', 'password'), $this->boolean('remember'))) {
             RateLimiter::hit($this->throttleKey());
+            SecurityEvent::record(SecurityEvent::AUTH_LOGIN_FAILED, [
+                'path' => 'web',
+                'attempted_email' => mb_substr((string) $this->input('email'), 0, 254),
+            ]);
 
             throw ValidationException::withMessages([
                 'email' => trans('auth.failed'),
@@ -64,6 +69,10 @@ class LoginRequest extends FormRequest
         }
 
         event(new Lockout($this));
+        SecurityEvent::record(SecurityEvent::AUTH_LOCKOUT, [
+            'path' => 'web',
+            'attempted_email' => mb_substr((string) $this->input('email'), 0, 254),
+        ]);
 
         $seconds = RateLimiter::availableIn($this->throttleKey());
 

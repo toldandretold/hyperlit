@@ -54,7 +54,10 @@ return [
 
         'stack' => [
             'driver' => 'stack',
-            'channels' => explode(',', env('LOG_STACK', 'single')),
+            // daily: laravel-YYYY-MM-DD.log, kept LOG_DAILY_DAYS (90 — the same forensic window
+            // as sync_audit). Prod must ALSO set LOG_STACK=daily in .env: this default only
+            // applies when the variable is absent.
+            'channels' => explode(',', env('LOG_STACK', 'daily')),
             'ignore_exceptions' => false,
         ],
 
@@ -70,7 +73,7 @@ return [
             'driver' => 'daily',
             'path' => storage_path('logs/laravel.log'),
             'level' => env('LOG_LEVEL', 'debug'),
-            'days' => env('LOG_DAILY_DAYS', 14),
+            'days' => env('LOG_DAILY_DAYS', 90),
             'replace_placeholders' => true,
             'tap' => [App\Logging\CustomizeFormatter::class],
         ],
@@ -131,7 +134,8 @@ return [
 
         'sync_audit' => [
             'driver' => 'stack',
-            'channels' => ['sync_audit_file', 'single'],
+            // Mirrors into whatever the main stack writes, so a rotation change applies here too.
+            'channels' => array_merge(['sync_audit_file'], explode(',', env('LOG_STACK', 'daily'))),
             'ignore_exceptions' => false,
         ],
 

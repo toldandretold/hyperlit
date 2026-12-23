@@ -48,7 +48,9 @@ uses()->beforeEach(function () {
      * wiped — fixtures there are name-randomised per the username-identity gate, and wiping
      * them would break suites that legitimately accumulate user books across a file.
      */
-    foreach (['bibliography', 'footnotes', 'canonical_source', 'hypercites'] as $table) {
+    // security_events joins for the same reason: SecurityEvent writes it on pgsql_admin from
+    // any request that hits a denial, so every suite would otherwise inherit the last one's rows.
+    foreach (['bibliography', 'footnotes', 'canonical_source', 'hypercites', 'security_events'] as $table) {
         \Illuminate\Support\Facades\DB::connection('pgsql_admin')->table($table)->delete();
     }
 

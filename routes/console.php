@@ -173,3 +173,16 @@ Schedule::command('commoner:recompute')
     ->dailyAt('05:55')
     ->withoutOverlapping()
     ->onOneServer();
+
+// App-level security event log (deploy/security/README.md §8). Retention first, then
+// the daily digest; a quiet day still mails (the mail is the scheduler's liveness
+// signal) and the digest pings SECURITY_HEARTBEAT_URL, an outside dead-man's switch.
+Schedule::command('security:prune-events')
+    ->dailyAt('03:40')
+    ->withoutOverlapping()
+    ->onOneServer();
+
+Schedule::command('security:events --digest')
+    ->dailyAt('06:10')
+    ->withoutOverlapping()
+    ->onOneServer();

@@ -5,6 +5,7 @@ namespace App\Http\Controllers;
 use Illuminate\Http\Request;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Support\Facades\DB;
+use App\Services\Security\SecurityEvent;
 use Illuminate\Support\Facades\Log;
 use Illuminate\Support\Facades\Auth;
 use App\Helpers\BookSlugHelper;
@@ -115,8 +116,10 @@ class DatabaseToIndexedDBController extends Controller
                 Log::warning('🔒 Private book access denied', [
                     'book_id' => $bookId,
                     'user' => $user ? $user->name : 'anonymous',
-                    'has_token' => !empty($anonymousToken)
+                    'has_token' => !empty($anonymousToken),
+                    'ip' => $request->ip(),
                 ]);
+                SecurityEvent::record(SecurityEvent::ACCESS_BOOK_DENIED, ['op' => 'read', 'has_token' => !empty($anonymousToken)], (string) $bookId);
 
                 return response()->json([
                     'error' => 'access_denied',

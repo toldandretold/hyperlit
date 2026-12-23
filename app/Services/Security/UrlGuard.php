@@ -74,7 +74,7 @@ class UrlGuard
 
         // If the host is already an IP literal, check it directly.
         if (filter_var($host, FILTER_VALIDATE_IP)) {
-            return self::isPublicIp($host);
+            return self::isPublicIp($host) || self::recordPrivateTarget($url, $host);
         }
 
         // Resolve the hostname. gethostbyname() returns the IP on success,
@@ -88,7 +88,22 @@ class UrlGuard
             return false;
         }
 
-        return self::isPublicIp($resolved);
+        return self::isPublicIp($resolved) || self::recordPrivateTarget($url, $resolved);
+    }
+
+    /**
+     * A URL that really points INSIDE (loopback, RFC1918, link-local — the cloud metadata
+     * address) is the SSRF signal worth recording. DNS failures and non-http schemes are
+     * refused too but are not attacks, so they are deliberately not recorded. Always false.
+     */
+    private static function recordPrivateTarget(string $url, string $ip): bool
+    {
+        SecurityEvent::record(SecurityEvent::SSRF_BLOCKED, [
+            'url' => $url,
+            'resolved_ip' => $ip,
+        ]);
+
+        return false;
     }
 
     /**

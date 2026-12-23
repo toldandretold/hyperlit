@@ -12,6 +12,7 @@ use App\Services\Notifications\NotificationWriter;
 use App\Services\Security\NodeHtmlSanitizer;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\DB;
+use App\Services\Security\SecurityEvent;
 use Illuminate\Support\Facades\Log;
 use Illuminate\Support\Facades\Auth;
 use Illuminate\Support\Facades\Validator;
@@ -70,8 +71,10 @@ class DbHyperciteController extends Controller
 
             Log::warning('Legacy hypercite access denied (not book owner)', [
                 'book' => $bookId,
-                'user' => $user ? $user->name : 'anonymous'
+                'user' => $user ? $user->name : 'anonymous',
+                'ip' => $request->ip(),
             ]);
+            SecurityEvent::record(SecurityEvent::ACCESS_ANNOTATION_DENIED, ['kind' => 'hypercite', 'reason' => 'legacy_not_book_owner'], (string) $bookId);
             return false;
         }
 
@@ -88,8 +91,10 @@ class DbHyperciteController extends Controller
             Log::warning('Logged-in user hypercite access denied', [
                 'user' => $user->name,
                 'creator' => $creator,
-                'reason' => 'not_creator'
+                'reason' => 'not_creator',
+                'ip' => $request->ip(),
             ]);
+            SecurityEvent::record(SecurityEvent::ACCESS_ANNOTATION_DENIED, ['kind' => 'hypercite', 'reason' => 'not_creator'], $bookId ? (string) $bookId : null);
             return false;
 
         } else {
@@ -104,9 +109,11 @@ class DbHyperciteController extends Controller
             // Validate the token exists in our database
             if (!$this->isValidAnonymousToken($anonymousToken)) {
                 Log::warning('Anonymous user invalid token for hypercite', [
-                    'token' => $anonymousToken,
-                    'reason' => 'token_not_in_database'
+                    'token_prefix' => substr($anonymousToken, 0, 8) . '...',
+                    'reason' => 'token_not_in_database',
+                    'ip' => $request->ip(),
                 ]);
+                SecurityEvent::record(SecurityEvent::ANON_TOKEN_INVALID, ['kind' => 'hypercite', 'token_prefix' => substr($anonymousToken, 0, 8) . '...']);
                 return false;
             }
 
@@ -123,10 +130,11 @@ class DbHyperciteController extends Controller
             }
 
             Log::warning('Anonymous user hypercite access denied', [
-                'token' => $anonymousToken,
-                'creator_token' => $creatorToken,
-                'reason' => 'token_mismatch'
+                'token_prefix' => substr($anonymousToken, 0, 8) . '...',
+                'reason' => 'token_mismatch',
+                'ip' => $request->ip(),
             ]);
+            SecurityEvent::record(SecurityEvent::ACCESS_ANNOTATION_DENIED, ['kind' => 'hypercite', 'reason' => 'token_mismatch'], $bookId ? (string) $bookId : null);
             return false;
         }
     }

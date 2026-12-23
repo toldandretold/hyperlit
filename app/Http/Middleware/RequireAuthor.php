@@ -4,6 +4,7 @@ namespace App\Http\Middleware;
 
 use Closure;
 use Illuminate\Support\Facades\Auth;
+use App\Services\Security\SecurityEvent;
 use Illuminate\Support\Facades\Log;
 use App\Models\AnonymousSession;
 
@@ -30,6 +31,15 @@ class RequireAuthor
 
             if ($validationResult['valid']) {
                 return $next($request);
+            }
+
+            if ($validationResult['reason'] === 'not_found') {
+                // A presented token we never issued (or one past its 90 days): forged or
+                // replayed cookies land here. Deduped — stale browsers produce it too.
+                SecurityEvent::record(SecurityEvent::ANON_TOKEN_INVALID, [
+                    'token_prefix' => substr((string) $anonymousToken, 0, 8) . '...',
+                    'uri' => $request->path(),
+                ]);
             }
 
             // Token invalid or suspicious - return specific error
@@ -87,6 +97,12 @@ class RequireAuthor
                     'ip_change_count' => $ipChangeCount,
                     'previous_ip' => $storedIp,
                     'current_ip' => $currentIp
+                ]);
+                SecurityEvent::record(SecurityEvent::ANON_TOKEN_THEFT, [
+                    'token_prefix' => substr($token, 0, 8) . '...',
+                    'ip_change_count' => $ipChangeCount,
+                    'previous_ip' => $storedIp,
+                    'current_ip' => $currentIp,
                 ]);
                 return ['valid' => false, 'reason' => 'ip_abuse'];
             }

@@ -2,6 +2,7 @@
 
 namespace App\Http\Middleware;
 
+use App\Services\Security\SecurityEvent;
 use App\Services\Shelves\ShelfWorkbenchAccess;
 use Closure;
 use Illuminate\Http\Request;
@@ -27,6 +28,10 @@ class RequireShelfOwner
     {
         $shelf = $this->access->curatableShelf((string) $request->route('shelf'), $request->user());
         if (! $shelf) {
+            SecurityEvent::record(SecurityEvent::ACCESS_SHELF_OWNER_DENIED, [
+                'shelf' => (string) $request->route('shelf'),
+                'uri' => $request->path(),
+            ]);
             abort(404, 'Shelf not found.');
         }
 

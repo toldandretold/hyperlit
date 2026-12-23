@@ -395,6 +395,11 @@ class DbLibraryController extends Controller
                                 'reason' => $perm['reason'],
                                 'creator' => $currentUserInfo['creator'] ?? 'anon',
                             ]);
+                            \App\Services\Security\SecurityEvent::record(
+                                \App\Services\Security\SecurityEvent::PUBLISH_CLAMPED,
+                                ['reason' => $perm['reason'], 'at' => 'update'],
+                                (string) $bookId,
+                            );
                         }
                     }
                 } else {
@@ -660,6 +665,11 @@ class DbLibraryController extends Controller
                                 'reason' => $perm['reason'],
                                 'creator' => $creatorInfo['creator'] ?? 'anon',
                             ]);
+                            \App\Services\Security\SecurityEvent::record(
+                                \App\Services\Security\SecurityEvent::PUBLISH_CLAMPED,
+                                ['reason' => $perm['reason'], 'at' => 'create'],
+                                (string) $record['book'],
+                            );
                         }
                     }
 
@@ -669,6 +679,7 @@ class DbLibraryController extends Controller
                         \App\Services\E2ee\EncryptedBookGuard::assertCiphertextFields(
                             [array_intersect_key($item, array_flip(['title', 'author', 'note', 'abstract', 'bibtex']))],
                             ['title', 'author', 'note', 'abstract', 'bibtex'],
+                            (string) $record['book'],
                         );
                     }
 
@@ -751,6 +762,10 @@ class DbLibraryController extends Controller
                 Log::error('BulkCreate QueryException: '.$qe->getMessage());
 
                 return response()->json(['success' => false, 'message' => 'Failed to sync data'], 500);
+            } catch (\Symfony\Component\HttpKernel\Exception\HttpExceptionInterface $e) {
+                // A deliberate refusal (the E2EE guard's 422) is the answer, not a server fault:
+                // the catch-all below used to turn it into a 500 "Failed to sync data".
+                throw $e;
             } catch (\Exception $e) {
                 Log::error('BulkCreate failed: '.$e->getMessage(), ['trace' => $e->getTraceAsString()]);
 

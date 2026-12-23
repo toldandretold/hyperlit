@@ -2,6 +2,7 @@
 
 namespace App\Http\Middleware;
 
+use App\Services\Security\SecurityEvent;
 use Closure;
 use Illuminate\Http\Request;
 use Symfony\Component\HttpFoundation\Response;
@@ -21,6 +22,10 @@ class RequireAdminPage
     {
         $user = $request->user();
         if (! $user || ! $user->isAdmin()) {
+            SecurityEvent::record(SecurityEvent::ACCESS_ADMIN_DENIED, [
+                'surface' => 'page',
+                'uri' => $request->path(),
+            ]);
             abort(404);
         }
 

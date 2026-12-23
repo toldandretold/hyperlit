@@ -59,6 +59,12 @@ class McpOptionalAuth
         }
 
         if ($request->bearerToken() !== null) {
+            \App\Services\Security\SecurityEvent::record(\App\Services\Security\SecurityEvent::TOKEN_INVALID_BEARER, [
+                'method' => $request->method(),
+                'uri' => $request->path(),
+                'token_prefix' => substr((string) $request->bearerToken(), 0, 6) . '...',
+            ]);
+
             return response()->json([
                 'success' => false,
                 'message' => 'Unauthenticated: the bearer token is invalid, expired, or revoked.',

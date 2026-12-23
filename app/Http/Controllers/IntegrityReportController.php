@@ -82,6 +82,11 @@ class IntegrityReportController extends Controller
             'serverError.message' => 'nullable|string|max:2000',
         ]);
 
+        \App\Services\Security\SecurityEvent::record(\App\Services\Security\SecurityEvent::INTEGRITY_REPORT, [
+            'trigger' => $data['trigger'] ?? null,
+            'mismatches' => count($data['mismatches'] ?? []),
+        ], $data['bookId']);
+
         $user = Auth::user();
         $data['userId'] = $user?->id;
         $data['userName'] = $user?->name ?? 'anonymous';
@@ -382,7 +387,10 @@ class IntegrityReportController extends Controller
     private function grepLaravelLog(string $bookId, int $limit): array
     {
         try {
-            $path = storage_path('logs/laravel.log');
+            // Daily rotation writes laravel-YYYY-MM-DD.log; the single channel writes laravel.log.
+            $dated = glob(storage_path('logs/laravel-*.log')) ?: [];
+            rsort($dated);
+            $path = $dated[0] ?? storage_path('logs/laravel.log');
 
             if (! is_file($path) || ! is_readable($path)) {
                 return [];
@@ -391,7 +399,7 @@ class IntegrityReportController extends Controller
             $escaped = escapeshellarg($bookId);
             $limit = max(1, (int) $limit);
             $lines = [];
-            exec("grep {$escaped} {$path} | tail -n {$limit}", $lines);
+            exec('grep ' . $escaped . ' ' . escapeshellarg($path) . " | tail -n {$limit}", $lines);
 
             return array_map(fn ($line) => mb_substr($line, 0, 500), $lines);
         } catch (\Throwable $e) {

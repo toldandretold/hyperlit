@@ -13,6 +13,7 @@ use App\Services\E2ee\EncryptedBookGuard;
 use App\Services\Security\NodeHtmlSanitizer;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\Auth;
+use App\Services\Security\SecurityEvent;
 use Illuminate\Support\Facades\Log;
 
 class DbNodeController extends Controller
@@ -101,7 +102,9 @@ class DbNodeController extends Controller
                     'book' => $bookId,
                     'user' => $user->name,
                     'reason' => 'book_not_owned',
+                    'ip' => $request->ip(),
                 ]);
+                SecurityEvent::record(SecurityEvent::ACCESS_BOOK_DENIED, ['op' => 'write', 'reason' => 'book_not_owned'], (string) $bookId);
 
                 return false;
             }
@@ -128,7 +131,10 @@ class DbNodeController extends Controller
                 Log::warning('Book access denied for anonymous user', [
                     'book' => $bookId,
                     'reason' => 'book_not_owned_by_token',
+                    'ip' => $request->ip(),
+                    'token_prefix' => $anonymousToken ? substr($anonymousToken, 0, 8).'...' : null,
                 ]);
+                SecurityEvent::record(SecurityEvent::ACCESS_BOOK_DENIED, ['op' => 'write', 'reason' => 'book_not_owned_by_token'], (string) $bookId);
 
                 return false;
             }
@@ -946,6 +952,13 @@ class DbNodeController extends Controller
                         'after' => $afterCount,
                         'delta' => $delta,
                     ]);
+                    // Nothing used to read this tripwire; now it lands in the digest.
+                    SecurityEvent::record(SecurityEvent::SYNC_SUSPICIOUS, [
+                        'before' => $beforeCount,
+                        'after' => $afterCount,
+                        'delta' => $delta,
+                        'deleted' => $totalDeleted,
+                    ], (string) $bookId);
                 }
 
                 // Update preview_nodes for sub-books (best-effort, don't fail the request)
@@ -1131,6 +1144,10 @@ class DbNodeController extends Controller
             'victims' => $victims->toArray(),
         ]);
         if ($skipped->isNotEmpty()) {
+            SecurityEvent::record(SecurityEvent::SYNC_DELETE_IDENTITY_MISMATCH, [
+                'skipped' => $skipped->count(),
+                'requested' => count($items),
+            ], (string) $bookId);
             Log::channel('sync_audit')->warning('DELETE_SKIPPED_IDENTITY_MISMATCH', [
                 'book' => $bookId,
                 'skipped' => $skipped->toArray(),

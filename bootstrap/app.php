@@ -95,6 +95,26 @@ return Application::configure(basePath: dirname(__DIR__))
     ->withExceptions(function (Exceptions $exceptions) {
         // Global exception handler for consistent API error responses
         $exceptions->render(function (Throwable $e, \Illuminate\Http\Request $request) {
+            // Security event log (deploy/security/README.md §8). Both exceptions are on
+            // Laravel's internal don't-report list, so render is the one place that sees
+            // every occurrence. Recording never throws and never changes the response.
+            if ($e instanceof \Illuminate\Http\Exceptions\ThrottleRequestsException) {
+                \App\Services\Security\SecurityEvent::record(
+                    $request->is('api/login', 'login')
+                        ? \App\Services\Security\SecurityEvent::AUTH_LOCKOUT
+                        : \App\Services\Security\SecurityEvent::RATELIMIT_HIT,
+                    ['method' => $request->method(), 'uri' => $request->path()],
+                );
+            } elseif ($e instanceof \Illuminate\Auth\AuthenticationException && $request->bearerToken()) {
+                // A bearer token was PRESENTED and refused (invalid / expired / revoked) —
+                // token stuffing looks like this. A plain logged-out SPA call has no bearer.
+                \App\Services\Security\SecurityEvent::record(\App\Services\Security\SecurityEvent::TOKEN_INVALID_BEARER, [
+                    'method' => $request->method(),
+                    'uri' => $request->path(),
+                    'token_prefix' => substr((string) $request->bearerToken(), 0, 6) . '...',
+                ]);
+            }
+
             // Only handle API/JSON requests
             if ($request->expectsJson() || $request->is('api/*')) {
                 $status = 500;

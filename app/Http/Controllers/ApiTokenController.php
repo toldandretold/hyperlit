@@ -58,6 +58,13 @@ class ApiTokenController extends Controller
             $expiresAt
         );
 
+        \App\Services\Security\SecurityEvent::record(\App\Services\Security\SecurityEvent::TOKEN_MINTED, [
+            'name' => $token->accessToken->name,
+            'abilities' => $token->accessToken->abilities,
+            'pat_id' => $token->accessToken->id,
+            'expires_at' => $token->accessToken->expires_at?->toIso8601String(),
+        ]);
+
         return response()->json([
             'success' => true,
             // Shown once — the client must copy it now.
@@ -80,6 +87,10 @@ class ApiTokenController extends Controller
         if (! $deleted) {
             return response()->json(['success' => false, 'message' => 'Token not found'], 404);
         }
+
+        \App\Services\Security\SecurityEvent::record(\App\Services\Security\SecurityEvent::TOKEN_REVOKED, [
+            'pat_id' => $tokenId,
+        ]);
 
         return response()->json(['success' => true]);
     }

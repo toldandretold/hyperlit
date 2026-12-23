@@ -123,7 +123,7 @@ class EncryptedBookGuard
         if (! $items || ! self::isEncrypted($book)) {
             return;
         }
-        self::assertCiphertextFields($items, $fields);
+        self::assertCiphertextFields($items, $fields, $book);
     }
 
     /**
@@ -133,7 +133,7 @@ class EncryptedBookGuard
      * @param array<int|string, mixed> $items
      * @param string[] $fields
      */
-    public static function assertCiphertextFields(array $items, array $fields): void
+    public static function assertCiphertextFields(array $items, array $fields, ?string $book = null): void
     {
         // Accept both a list of records and a single associative record.
         $records = array_is_list($items) ? $items : [$items];
@@ -148,6 +148,14 @@ class EncryptedBookGuard
                     continue;
                 }
                 if (! self::isCiphertext($value)) {
+                    // A client that should only ever send ciphertext sent plaintext: a bug
+                    // that leaks a private book, or someone probing the boundary. Either way
+                    // it is an alert, recorded before the 422.
+                    \App\Services\Security\SecurityEvent::record(
+                        \App\Services\Security\SecurityEvent::E2EE_PLAINTEXT_REJECTED,
+                        ['field' => $field],
+                        $book,
+                    );
                     throw new HttpException(422, "E2EE violation: plaintext '{$field}' write rejected for encrypted book");
                 }
             }

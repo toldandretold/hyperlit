@@ -3,6 +3,7 @@
 namespace App\Http\Controllers\Auth;
 
 use App\Http\Controllers\Controller;
+use App\Services\Security\SecurityEvent;
 use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\Password;
@@ -35,6 +36,12 @@ class PasswordResetLinkController extends Controller
         $status = Password::sendResetLink(
             $request->only('email')
         );
+
+        SecurityEvent::record(SecurityEvent::AUTH_PASSWORD_RESET_REQUESTED, [
+            'path' => 'web',
+            'requested_email' => mb_substr((string) $request->input('email'), 0, 254),
+            'account_exists' => $status !== Password::INVALID_USER,
+        ]);
 
         return $status == Password::RESET_LINK_SENT
                     ? back()->with('status', __($status))

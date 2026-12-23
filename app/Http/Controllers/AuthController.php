@@ -3,6 +3,7 @@
 namespace App\Http\Controllers;
 
 use App\Models\User;
+use App\Services\Security\SecurityEvent;
 use App\Support\UsernameRules;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\Auth;
@@ -25,6 +26,10 @@ class AuthController extends Controller
         ]);
 
         if (! Auth::attempt($request->only('email', 'password'), true)) {
+            SecurityEvent::record(SecurityEvent::AUTH_LOGIN_FAILED, [
+                'path' => 'api',
+                'attempted_email' => mb_substr((string) $request->input('email'), 0, 254),
+            ]);
             throw ValidationException::withMessages([
                 'email' => ['The provided credentials are incorrect.'],
             ]);
@@ -36,6 +41,11 @@ class AuthController extends Controller
         // deleted" is information a stranger probing emails shouldn't get.
         if (in_array(Auth::user()->status, ['deleting', 'deleted'], true)) {
             Auth::guard('web')->logout();
+            SecurityEvent::record(SecurityEvent::AUTH_LOGIN_FAILED, [
+                'path' => 'api',
+                'reason' => 'account_deleting',
+                'attempted_email' => mb_substr((string) $request->input('email'), 0, 254),
+            ]);
             throw ValidationException::withMessages([
                 'email' => ['The provided credentials are incorrect.'],
             ]);
@@ -543,6 +553,14 @@ class AuthController extends Controller
         // Use SECURITY DEFINER function to look up user by email (bypasses RLS)
         $user = DB::selectOne('SELECT * FROM auth_lookup_user_by_email(?)', [$email]);
 
+        // A takeover precursor. Recorded whether or not the account exists (the response
+        // must not say; the admin-only log may).
+        SecurityEvent::record(SecurityEvent::AUTH_PASSWORD_RESET_REQUESTED, [
+            'path' => 'api',
+            'requested_email' => mb_substr((string) $email, 0, 254),
+            'account_exists' => (bool) $user,
+        ]);
+
         if ($user) {
             // Generate a plain token for the URL and a SHA-256 hash for storage
             $token = hash_hmac('sha256', Str::random(40), config('app.key'));
@@ -674,6 +692,11 @@ class AuthController extends Controller
             }
             throw $e;
         }
+
+        SecurityEvent::record(SecurityEvent::AUTH_EMAIL_CHANGE, [
+            'old_email' => $user->email,
+            'new_email' => mb_substr((string) $newEmail, 0, 254),
+        ]);
 
         // Refresh user model with new email
         $user->email = $newEmail;

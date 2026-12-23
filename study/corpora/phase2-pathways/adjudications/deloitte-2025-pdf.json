@@ -2266,6 +2266,31 @@
             "adjudicated_by": "encryptER",
             "evidenced_at": "2026-12-21T07:25:29+00:00",
             "evidenced_by": "encryptER"
+        },
+        "deloitte-2025-pdf/c74": {
+            "gt_id": "deloitte-2025-pdf/c74",
+            "referenceId": "seq1_Fn1792492071065_0022",
+            "run_id": "20261020_102844_cf4bd589.2",
+            "reference": "details_wrong",
+            "reference_errors": [
+                "year",
+                "pages"
+            ],
+            "reference_correction": null,
+            "supported_scope": "none",
+            "from_other_work": false,
+            "label": "claim_distortion",
+            "cause": null,
+            "note": "nothing at the listed page numbers about governance providing a platform for interdisciplinary oversight... the text does discuss governance of AI systems / \"Advanced digital technologies\" though... but not this sclaim and no were near listed page numbers...",
+            "found_url": null,
+            "reference_exists": true,
+            "source_match": null,
+            "evidence": "\"3.7.2 Regulatory governance instruments and techniques\nMore conventional, social and organisational forms of regulatory governance instruments have\nalso emerged in response to recognition that AI technologies might be utilised in ways that could\nundermine important values, including those explicitly concerned with ensuring that these\ntechnological systems operate in ways that respect human rights. Two are briefly discussed\nhere: human rights impact assessment and algorithmic auditing techniques. 256\n(a) Algorithmic/Human rights impact assessment: Various scholars and organisations have\nproposed various forms of ‘algorithmic impact assessment’ that are, in effect, proposed risk-\nassessment models that are to be applied by those seeking to procure or deploy algorithmic\nsystems in order to identify the human rights, ethical and social implications of their\nproposed systems, and to take steps to ameliorate those concerns in the design and\noperation of algorithmic systems prior to implementation. While various general\" p. 68.",
+            "evidence_locator": null,
+            "adjudicated_at": "2026-12-22T07:57:20+00:00",
+            "adjudicated_by": "encryptER",
+            "evidenced_at": "2026-12-22T07:57:20+00:00",
+            "evidenced_by": "encryptER"
         }
     }
 }

@@ -14,6 +14,7 @@ use App\Services\Notifications\NotificationWriter;
 use App\Services\Security\NodeHtmlSanitizer;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\DB;
+use App\Services\Security\SecurityEvent;
 use Illuminate\Support\Facades\Log;
 use Illuminate\Support\Facades\Auth;
 use Illuminate\Support\Facades\Validator;
@@ -68,8 +69,10 @@ class DbHyperlightController extends Controller
             Log::warning('Logged-in user hyperlight access denied', [
                 'user' => $user->name,
                 'creator' => $creator,
-                'reason' => 'not_creator'
+                'reason' => 'not_creator',
+                'ip' => $request->ip(),
             ]);
+            SecurityEvent::record(SecurityEvent::ACCESS_ANNOTATION_DENIED, ['kind' => 'hyperlight', 'reason' => 'not_creator'], $bookId ? (string) $bookId : null);
             return false;
 
         } else {
@@ -82,9 +85,11 @@ class DbHyperlightController extends Controller
             // Validate the token exists in our database
             if (!$this->isValidAnonymousToken($anonymousToken)) {
                 Log::warning('Anonymous user invalid token for hyperlight', [
-                    'token' => $anonymousToken,
-                    'reason' => 'token_not_in_database'
+                    'token_prefix' => substr($anonymousToken, 0, 8) . '...',
+                    'reason' => 'token_not_in_database',
+                    'ip' => $request->ip(),
                 ]);
+                SecurityEvent::record(SecurityEvent::ANON_TOKEN_INVALID, ['kind' => 'hyperlight', 'token_prefix' => substr($anonymousToken, 0, 8) . '...']);
                 return false;
             }
 
@@ -95,7 +100,8 @@ class DbHyperlightController extends Controller
             if ($creatorToken === null) {
                 Log::warning('Legacy hyperlight modification denied - legacy records are read-only', [
                     'book' => $bookId,
-                    'token' => $anonymousToken
+                    'token_prefix' => substr($anonymousToken, 0, 8) . '...',
+                    'ip' => $request->ip(),
                 ]);
                 return false;
             }
@@ -113,10 +119,11 @@ class DbHyperlightController extends Controller
             }
 
             Log::warning('Anonymous user hyperlight access denied', [
-                'token' => $anonymousToken,
-                'creator_token' => $creatorToken,
-                'reason' => 'token_mismatch'
+                'token_prefix' => substr($anonymousToken, 0, 8) . '...',
+                'reason' => 'token_mismatch',
+                'ip' => $request->ip(),
             ]);
+            SecurityEvent::record(SecurityEvent::ACCESS_ANNOTATION_DENIED, ['kind' => 'hyperlight', 'reason' => 'token_mismatch'], $bookId ? (string) $bookId : null);
             return false;
         }
     }
