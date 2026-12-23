@@ -14,6 +14,7 @@ use App\Mail\SecurityAlertMail;
 use App\Services\E2ee\EncryptedBookGuard;
 use App\Services\Security\SecurityEvent;
 use App\Services\Security\UrlGuard;
+use App\Services\Security\VerifiedCrawler;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Mail;
 use Illuminate\Support\Str;
@@ -35,7 +36,23 @@ beforeEach(function () {
 
 afterEach(function () {
     UrlGuard::resolveHostUsing(null);
+    VerifiedCrawler::resolveUsing(null, null);
 });
+
+function seedHoppingAnonSession(): string
+{
+    $token = Str::uuid()->toString();
+    DB::table('anonymous_sessions')->insert([
+        'token' => $token,
+        'created_at' => now(),
+        'last_used_at' => now(),
+        'ip_address' => '207.46.13.63',
+        'ip_change_count' => 5,
+        'last_ip_change_at' => now(),
+    ]);
+
+    return $token;
+}
 
 test('the app database role has no privileges on the trail at all', function () {
     $appUser = config('database.connections.pgsql.username');
@@ -282,4 +299,46 @@ test('a noisy type never mails', function () {
     $this->postJson('/api/login', ['email' => $user->email, 'password' => 'nope']);
 
     Mail::assertNothingSent();
+});
+
+test('a verified crawler tripping the IP-hop rule is recorded but NOT mailed (Bingbot, 2026-12-23)', function () {
+    // The test client's IP is 127.0.0.1; pretend its PTR is a Bing crawler that resolves back.
+    VerifiedCrawler::resolveUsing(
+        fn (string $ip) => $ip === '127.0.0.1' ? 'msnbot-127-0-0-1.search.msn.com' : false,
+        fn (string $host) => $host === 'msnbot-127-0-0-1.search.msn.com' ? ['127.0.0.1'] : [],
+    );
+
+    $this->withCredentials()->withUnencryptedCookie('anon_token', seedHoppingAnonSession())
+        ->getJson('/api/my-imports')->assertStatus(401);
+
+    $row = securityRows(SecurityEvent::ANON_TOKEN_THEFT)->sole();
+    expect(json_decode($row->context, true)['verified_crawler'])->toBeTrue();
+    Mail::assertNothingSent();
+});
+
+test('a PTR claiming a crawler domain that does not resolve back still alerts', function () {
+    // Anyone can set their own PTR to crawl.googlebot.com; only Google controls the forward record.
+    VerifiedCrawler::resolveUsing(
+        fn (string $ip) => 'crawl-66-249-66-1.googlebot.com',
+        fn (string $host) => ['66.249.66.1'],
+    );
+
+    $this->withCredentials()->withUnencryptedCookie('anon_token', seedHoppingAnonSession())
+        ->getJson('/api/my-imports')->assertStatus(401);
+
+    expect(json_decode(securityRows(SecurityEvent::ANON_TOKEN_THEFT)->sole()->context, true)['verified_crawler'])->toBeFalse();
+    Mail::assertSent(SecurityAlertMail::class, 1);
+});
+
+test('crawler domains are matched as suffixes with a dot, not as substrings', function () {
+    VerifiedCrawler::resolveUsing(fn () => 'evilgooglebot.com', fn () => ['198.51.100.1']);
+    expect(VerifiedCrawler::is('198.51.100.1'))->toBeFalse();
+
+    VerifiedCrawler::resolveUsing(fn () => 'googlebot.com.attacker.test', fn () => ['198.51.100.2']);
+    expect(VerifiedCrawler::is('198.51.100.2'))->toBeFalse();
+
+    VerifiedCrawler::resolveUsing(fn () => 'crawl-66-249-66-1.googlebot.com.', fn () => ['66.249.66.1']);
+    expect(VerifiedCrawler::is('66.249.66.1'))->toBeTrue();
+
+    expect(VerifiedCrawler::is('not-an-ip'))->toBeFalse();
 });

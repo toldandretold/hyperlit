@@ -108,7 +108,11 @@ final class SecurityEvent
     /** Re-entrancy guard: a failure inside record() must never record again. */
     private static bool $recording = false;
 
-    public static function record(string $type, array $context = [], ?string $book = null): void
+    /**
+     * @param  bool  $alert  false = record but never mail, for an ALERT type whose caller has
+     *                       established this occurrence is benign (e.g. a verified crawler).
+     */
+    public static function record(string $type, array $context = [], ?string $book = null, bool $alert = true): void
     {
         if (self::$recording) {
             return;
@@ -145,7 +149,7 @@ final class SecurityEvent
                 Cache::put($key, $id, self::DEDUPE_SECONDS);
             }
 
-            if (in_array($type, self::ALERT_TYPES, true)
+            if ($alert && in_array($type, self::ALERT_TYPES, true)
                 && Cache::add('security_alert:' . $type, 1, self::ALERT_WINDOW_SECONDS)) {
                 Mail::sendNow(new SecurityAlertMail([
                     'type' => $type,

@@ -5,6 +5,7 @@ namespace App\Http\Middleware;
 use Closure;
 use Illuminate\Support\Facades\Auth;
 use App\Services\Security\SecurityEvent;
+use App\Services\Security\VerifiedCrawler;
 use Illuminate\Support\Facades\Log;
 use App\Models\AnonymousSession;
 
@@ -98,12 +99,17 @@ class RequireAuthor
                     'previous_ip' => $storedIp,
                     'current_ip' => $currentIp
                 ]);
+                // Bingbot replays one cookie across its crawler fleet, so a verified search
+                // crawler trips this rule daily. Still recorded (visible in the digest),
+                // just not mailed. Rare path, so the DNS check costs normal traffic nothing.
+                $crawler = VerifiedCrawler::is($currentIp);
                 SecurityEvent::record(SecurityEvent::ANON_TOKEN_THEFT, [
                     'token_prefix' => substr($token, 0, 8) . '...',
                     'ip_change_count' => $ipChangeCount,
                     'previous_ip' => $storedIp,
                     'current_ip' => $currentIp,
-                ]);
+                    'verified_crawler' => $crawler,
+                ], null, alert: ! $crawler);
                 return ['valid' => false, 'reason' => 'ip_abuse'];
             }
 
