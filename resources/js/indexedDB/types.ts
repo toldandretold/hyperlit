@@ -501,7 +501,10 @@ export type QueueForSyncFn = <S extends SyncStore>(
 // 'stale' is TERMINAL: a batch the server rejected as out-of-date (409 STALE_DATA).
 // retryFailedBatches only replays 'pending' | 'failed', so 'stale' parks the batch
 // permanently instead of letting it re-POST → 409 → re-POST on every page load.
-export type HistoryLogStatus = 'pending' | 'synced' | 'failed' | 'stale';
+// 'forbidden' is TERMINAL for the same reason: the server refused the write (403 —
+// this browser may not edit the book), so replaying it can only 403 again, and as a
+// 'failed' row it used to block the replay of every batch queued behind it.
+export type HistoryLogStatus = 'pending' | 'synced' | 'failed' | 'stale' | 'forbidden';
 
 /** A row in the `historyLog` store. Key: id (autoIncrement). */
 export interface HistoryLogEntry {

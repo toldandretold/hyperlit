@@ -2,7 +2,7 @@
 
 # Full-stack data map — Hyperlit
 
-**MarkdownDB** schema v28 · 2117 functions in 438 modules · 10 object stores · 10 PG tables · 4408 edges
+**MarkdownDB** schema v28 · 2119 functions in 439 modules · 10 object stores · 10 PG tables · 4410 edges
 
 Data moves DOM (bottom) → functions → IndexedDB object stores → PostgreSQL tables (top), via JS here and PHP at the API seam. Interactive (collapse/expand by module): `visualisation/generated/full-stack-data-map.html`.
 
@@ -1465,6 +1465,8 @@ Data moves DOM (bottom) → functions → IndexedDB object stores → PostgreSQL
 | `syncIndexedDBtoPostgreSQL` | `indexedDB/serverSync/push` | — | — | read | — |
 | `runSerializedPerKey` | `indexedDB/syncQueue/bookSyncChain` | — | — | — | — |
 | `filterFreshNodesForBook` | `indexedDB/syncQueue/freshNodeFilter` | — | — | — | — |
+| `__resetHealSyncGateForTests` | `indexedDB/syncQueue/healSyncGate` | — | — | — | — |
+| `mayPushHeal` | `indexedDB/syncQueue/healSyncGate` | — | — | — | — |
 | `__resetSyncConcurrencyStateForTests` | `indexedDB/syncQueue/master` | — | — | — | — |
 | `executeSyncPayload` | `indexedDB/syncQueue/master` | — | — | read | `↑route:/api/db/unified-sync` |
 | `getMasterSyncInFlight` | `indexedDB/syncQueue/master` | — | — | — | — |
@@ -2130,7 +2132,7 @@ Data moves DOM (bottom) → functions → IndexedDB object stores → PostgreSQL
 
 ## Import cycles & dynamic imports
 
-**Static-import cycles (TDZ crash risk): 0** · cycles masked by a dynamic import: 6 · dynamic cycle-breakers (debt): 7 · lazy-loads (code-split): 323
+**Static-import cycles (TDZ crash risk): 0** · cycles masked by a dynamic import: 6 · dynamic cycle-breakers (debt): 7 · lazy-loads (code-split): 324
 
 Only *static-import* rings can crash with a TDZ "Cannot access X before initialization". A **cycle-breaker** is a back-edge deferred to runtime with `await import()` because a static import there would form a ring — so it does not crash, but the **masked cycle** is still real coupling debt (a bidirectional dependency that ideally becomes one-way via events/DI). A **lazy-load** is a dynamic import with no cycle (genuine code-splitting — the JS-loading-optimisation surface).
 
@@ -2294,6 +2296,7 @@ These are acyclic *only* because a back-edge is deferred with `await import()`; 
 - `editToolbar/index` → `footnotes/footnoteInserter`
 - `footnotes/FootnoteNumberingService` → `indexedDB/core/connection`
 - `footnotes/FootnoteNumberingService` → `indexedDB/nodes/batch`
+- `footnotes/FootnoteNumberingService` → `indexedDB/syncQueue/healSyncGate`
 - `footnotes/FootnoteNumberingService` → `indexedDB/syncQueue/queue`
 - `hypercites/deletion` → `hyperlights/index`
 - `hyperlights/createHighlight` → `components/toast/toast`

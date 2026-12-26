@@ -13,6 +13,7 @@ import { syncFirstNodeToTitle, updateBookTimestamp } from '../core/library';
 import { debounce } from '../../utilities/debounce';
 import { withPending } from '../../utilities/operationState';
 import { queueForSync } from '../syncQueue/queue';
+import { mayPushHeal } from '../syncQueue/healSyncGate';
 import { reportIntegrityFailure } from '../../integrity/reporter';
 import { INLINE_SKIP_TAGS, isImageNodeElement } from '../../utilities/blockElements';
 // Pure helper extracted so the DOM-walk + fallback chain can be unit-tested
@@ -449,7 +450,11 @@ export async function batchUpdateIndexedDBRecords(recordsToProcess: BatchRecord[
         // Skip both timestamp update and queueForSync if skipHistory is true
         // (for automatic operations like marker restoration during page load)
         // This prevents spurious syncs that could trigger 409 stale data errors
-        if (!options.skipHistory) {
+        // A read-mode heal (the default source) is pushed only for a book this browser
+        // may edit. For anyone else it stays local: no timestamp bump, no queued sync —
+        // the server would 403 it, and the failed batch would block the retry queue.
+        const pushToServer = (options.source ?? 'heal') === 'edit' || await mayPushHeal(bookId);
+        if (!options.skipHistory && pushToServer) {
           await updateBookTimestamp(bookId);
           allSavedNodes.forEach((chunk) => {
             const originalChunk = originalNodeStates.get(chunk.startLine);

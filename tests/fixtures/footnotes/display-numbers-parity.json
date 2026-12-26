@@ -1,0 +1,55 @@
+{
+  "_doc": "ONE footnote display-number rule, three implementations. The browser's footnotes/footnoteCache.ts buildFootnoteMap + footnoteDom.ts applyFootnoteMapToStoredHTML is the reference; App\\Services\\Footnotes\\FootnoteDisplayNumbers (PHP, the backfill + JATS) and app/Python/digestion/finalize/footnote_display_numbers.py (every import lane) must agree with it on every case here. Rule: nodes in startLine order, each node's `footnotes` array in order, first occurrence of an id wins; a marker that is non-empty, not '?' and not all digits is KEPT and does not advance the counter; everything else is numbered 1, 2, 3...",
+  "cases": [
+    {
+      "name": "definition order rewritten to reference order (the Lenin shape)",
+      "nodes": [
+        {"startLine": 100, "footnotes": [{"id": "FnA", "marker": "1"}], "content": "<p id=\"100\">One<sup class=\"footnote-ref\" fn-count-id=\"1\" id=\"FnA\">1</sup></p>"},
+        {"startLine": 200, "footnotes": [{"id": "FnX", "marker": "146"}, {"id": "FnY", "marker": "147"}], "content": "<p id=\"200\">Lassalleans<sup class=\"footnote-ref\" fn-count-id=\"146\" id=\"FnX\">146</sup> and Guesdists<sup class=\"footnote-ref\" fn-count-id=\"147\" id=\"FnY\">147</sup></p>"},
+        {"startLine": 300, "footnotes": [{"id": "FnB", "marker": "2"}], "content": "<p id=\"300\">Two<sup class=\"footnote-ref\" fn-count-id=\"2\" id=\"FnB\">2</sup></p>"}
+      ],
+      "expectedMap": {"FnA": 1, "FnX": 2, "FnY": 3, "FnB": 4},
+      "expectedContents": [
+        "<p id=\"100\">One<sup class=\"footnote-ref\" fn-count-id=\"1\" id=\"FnA\">1</sup></p>",
+        "<p id=\"200\">Lassalleans<sup class=\"footnote-ref\" fn-count-id=\"2\" id=\"FnX\">2</sup> and Guesdists<sup class=\"footnote-ref\" fn-count-id=\"3\" id=\"FnY\">3</sup></p>",
+        "<p id=\"300\">Two<sup class=\"footnote-ref\" fn-count-id=\"4\" id=\"FnB\">4</sup></p>"
+      ]
+    },
+    {
+      "name": "symbolic markers are kept and do not advance the counter; '?' and empty are numbered",
+      "nodes": [
+        {"startLine": 100, "footnotes": [{"id": "FnS", "marker": "*"}, {"id": "FnQ", "marker": "?"}], "content": "<p id=\"100\">a<sup class=\"footnote-ref\" fn-count-id=\"*\" id=\"FnS\">*</sup>b<sup class=\"footnote-ref\" fn-count-id=\"?\" id=\"FnQ\">?</sup></p>"},
+        {"startLine": 200, "footnotes": [{"id": "FnD", "marker": "†"}, {"id": "FnL", "marker": "23a"}, {"id": "FnE", "marker": ""}], "content": "<p id=\"200\">c<sup class=\"footnote-ref\" fn-count-id=\"†\" id=\"FnD\">†</sup>d<sup class=\"footnote-ref\" fn-count-id=\"23a\" id=\"FnL\">23a</sup>e<sup class=\"footnote-ref\" fn-count-id=\"\" id=\"FnE\"></sup></p>"}
+      ],
+      "expectedMap": {"FnS": "*", "FnQ": 1, "FnD": "†", "FnL": "23a", "FnE": 2},
+      "expectedContents": [
+        "<p id=\"100\">a<sup class=\"footnote-ref\" fn-count-id=\"*\" id=\"FnS\">*</sup>b<sup class=\"footnote-ref\" fn-count-id=\"1\" id=\"FnQ\">1</sup></p>",
+        "<p id=\"200\">c<sup class=\"footnote-ref\" fn-count-id=\"†\" id=\"FnD\">†</sup>d<sup class=\"footnote-ref\" fn-count-id=\"23a\" id=\"FnL\">23a</sup>e<sup class=\"footnote-ref\" fn-count-id=\"2\" id=\"FnE\">2</sup></p>"
+      ]
+    },
+    {
+      "name": "a repeated reference keeps its first number; legacy string ids and the old <a> format",
+      "nodes": [
+        {"startLine": 100, "footnotes": ["FnA", {"id": "FnB", "marker": "9"}], "content": "<p id=\"100\">x<sup fn-count-id=\"5\" id=\"FnAref\"><a class=\"footnote-ref\" href=\"#FnA\">5</a></sup>y<sup class=\"footnote-ref\" fn-count-id=\"9\" id=\"FnB\">9</sup></p>"},
+        {"startLine": 200, "footnotes": [{"id": "FnA", "marker": "5"}], "content": "<p id=\"200\">again<sup fn-count-id=\"5\"><a class=\"footnote-ref\" href=\"#FnA\">5</a></sup></p>"}
+      ],
+      "expectedMap": {"FnA": 1, "FnB": 2},
+      "expectedContents": [
+        "<p id=\"100\">x<sup fn-count-id=\"1\" id=\"FnAref\"><a class=\"footnote-ref\" href=\"#FnA\">1</a></sup>y<sup class=\"footnote-ref\" fn-count-id=\"2\" id=\"FnB\">2</sup></p>",
+        "<p id=\"200\">again<sup fn-count-id=\"1\"><a class=\"footnote-ref\" href=\"#FnA\">1</a></sup></p>"
+      ]
+    },
+    {
+      "name": "order is by numeric startLine, not string order; an already-correct book is untouched",
+      "nodes": [
+        {"startLine": "1000", "footnotes": [{"id": "FnLate", "marker": "2"}], "content": "<p id=\"1000\">late<sup class=\"footnote-ref\" fn-count-id=\"2\" id=\"FnLate\">2</sup></p>"},
+        {"startLine": "200.5", "footnotes": [{"id": "FnEarly", "marker": "1"}], "content": "<p id=\"200.5\">early<sup class=\"footnote-ref\" fn-count-id=\"1\" id=\"FnEarly\">1</sup></p>"}
+      ],
+      "expectedMap": {"FnEarly": 1, "FnLate": 2},
+      "expectedContents": [
+        "<p id=\"1000\">late<sup class=\"footnote-ref\" fn-count-id=\"2\" id=\"FnLate\">2</sup></p>",
+        "<p id=\"200.5\">early<sup class=\"footnote-ref\" fn-count-id=\"1\" id=\"FnEarly\">1</sup></p>"
+      ]
+    }
+  ]
+}

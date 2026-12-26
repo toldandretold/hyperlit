@@ -2291,6 +2291,52 @@
             "adjudicated_by": "encryptER",
             "evidenced_at": "2026-12-22T07:57:20+00:00",
             "evidenced_by": "encryptER"
+        },
+        "deloitte-2025-pdf/c75": {
+            "gt_id": "deloitte-2025-pdf/c75",
+            "referenceId": "seq1_Fn1792492071065_0023",
+            "run_id": "20261020_102844_cf4bd589.2",
+            "reference": "details_wrong",
+            "reference_errors": [
+                "volume_issue"
+            ],
+            "reference_correction": "wrong volume... noted in gov review",
+            "supported_scope": "whole_claim",
+            "from_other_work": false,
+            "label": "verified_intact",
+            "cause": null,
+            "note": "interpretive, but does largely support the claim at given page range",
+            "found_url": "https://www.ombudsman.gov.au/__data/assets/pdf_file/0022/43528/Report-Centrelinks-automated-debt-raising-and-recovery-system-April-2017.pdf",
+            "reference_exists": true,
+            "source_match": "different_work",
+            "evidence": "\"3.14 Good public administration requires a transparent and open decision making\nprocess that clearly sets out the issues the person needs to address to challenge a\ndecision and the findings of fact on which the decision is based. This principle\ncontinues to apply when decision making is automated.\"  p. 9",
+            "evidence_locator": null,
+            "adjudicated_at": "2026-12-23T08:25:23+00:00",
+            "adjudicated_by": "encryptER",
+            "evidenced_at": "2026-12-23T08:25:23+00:00",
+            "evidenced_by": "encryptER"
+        },
+        "deloitte-2025-pdf/c76": {
+            "gt_id": "deloitte-2025-pdf/c76",
+            "referenceId": "seq1_Fn1792492071065_0024",
+            "run_id": "20261020_102844_cf4bd589.2",
+            "reference": "verified",
+            "reference_errors": [],
+            "reference_correction": null,
+            "supported_scope": "none",
+            "from_other_work": false,
+            "label": "claim_distortion",
+            "cause": null,
+            "note": "Pages discuss discrimination law, not governance of automated decision making",
+            "found_url": null,
+            "reference_exists": true,
+            "source_match": "same_work",
+            "evidence": "\"Conclusion–anti-discrimination laws\n5.123 While there is no obvious evidence that Commonwealth anti-discrimination\nlaws significantly encroach on freedom of religion in Australia, there is nevertheless a\ndegree of community concern, as evidenced by the 2015 religious freedom roundtables\nconvened by the Australian Human Rights Commission (AHRC).146\" p. 152.",
+            "evidence_locator": null,
+            "adjudicated_at": "2026-12-23T08:30:28+00:00",
+            "adjudicated_by": "encryptER",
+            "evidenced_at": "2026-12-23T08:30:28+00:00",
+            "evidenced_by": "encryptER"
         }
     }
 }

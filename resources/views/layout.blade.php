@@ -99,7 +99,14 @@
             var markLeaving = function () { leftAt = Date.now(); };
             window.addEventListener('beforeunload', markLeaving);
             window.addEventListener('pagehide', markLeaving);
-            function onChunkFailure() {
+            // What failed, kept for the console line below. The reload itself
+            // used to be SILENT: an e2e page that healed mid-boot surfaced only as
+            // "Execution context was destroyed" with no hint of which module died
+            // (user-page phase 6, 2026-12-24), and a prod tab that healed left no
+            // trace at all.
+            var lastFailure = '';
+            function onChunkFailure(what) {
+                lastFailure = String(what || 'unknown module');
                 setTimeout(function () {
                     if (leftAt && Date.now() - leftAt < LEAVE_GRACE_MS) return;
                     healChunkError();
@@ -113,6 +120,7 @@
                     sessionStorage.setItem('hl_chunk_reload', String(Date.now()));
                     sessionStorage.setItem('hl_chunk_reload_n', String(readNum('hl_chunk_reload_n') + 1));
                 } catch (e) { /* storage unavailable — still better to reload */ }
+                console.error('[boot] chunk load failed — reloading to heal:', lastFailure);
                 window.location.reload();
             }
             function scheduleRetry(delayMs) {
@@ -173,13 +181,13 @@
             // failed import RESOLVE AS UNDEFINED — downstream code then dies on
             // `Cannot destructure ... from undefined` half-loaded instead of
             // failing loudly. Let the error throw; just schedule the reload.
-            window.addEventListener('vite:preloadError', function () {
-                onChunkFailure();
+            window.addEventListener('vite:preloadError', function (e) {
+                onChunkFailure('preload: ' + ((e && e.payload && e.payload.message) || ''));
             });
             window.addEventListener('unhandledrejection', function (e) {
                 var msg = String((e.reason && e.reason.message) || e.reason || '');
                 if (/Importing a module script failed|dynamically imported module|error loading dynamically imported/i.test(msg)) {
-                    onChunkFailure();
+                    onChunkFailure('import(): ' + msg);
                 }
             });
             // The STATIC graph. Both listeners above see only lazy import()
@@ -194,7 +202,7 @@
             window.addEventListener('error', function (e) {
                 var el = e && e.target;
                 if (el && el.tagName === 'SCRIPT' && el.type === 'module') {
-                    onChunkFailure();
+                    onChunkFailure('static graph of <script type=module src=' + (el.src || '(inline)') + '>');
                 }
             }, true);
         })();

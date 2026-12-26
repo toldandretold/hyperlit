@@ -122,6 +122,16 @@ async function retryFailedBatches() {
           console.warn(`📵 Batch ${log.id} is stale (server newer) — parked, will not retry.`);
           continue;
         }
+        // 403: this browser may not write this book, so the batch can never sync. Park
+        // it as 'forbidden' and KEEP GOING — before this, a refused read-mode footnote
+        // renumber sat here as 'failed' and the `break` below stopped every later batch
+        // (an owner's real offline edits included) from ever replaying.
+        if (error?.status === 403) {
+          log.status = "forbidden";
+          await updateHistoryLog(log);
+          verbose.content(`Batch ${log.id} refused (403) — parked, will not retry`, 'pageLoad/onlineRetry.ts');
+          continue;
+        }
         verbose.content(`Retry for batch ${log.id} failed`, 'initializePage.js', error);
         break;
       }

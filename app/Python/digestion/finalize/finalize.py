@@ -16,6 +16,7 @@ from shared.refkeys import is_likely_reference
 from shared.sanitize import sanitize_html
 from shared.pipeline_base import DocPass
 from digestion._doc_shared import emit_progress
+from digestion.finalize.footnote_display_numbers import align_nodes as align_footnote_display_numbers
 
 
 def _latex_to_readable(payload):
@@ -494,6 +495,16 @@ class GenerateNodeChunks(DocPass):
                 "type": node.name if hasattr(node, 'name') else 'p'
             }
             node_chunks_data.append(node_object)
+
+        # Store the numbers the reader's browser will compute (reference order), or every
+        # reader renumbers this book on load and tries to sync it. One rule, three
+        # implementations: see footnote_display_numbers.py.
+        aligned = align_footnote_display_numbers(
+            node_chunks_data,
+            plain_text_of=lambda html: node_plain_text(BeautifulSoup(html, 'html.parser')),
+        )
+        if aligned:
+            print(f"  \U0001F522 Aligned footnote numbers to reference order in {aligned} node(s)")
 
         ctx.node_chunks_data = node_chunks_data
 

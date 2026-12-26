@@ -743,10 +743,13 @@ async function syncItemsForBook(bookId: BookId, bookItems: Map<string, SyncQueue
     // re-POSTing this batch will 409 forever. Mark it 'stale' so retryFailedBatches
     // skips it on the next boot (instead of 'failed', which it would replay).
     const isStale = (error as { code?: string }).code === 'STALE_DATA';
+    // 403 is terminal too: this browser may not write this book, so a replay can only
+    // 403 again (and a 'failed' row would head-of-line-block retryFailedBatches).
+    const isForbidden = (error as { status?: number }).status === 403;
     if (logEntry) {
-      logEntry.status = isStale ? "stale" : "failed";
+      logEntry.status = isStale ? "stale" : isForbidden ? "forbidden" : "failed";
       await updateHistoryLog(logEntry);
-      log.error(`Sync ${isStale ? 'rejected as stale' : 'failed'} for batch ${logEntry.id}`, '/indexedDB/syncQueue/master.ts', (error as Error).message);
+      log.error(`Sync ${isStale ? 'rejected as stale' : isForbidden ? 'refused (403)' : 'failed'} for batch ${logEntry.id}`, '/indexedDB/syncQueue/master.ts', (error as Error).message);
     } else {
       log.error(`Non-node sync ${isStale ? 'rejected as stale' : 'failed'}`, '/indexedDB/syncQueue/master.ts', (error as Error).message);
     }

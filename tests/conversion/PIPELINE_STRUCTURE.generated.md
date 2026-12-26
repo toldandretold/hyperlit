@@ -57,6 +57,7 @@ finalAudit/
   source_fidelity.py — Is the converted book what its SOURCE says? For a born-digital source we hold page by pa…
 finalize/
   finalize.py — Digestion — FINAL stage
+  footnote_display_numbers.py — The importer's copy of the browser's footnote display-number rule
 footnoteExtraction/
   footnote_passes.py — Digestion — footnote-EXTRACTION DocPasses (whole-document / sectioned strategies + map f…
   footnotes.py — Footnote extraction by strategy (whole-document and sequential)

@@ -95,4 +95,35 @@ describe('retryFailedBatches — stale batch handling', () => {
 
     expect(updateHistoryLog).not.toHaveBeenCalled();
   });
+
+  it("parks a 403 as 'forbidden' and KEEPS GOING — a refused batch must not block the queue", async () => {
+    // The bug: a reader's refused footnote renumber sat as 'failed' and the loop's
+    // `break` stopped every later batch — an owner's real offline edits included —
+    // from ever replaying.
+    const mk = (id, book) => ({
+      id,
+      status: 'failed',
+      bookId: book,
+      payload: {
+        book,
+        updates: { nodes: [{ startLine: '100', content: '<p>x</p>' }], hypercites: [], hyperlights: [], footnotes: [], library: null },
+        deletions: { nodes: [], hypercites: [], hyperlights: [] },
+      },
+    });
+    const refused = mk(11, 'someone-elses-book');
+    const mine = mk(12, 'my-book');
+    openDatabase.mockResolvedValue(fakeDbWith([refused, mine]));
+
+    executeSyncPayload
+      .mockRejectedValueOnce(Object.assign(new Error('forbidden'), { status: 403 }))
+      .mockResolvedValueOnce({ success: true });
+
+    await retryFailedBatches();
+
+    expect(executeSyncPayload).toHaveBeenCalledTimes(2);
+    expect(updateHistoryLog.mock.calls.map(c => [c[0].id, c[0].status])).toEqual([
+      [11, 'forbidden'],
+      [12, 'synced'],
+    ]);
+  });
 });

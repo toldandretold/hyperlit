@@ -304,8 +304,34 @@ export async function assertRegistryHealthy(page, expectedPageType, { timeout = 
   const deadline = Date.now() + timeout;
   let errors = [];
 
+  let navigations = 0;
+
   for (;;) {
-    const status = await getRegistryStatus(page);
+    let status;
+    let stale;
+    try {
+      status = await getRegistryStatus(page);
+      // "Active" is not "working" — see getStaleBindings. A component wired to a
+      // detached node passes every registry check, so it is asserted here, at
+      // the same moment and in the same message as the registry's own verdict.
+      stale = await getStaleBindings(page);
+    } catch (err) {
+      // The page navigated under the probe — in practice the layout's deploy
+      // self-heal reloading after a module failed to load (user-page phase 6,
+      // 2026-12-24, which died here as a bare "Execution context was
+      // destroyed"). A reload is "not up yet", not a verdict: keep polling the
+      // NEW document. Whatever caused the reload is not hidden — the heal logs
+      // "[boot] chunk load failed — reloading to heal: <module>", which the
+      // caller's console gate reports.
+      if (!/Execution context was destroyed|navigat/i.test(String(err?.message))) throw err;
+      navigations++;
+      await page.waitForLoadState('domcontentloaded').catch(() => {});
+      if (Date.now() >= deadline) {
+        errors = [`page kept navigating during the poll (${navigations} navigation(s))`];
+        break;
+      }
+      continue;
+    }
     errors = [];
 
     if (!status) {
@@ -323,10 +349,6 @@ export async function assertRegistryHealthy(page, expectedPageType, { timeout = 
       }
     }
 
-    // "Active" is not "working" — see getStaleBindings. A component wired to a
-    // detached node passes every check above, so it is asserted here, at the
-    // same moment and in the same message as the registry's own verdict.
-    const stale = await getStaleBindings(page);
     if (stale.length > 0) {
       errors.push(
         `Stale listener bindings (component reports ACTIVE but its buttons are dead): `
@@ -340,7 +362,8 @@ export async function assertRegistryHealthy(page, expectedPageType, { timeout = 
     await page.waitForTimeout(250);
   }
 
-  throw new Error(`Registry health check failed (still unhealthy after ${timeout}ms):\n${errors.join('\n')}`);
+  const navNote = navigations > 0 ? ` — the page navigated ${navigations} time(s) during the poll` : '';
+  throw new Error(`Registry health check failed (still unhealthy after ${timeout}ms${navNote}):\n${errors.join('\n')}`);
 }
 
 /**

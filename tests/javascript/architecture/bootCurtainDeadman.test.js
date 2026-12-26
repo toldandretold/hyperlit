@@ -132,6 +132,27 @@ describe('a failed boot cannot leave the curtain up', () => {
     script.remove();
   });
 
+  it('a heal reload SAYS what failed — it is never silent', () => {
+    // A silent heal surfaced in e2e as "Execution context was destroyed" with
+    // no clue which module died (user-page phase 6, 2026-12-24), and left no
+    // trace at all in a prod tab. The line names the failing script.
+    mountCurtain();
+    vi.spyOn(window.location, 'reload').mockImplementation(() => {});
+    new Function(healScript)();
+
+    const script = document.createElement('script');
+    script.type = 'module';
+    script.src = 'https://example.test/resources/js/pageLoad/readerEntry.ts';
+    document.head.appendChild(script);
+    script.dispatchEvent(new Event('error'));
+    settle();
+
+    const lines = console.error.mock.calls.map((c) => c.join(' '));
+    expect(lines.some((l) => l.includes('[boot] chunk load failed — reloading to heal')
+      && l.includes('readerEntry.ts'))).toBe(true);
+    script.remove();
+  });
+
   it('ignores a failed CLASSIC script or image — only the module graph is the app', () => {
     mountCurtain();
     const reload = vi.spyOn(window.location, 'reload').mockImplementation(() => {});

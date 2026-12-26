@@ -147,9 +147,16 @@ async function reconcileStoredFootnoteContent(bookId: BookId, skipStartLines: Se
       log.error('[reconcile] cursor error', 'FootnoteNumberingService.js', e.target?.error);
     };
 
-    tx.oncomplete = () => {
-      for (const { updated, original } of writtenUpdates) {
-        queueForSync('nodes', updated.startLine, 'update', updated, original);
+    tx.oncomplete = async () => {
+      // The local copy is healed either way (keeps the integrity check quiet); the
+      // server only hears about it from a browser that may edit this book.
+      if (writtenUpdates.length > 0) {
+        const { mayPushHeal } = await import('../indexedDB/syncQueue/healSyncGate');
+        if (await mayPushHeal(bookId)) {
+          for (const { updated, original } of writtenUpdates) {
+            queueForSync('nodes', updated.startLine, 'update', updated, original);
+          }
+        }
       }
       resolve(writtenUpdates.length);
     };

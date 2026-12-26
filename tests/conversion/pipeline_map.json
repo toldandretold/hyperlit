@@ -387,6 +387,10 @@
       "band": "backend",
       "role": "FINAL stage — coverage flag · span strip · node generation · emit"
     },
+    "digestion/finalize/footnote_display_numbers.py": {
+      "band": "backend",
+      "role": "store footnote numbers in reference order (the browser's rule; PHP twin + shared parity fixture)"
+    },
     "ingestion/epub/epub_normalizer.py": {
       "band": "frontend",
       "filetype": "epub",

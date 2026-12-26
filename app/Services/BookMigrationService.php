@@ -355,108 +355,16 @@ class BookMigrationService
     }
 
     /**
-     * Renumber all footnotes in a book based on document order (startLine).
+     * Renumber all footnotes in a book to the reader's rule (reference order, kept
+     * symbolic markers). Delegates to the ONE server copy of that rule —
+     * App\Services\Footnotes\FootnoteDisplayNumbers via FootnoteDisplayNumberAligner —
+     * instead of the private counter this used to carry, which numbered *, † and 23a
+     * markers too and never updated nodes.footnotes[].marker, so a migrated book still
+     * disagreed with every reader's browser.
      */
     private function renumberFootnotes(string $bookId): void
     {
-        // Get all nodes with footnotes, ordered by startLine
-        $nodesWithFootnotes = DB::connection('pgsql_admin')->table('nodes')
-            ->where('book', $bookId)
-            ->where(function($q) {
-                $q->where('content', 'like', '%fn-count-id%')
-                  ->orWhere('content', 'like', '%footnote-ref%');
-            })
-            ->orderBy('startLine')
-            ->get();
-
-        if ($nodesWithFootnotes->isEmpty()) {
-            return;
-        }
-
-        // Build footnoteId → displayNumber map in document order
-        $footnoteMap = [];
-        $displayNumber = 1;
-
-        foreach ($nodesWithFootnotes as $node) {
-            $footnotes = $this->extractFootnoteIdsFromHtml($node->content);
-            foreach ($footnotes as $footnote) {
-                $footnoteId = $footnote['id'];
-                if (!isset($footnoteMap[$footnoteId])) {
-                    $footnoteMap[$footnoteId] = $displayNumber++;
-                }
-            }
-        }
-
-        if (empty($footnoteMap)) {
-            return;
-        }
-
-        // Update each node's HTML with correct display numbers
-        foreach ($nodesWithFootnotes as $node) {
-            $updatedContent = $this->updateFootnoteNumbersInHtml($node->content, $footnoteMap);
-
-            if ($updatedContent !== $node->content) {
-                DB::connection('pgsql_admin')->table('nodes')
-                    ->where('book', $bookId)
-                    ->where('startLine', $node->startLine)
-                    ->update([
-                        'content' => $updatedContent,
-                        'updated_at' => now()
-                    ]);
-            }
-        }
-    }
-
-    /**
-     * Update fn-count-id attributes and text content in HTML content
-     */
-    private function updateFootnoteNumbersInHtml(string $html, array $footnoteMap): string
-    {
-        // New format: <sup fn-count-id="X" id="footnoteId" class="footnote-ref">N</sup>
-        $updatedHtml = preg_replace_callback(
-            '/<sup([^>]*)\bid="([^"]*(?:_Fn|Fn)[^"]*)"([^>]*)class="footnote-ref"([^>]*)>(\d+|\?)<\/sup>/i',
-            function($matches) use ($footnoteMap) {
-                $beforeId = $matches[1];
-                $footnoteId = $matches[2];
-                $betweenIdClass = $matches[3];
-                $afterClass = $matches[4];
-                $displayNumber = $matches[5];
-
-                if (isset($footnoteMap[$footnoteId])) {
-                    $newNumber = $footnoteMap[$footnoteId];
-                    $attrs = $beforeId . 'id="' . $footnoteId . '"' . $betweenIdClass . 'class="footnote-ref"' . $afterClass;
-                    // Update fn-count-id attribute
-                    $attrs = preg_replace('/fn-count-id="[^"]*"/', 'fn-count-id="' . $newNumber . '"', $attrs);
-                    return '<sup' . $attrs . '>' . $newNumber . '</sup>';
-                }
-
-                return $matches[0];
-            },
-            $html
-        );
-
-        // Old format fallback: <sup fn-count-id="..."><a ... href="#footnoteId">...</a></sup>
-        $updatedHtml = preg_replace_callback(
-            '/<sup([^>]*fn-count-id="[^"]*"[^>]*)>(\s*<a[^>]*href="#([^"]+)"[^>]*>)[^<]*(<\/a>\s*<\/sup>)/i',
-            function($matches) use ($footnoteMap) {
-                $supAttrs = $matches[1];
-                $aTag = $matches[2];
-                $footnoteId = $matches[3];
-                $closing = $matches[4];
-
-                if (isset($footnoteMap[$footnoteId])) {
-                    $newNumber = $footnoteMap[$footnoteId];
-                    // Update fn-count-id attribute
-                    $supAttrs = preg_replace('/fn-count-id="[^"]*"/', 'fn-count-id="' . $newNumber . '"', $supAttrs);
-                    return '<sup' . $supAttrs . '>' . $aTag . $newNumber . $closing;
-                }
-
-                return $matches[0];
-            },
-            $updatedHtml ?? $html
-        );
-
-        return $updatedHtml ?? $html;
+        app(\App\Services\Footnotes\FootnoteDisplayNumberAligner::class)->alignBook($bookId, true);
     }
 
     /**

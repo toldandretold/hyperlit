@@ -2,11 +2,11 @@
   "meta": {
     "dbName": "MarkdownDB",
     "dbVersion": 28,
-    "fnCount": 2117,
-    "moduleCount": 438,
+    "fnCount": 2119,
+    "moduleCount": 439,
     "storeCount": 10,
     "tableCount": 10,
-    "edgeCount": 4408,
+    "edgeCount": 4410,
     "sources": [
       "exported functions (TS AST)",
       "indexedDB layer + hyperlights/hypercites/divEditor (DOM↔IDB modules)",
@@ -13283,6 +13283,22 @@
       ]
     },
     {
+      "id": "indexedDB/syncQueue/healSyncGate:__resetHealSyncGateForTests",
+      "label": "__resetHealSyncGateForTests",
+      "kind": "fn",
+      "stage": "push",
+      "module": "indexedDB/syncQueue/healSyncGate",
+      "leaf": true
+    },
+    {
+      "id": "indexedDB/syncQueue/healSyncGate:mayPushHeal",
+      "label": "mayPushHeal",
+      "kind": "fn",
+      "stage": "push",
+      "module": "indexedDB/syncQueue/healSyncGate",
+      "leaf": true
+    },
+    {
       "id": "indexedDB/syncQueue/master:__resetSyncConcurrencyStateForTests",
       "label": "__resetSyncConcurrencyStateForTests",
       "kind": "fn",
@@ -22795,6 +22811,16 @@
       "band": "store",
       "fnIds": [
         "indexedDB/syncQueue/freshNodeFilter:filterFreshNodesForBook"
+      ]
+    },
+    {
+      "id": "indexedDB/syncQueue/healSyncGate",
+      "label": "indexedDB/syncQueue/healSyncGate",
+      "stage": "push",
+      "band": "store",
+      "fnIds": [
+        "indexedDB/syncQueue/healSyncGate:__resetHealSyncGateForTests",
+        "indexedDB/syncQueue/healSyncGate:mayPushHeal"
       ]
     },
     {
@@ -37924,6 +37950,12 @@
       "dataPath": true
     },
     {
+      "id": "footnotes/FootnoteNumberingService:rebuildAndRenumber__call__indexedDB/syncQueue/healSyncGate:mayPushHeal",
+      "source": "footnotes/FootnoteNumberingService:rebuildAndRenumber",
+      "target": "indexedDB/syncQueue/healSyncGate:mayPushHeal",
+      "rel": "call"
+    },
+    {
       "id": "footnotes/FootnoteNumberingService:rebuildAndRenumber__call__indexedDB/syncQueue/queue:queueForSync",
       "source": "footnotes/FootnoteNumberingService:rebuildAndRenumber",
       "target": "indexedDB/syncQueue/queue:queueForSync",
@@ -43411,6 +43443,12 @@
       "target": "indexedDB/nodes/read:getNodesFromIndexedDB",
       "rel": "call",
       "dataPath": true
+    },
+    {
+      "id": "indexedDB/nodes/batch:batchUpdateIndexedDBRecords__call__indexedDB/syncQueue/healSyncGate:mayPushHeal",
+      "source": "indexedDB/nodes/batch:batchUpdateIndexedDBRecords",
+      "target": "indexedDB/syncQueue/healSyncGate:mayPushHeal",
+      "rel": "call"
     },
     {
       "id": "indexedDB/nodes/batch:batchUpdateIndexedDBRecords__call__indexedDB/syncQueue/queue:queueForSync",
@@ -55217,6 +55255,11 @@
     },
     {
       "source": "footnotes/FootnoteNumberingService",
+      "target": "indexedDB/syncQueue/healSyncGate",
+      "kind": "lazy"
+    },
+    {
+      "source": "footnotes/FootnoteNumberingService",
       "target": "indexedDB/syncQueue/queue",
       "kind": "lazy"
     },
@@ -56953,6 +56996,11 @@
     {
       "source": "indexedDB/nodes/batch",
       "target": "indexedDB/nodes/read",
+      "kind": "static"
+    },
+    {
+      "source": "indexedDB/nodes/batch",
+      "target": "indexedDB/syncQueue/healSyncGate",
       "kind": "static"
     },
     {
@@ -58721,6 +58769,6 @@
       ]
     ],
     "breakerCount": 7,
-    "lazyCount": 323
+    "lazyCount": 324
   }
 }

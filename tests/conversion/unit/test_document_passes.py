@@ -204,8 +204,11 @@ def test_generate_node_chunks_extracts_refs_and_footnotes(tmp_path):
     assert nodes[0]['id'] == 'bk_1' and nodes[1]['id'] == 'bk_2'
     # citation href extracted
     assert nodes[0]['references'] == ['bib1']
-    # footnote id + marker extracted
+    # footnote id + marker extracted. The marker keeps the PRINTED number; the displayed
+    # sup is stored in reference order (the book's only footnote reads 1), because that is
+    # what the reader's browser computes — see digestion/finalize/footnote_display_numbers.py.
     assert nodes[1]['footnotes'] == [{'id': 'Fn99', 'marker': '3'}]
+    assert 'fn-count-id="1"' in nodes[1]['content']
     # styling classes stripped, functional class kept
     assert 'in-text-citation' in nodes[0]['content']
 

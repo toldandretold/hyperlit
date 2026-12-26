@@ -192,6 +192,8 @@ IMPORT ─ by file extension  (ProcessDocumentImportJob match)
                GenerateNodeChunks (flatten_grouping_wrappers FIRST: one node per direct child, so
                  <article>/<section> wrappers are unwrapped and loose inline runs get a <p> —
                  without it a publisher EPUB is 2 nodes of ~60k chars) ·
+               footnote_display_numbers.py (footnote numbers stored in REFERENCE order — the reader's
+                 rule, parity with footnoteCache.ts + FootnoteDisplayNumbers.php) ·
                sanitize.py → *.jsonl / references.json
                └─ SourceFidelityPass (digestion/finalAudit/source_fidelity.py) — only where the EPUB
                   normaliser left source_witness.json (the marxists.org lane): reads the written

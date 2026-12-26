@@ -35,7 +35,14 @@ export default class SkipSummaryReporter {
     // Only count the FINAL attempt (retries would otherwise double-list).
     if (result.retry < test.retries && test.outcome() !== 'skipped') return;
     const skipAnn = [...result.annotations, ...test.annotations].find((a) => a.type === 'skip' || a.type === 'fixme');
-    const reason = (skipAnn?.description || '(no reason given)').trim();
+    // No skip annotation at all = the test never STARTED: Playwright reports a
+    // test left unrun by an earlier failure in its serial group as "skipped"
+    // with no annotation (a test.skip() always leaves one, even description-
+    // less). Saying "(no reason given)" there read like an unexplained skip to
+    // chase (user-page phase 7 after phase 6 failed, 2026-12-24).
+    const reason = skipAnn
+      ? (skipAnn.description || '(no reason given)').trim()
+      : 'did not run — an earlier test in its serial group failed';
     const project = test.parent?.project()?.name || '?';
     const file = test.location.file.replace(/^.*\/specs\//, '');
     const title = `[${project}] ${file}:${test.location.line} › ${test.title}`;
