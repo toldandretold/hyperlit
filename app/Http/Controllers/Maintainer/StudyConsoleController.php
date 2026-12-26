@@ -99,7 +99,7 @@ class StudyConsoleController extends Controller
             'from_other_work' => ['nullable', 'boolean'],
             'label' => ['required_without:reference', 'nullable', 'string', Rule::in(CorpusManifest::LABELS)],
             'cause' => ['nullable', 'string', Rule::in(AdjudicationStore::CAUSES)],
-            'note' => ['nullable', 'string', 'max:2000'],
+            'note' => ['nullable', 'string', 'max:' . AdjudicationStore::NOTE_MAX_CHARS],
             'found_url' => ['nullable', 'url:http,https', 'max:1000'],
             'reference_exists' => ['nullable', 'boolean'],
             // What the citation ACTUALLY supports — the axis that makes ground truth independent

@@ -16,6 +16,7 @@ import { drainResponse } from '../../utilities/drainResponse';
 import {
   api,
   EVIDENCE_MAX_CHARS,
+  NOTE_MAX_CHARS,
   type Adjudication,
   type BookPayload,
   type BookSummary,
@@ -1921,6 +1922,7 @@ function adjudicationForm(claim: ClaimRow, editing = false): HTMLElement {
   const note = el('textarea', 'st-note') as HTMLTextAreaElement;
   note.placeholder = 'Optional note — your reasoning; saved with the verdict, lands in dataset.csv';
   note.rows = 2;
+  note.maxLength = NOTE_MAX_CHARS;
 
   const evidence = evidenceFields(draft);
 
@@ -2017,6 +2019,20 @@ function adjudicationForm(claim: ClaimRow, editing = false): HTMLElement {
   saveBtn.addEventListener('click', async () => {
     if (!chosenReference || !state.slug) return;
     const real = isRealReference(chosenReference);
+    // The server validates found_url as an http(s) URL; say so here rather than 422 later.
+    const url = foundUrl.value.trim();
+    if (url && !/^https?:\/\/\S+$/i.test(url)) {
+      flash(form, 'Found URL must be a full http(s):// link (no spaces) — fix or clear it.');
+      foundUrl.focus({ preventScroll: true });
+      return;
+    }
+    // maxLength only stops TYPING — a draft restored after reload (or a paste set via .value)
+    // sails past it, so check before sending rather than 422.
+    if (note.value.trim().length > NOTE_MAX_CHARS) {
+      flash(form, `Note is ${note.value.trim().length} characters — the limit is ${NOTE_MAX_CHARS}. Trim it first.`);
+      note.focus({ preventScroll: true });
+      return;
+    }
     form.classList.add('st-busy');
     const { status, data } = await api.adjudicate(state.corpus, state.slug, {
       key: claim.key,

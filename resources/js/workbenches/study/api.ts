@@ -69,6 +69,9 @@ export interface Adjudication {
 /** Cap on quoted evidence — mirrors AdjudicationStore::EVIDENCE_MAX_CHARS. */
 export const EVIDENCE_MAX_CHARS = 1500;
 
+/** Cap on the verdict note — mirrors AdjudicationStore::NOTE_MAX_CHARS. */
+export const NOTE_MAX_CHARS = 10000;
+
 /** Per-book single-citation re-run status (the file StudyCitationRerunJob maintains). */
 export interface RerunStatus {
   status: 'queued' | 'running' | 'completed' | 'failed' | null;

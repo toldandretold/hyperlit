@@ -129,6 +129,13 @@ class AdjudicationStore
     public const EVIDENCE_MAX_CHARS = 1500;
 
     /**
+     * Cap on the reviewer's `note`, in characters — their own reasoning, not quotation, so
+     * it is generous: 2000 refused real notes (deloitte c77) with nothing to trim them to.
+     * Mirrored by the request validation and the form (api.ts NOTE_MAX_CHARS).
+     */
+    public const NOTE_MAX_CHARS = 10000;
+
+    /**
      * Labels whose adjudications are EXPECTED to carry evidence — the scored
      * ones. The non-scored labels (`suspect`, `unverifiable`, `not_a_citation`)
      * are exempt because there is nothing to quote: you never obtained access,

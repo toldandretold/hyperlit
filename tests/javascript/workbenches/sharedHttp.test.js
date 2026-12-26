@@ -70,4 +70,20 @@ describe('workbenches/shared/http', () => {
     fetch.mockResolvedValueOnce(new Response('<html>500</html>', { status: 500 }));
     expect(await postJson('/api/x', {})).toEqual({ status: 500, data: {} });
   });
+  it('postJson folds a Laravel validation 422 into `error` so the console can say why', async () => {
+    ensureCsrfToken.mockResolvedValueOnce('tok');
+    fetch.mockResolvedValueOnce(jsonResponse(422, {
+      message: 'The found url field must be a valid URL.',
+      errors: { found_url: ['The found url field must be a valid URL.'], note: ['The note field must not be greater than 2000 characters.'] },
+    }));
+    const out = await postJson('/api/x', {});
+    expect(out.status).toBe(422);
+    expect(out.data.error).toBe('The found url field must be a valid URL. The note field must not be greater than 2000 characters.');
+  });
+
+  it('postJson leaves an explicit `error` alone', async () => {
+    ensureCsrfToken.mockResolvedValueOnce('tok');
+    fetch.mockResolvedValueOnce(jsonResponse(422, { error: 'corpus frozen', message: 'x' }));
+    expect((await postJson('/api/x', {})).data.error).toBe('corpus frozen');
+  });
 });

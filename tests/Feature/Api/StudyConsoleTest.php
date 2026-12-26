@@ -1046,6 +1046,24 @@ test('over-long evidence is refused rather than silently trimmed', function () {
     ])->assertStatus(422);
 });
 
+test('a long note is accepted up to the cap and refused past it', function () {
+    sconCorpus();
+    $this->loginUser(['is_admin' => true]);
+    $cap = \App\Services\CitationStudy\AdjudicationStore::NOTE_MAX_CHARS;
+
+    $this->postJson('/api/maintainer/study/books/fixture/adjudicate?corpus=contest', [
+        'key' => 'fixture/c01',
+        'label' => 'verified_intact',
+        'note' => str_repeat('n', 2500), // over the old 2000 cap (deloitte c77)
+    ])->assertOk();
+
+    $this->postJson('/api/maintainer/study/books/fixture/adjudicate?corpus=contest', [
+        'key' => 'fixture/c01',
+        'label' => 'verified_intact',
+        'note' => str_repeat('n', $cap + 1),
+    ])->assertStatus(422);
+});
+
 test('the evidence endpoint is admin-only', function () {
     sconCorpus();
     $this->loginUser(['is_admin' => false]);

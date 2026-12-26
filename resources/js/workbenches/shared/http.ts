@@ -42,5 +42,25 @@ export async function postJson<T>(url: string, body: Record<string, unknown>): P
     body: JSON.stringify(body),
   });
   const data = (await res.json().catch(() => ({}))) as T;
-  return { status: res.status, data };
+  return { status: res.status, data: withValidationError(data) as T };
+}
+
+/**
+ * A Laravel validation failure answers 422 `{ message, errors: { field: [msg…] } }`, not the
+ * consoles' `{ error }` — so every workbench that shows `data.error` used to show a bare
+ * "Save failed (422)" with the actual reason (which field, what's wrong) thrown away. Fold
+ * the per-field messages into `error` so a refused write always says why.
+ */
+function withValidationError(data: unknown): unknown {
+  if (!data || typeof data !== 'object') return data;
+  const d = data as { error?: unknown; message?: unknown; errors?: unknown };
+  if (typeof d.error === 'string' && d.error) return data;
+  if (d.errors && typeof d.errors === 'object') {
+    const msgs = Object.values(d.errors as Record<string, unknown>)
+      .flatMap((v) => (Array.isArray(v) ? v : [v]))
+      .filter((m): m is string => typeof m === 'string' && m.length > 0);
+    if (msgs.length) return { ...d, error: msgs.join(' ') };
+  }
+  if (typeof d.message === 'string' && d.message) return { ...d, error: d.message };
+  return data;
 }
