@@ -1,0 +1,7 @@
+# Nothing in the source panel moves after it opens
+
+Moved out of `CLAUDE.md` (2026-12-26). `CLAUDE.md` keeps a short version and points here.
+
+## The rule (review checklist entry)
+
+**Nothing in the source panel moves after it opens** → anything whose availability needs a post-open server answer holds a slot from the first frame (dimmed, e.g. the audiobook / original-PDF buttons — a press explains), lives in the collapsed **Tools** drawer (`toolsDrawer.ts`: AI review, harvester, an admin's reconvert), or is drawn from data the panel already has — the **Versions** row under Download (`versionsSection.ts`) shows its editions pill from the library record's per-viewer `version_hint` (`App\Services\Books\BookVersionsQuery::hint`, re-read every load via `utilities/versionHint.ts`) and Translate as an always-present dimmed pill, and anything that must still arrive late goes LAST in its row; never a section revealed in the open panel (on a content-sized panel — tablets — it grows the panel and drops the action bar). A library-card save swaps the card in place (`editForm.refreshCitationDisplay` + `wireListeners`), never rebuilds the panel or re-runs `startLiveSections`, and never `alert()`s. *Guardrail (e2e, manual — `npm run test:e2e`):* `tests/e2e/specs/sourceContainer/` + `specs/mobile|tablet/source-panel.spec.js` (writes the `test-results/source-panel-audit/` report). Details: `tests/e2e/README.md` §"specs/sourceContainer/".

@@ -1,0 +1,17 @@
+# Connectedness is one score, computed once
+
+Moved out of `CLAUDE.md` (2026-12-26). `CLAUDE.md` keeps a short version and points here.
+
+## The rule (review checklist entry)
+
+**"How connected is this text" has ONE definition** — `App\Services\Connections\ConnectionCountQuery`. A new feed that ranks by connectedness calls it; never re-derive a count locally, and never rank on `library.total_citations` (superseded). *Guardrail (PHP suite, `php artisan test`):* `tests/Feature/Architecture/ConnectionScoreSingleDefinitionTest.php`. Details: §"Connectedness is one score, computed once".
+
+## Details
+
+"Most Connected" / "Most Lit" rank on two `library` columns — `hypercite_connections` and `reference_connections` (+ `total_highlights` for Lit) — written **only** by `App\Services\Connections\ConnectionCountQuery`. That service is the single definition of a docuverse edge: both directions (a hypercite row lives on the CITED book, with the citing side present only as an `↗` inside `citedIN`, so outbound links are invisible unless you expand it); DISTINCT counterpart texts, not raw edges; inbound weighted double; both endpoints public + `has_nodes`; self-loops AND same-real-owner edges dropped (harvested articles all share `AutoVersionResolver::CREATOR` and are exempt, so journal↔journal edges count); sub-books rolled up to their parent; `foundation_source = 'unknown'` is the unresolved sentinel, not a target.
+
+This is a review gate because the bug it replaced was a **fragmentation** bug. The sort was implemented four times and the count three times, each with its own inlined self-citation check, so `total_citations` quietly drifted into "inbound hypercites, `listed = true` books only" while four feeds still called it connectedness — and the harvested journal corpus, minted `listed = false`, was NULL forever. Two more traps that are easy to reintroduce: the recompute must stay **set-based** (it runs inline on a homepage cache miss — a per-book loop there is a latency bomb) and must **not** filter on `listed`; and a score change is invisible until the rendered feed is dropped, because shelf renders are cached as `shelf_{id}_{sort}` synthetic books in `nodes` that nothing else invalidates.
+
+**When touching this, check:** new ranking feeds call `ConnectionCountQuery::sortConnected()` / `sortLit()`; any new write path that creates or removes an edge calls `ConnectionRefresher::refresh([...])` **once per request** (it recomputes, flushes the shelf renders containing those books, and drops the homepage cache) — a batch approve must not flush per mint; connection counts are never accepted from a client payload; and admin-connection recomputes never run inside an open DEFAULT-connection transaction that has locked `library` rows (that is a cross-connection block, not a fast failure — see `DbLibraryController::updateBookStats`).
+
+Guardrail (runs in the PHP suite — `php artisan test`, not vitest): `tests/Feature/Architecture/ConnectionScoreSingleDefinitionTest.php` fails on any `total_citations` reference outside the model/service, any connected/lit sort arm that doesn't delegate, and any reintroduced local `isSelfCitation`. Behaviour is locked by `tests/Feature/Connections/ConnectionCountQueryTest.php` (one test per counting rule) and `tests/Feature/Connections/ConnectedFeedOrderTest.php` (feed order + mint-invalidates-the-render, end to end through the public render endpoint). Backfill / re-run after a weight change: `php artisan library:recompute-connections`.

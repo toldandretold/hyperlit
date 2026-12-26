@@ -1,0 +1,7 @@
+# The journal and shelf import consoles are ONE console over two scopes
+
+Moved out of `CLAUDE.md` (2026-12-26). `CLAUDE.md` keeps a short version and points here.
+
+## The rule (review checklist entry)
+
+**The journal and shelf import consoles are ONE console over two scopes** → anything keyed by "the books this console is working" (a run, the drain count, lint, a new panel) is written once against `App\Services\Conversion\ImportConsoleScope` and served to both: shared markup goes in `resources/views/partials/maintainer/import-console/` (included by both blades, never copied), scope queries live in the scope object (never privately in one controller), a scope-keyed endpoint exists under both `/api/maintainer/journal-import/{slug}/…` and `/api/maintainer/shelf-import/{id}/…`, and `main.ts` never returns early on `boot.shelfId`. The shelf console ran reconvert-all for three months with no progress, drain view or re-press guard because each of those shipped journal-only. A second `reconvert_all` is refused (409) while the first is still DRAINING — the run row reads `completed` hours before the conversions have run. *Guardrails (PHP suite, `php artisan test`):* `tests/Feature/Architecture/ImportConsoleParityTest.php` + the scope-wide cases in `tests/Feature/Api/ShelfImportConsoleTest.php` and `JournalImportConsoleTest.php`. Details: `docs/journal-harvest.md` §"Reconverting a whole corpus after a processor fix".

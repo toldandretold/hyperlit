@@ -1,0 +1,7 @@
+# Node full-text search runs where the GIN index can be used
+
+Moved out of `CLAUDE.md` (2026-12-26). `CLAUDE.md` keeps a short version and points here.
+
+## The rule (review checklist entry)
+
+**Node full-text search runs where the GIN index can be used** → book-scoped full-text (journal / archive / shelf box, owner shelf search, `/u/` search) goes through `SearchService::runBookScopedNodeSearch` on the BYPASSRLS search connection, never a hand-rolled `DB::select` on the default connection. Under RLS the GIN expression indexes are unusable (`ts_match_vq` isn't LEAKPROOF), so every node in scope gets `to_tsvector`'d. A common word hides it, but a word with no match scanned the whole journal twice: 43s on triple-C (prod, 2026-12-06), and the box sat on "Searching..." as if it never answered. Because RLS no longer filters, the caller's book list IS the access gate, and it must already be filtered to what the viewer may read (the owner's custom-shelf branch re-reads `shelf_items` through RLS-subject `library`). *Guardrail (PHP suite, `php artisan test`):* `tests/Feature/Architecture/BookScopedSearchUsesGinTest.php` (EXPLAIN names `nodes_fts_*_idx` on the production connection, plus an RLS control that must not) + the private-member cases in `tests/Feature/Api/ShelfSearchModeTest.php` and `tests/Feature/UserLibrarySearchModesTest.php`; JS: `tests/javascript/search/journalFulltextNoMatch.test.js`.

@@ -1,0 +1,15 @@
+# Rate limiters are named
+
+Moved out of `CLAUDE.md` (2026-12-26). `CLAUDE.md` keeps a short version and points here.
+
+## The rule (review checklist entry)
+
+**Rate limiters are NAMED (or prefixed), never bare `throttle:N,M`** → Laravel's inline throttle keys its hit counter by user/IP ONLY — the route is not in the key — so every inline-throttled route shares ONE counter per user, and ordinary SPA traffic 429s any strict route (a user's FIRST account-deletion POST got "Too Many Attempts"). New throttles use a named limiter (`RateLimiter::for` in AppServiceProvider + `throttle:name`) or the three-arg `throttle:N,M,prefix`. *Guardrail (PHP suite, `php artisan test`):* `tests/Feature/Architecture/NamedRateLimitersTest.php` (baseline of pre-gate debt that may only shrink). Details: §"Rate limiters are named".
+
+## Details
+
+Laravel's inline `throttle:N,M` middleware resolves its bucket key from the authenticated user's id (or domain+IP for guests) and NOTHING route-specific — so every inline-throttled route in the app shares ONE hit counter per user. The numbers differ per route; the counter they consult does not. Consequence: a user's ordinary traffic against generous routes (120/min reads, 60/min search) fills the same bucket a `throttle:5,1` route checks, and the strict route 429s on its FIRST use. This shipped three times before it became a gate: blob-swap polling starved the SPA bucket, import-progress polling 429'd the "email me when done" click, and account deletion's first-ever POST got "Too Many Attempts" after normal sync traffic (caught by the account-deletion e2e, 2026-10-15 — the Feature test couldn't see it because a lone `actingAs` request has no traffic history).
+
+**Rules:** a NEW throttle is either a named limiter — `RateLimiter::for('thing', fn ($r) => Limit::perMinute(N)->by('thing|'.($r->user()?->id ?: $r->ip())))` in `AppServiceProvider` (note the route-distinguishing prefix inside `by()`) + `throttle:thing` — or the inline three-arg form `throttle:N,M,prefix`, whose third argument scopes the bucket. Never bare `throttle:N,M`. Every STRICT route (5–20/min: login, register, password forgot/reset, email resend/change, archive-export build, harvests, conversion-tests, maintainer exports) was scoped 2026-10-16; the ~111 remaining pre-gate inline throttles are pinned in `tests/Feature/Architecture/namedRateLimitersBaseline.php` as visible debt — all generous 60–120/min reads, where the shared bucket is tolerable because the limits are near-identical. Fixing one means deleting its line (the gate fails on stale entries, so the list only shrinks). The baseline is captured under `APP_ENV=testing` — login/register throttle values are env-dependent (`$isLocal` in `routes/api.php`).
+
+Guardrail (runs in the PHP suite — `php artisan test`, not vitest): `tests/Feature/Architecture/NamedRateLimitersTest.php` walks the real route table and fails on any unprefixed inline throttle not in the baseline, naming the route and explaining the shared-bucket mechanism in the failure message.
