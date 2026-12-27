@@ -16,7 +16,10 @@ class SecurityAlertMail extends Mailable
     public function build()
     {
         return $this->to(SecurityEvent::ALERT_RECIPIENT)
+            ->from(SecurityEvent::ALERT_SENDER, 'Hyperlit Security')
             ->subject('[Hyperlit security] ' . $this->data['type'])
-            ->view('emails.security-alert', $this->data);
+            ->view('emails.security-alert')
+            ->text('emails.security-alert-text')
+            ->with($this->data);
     }
 }

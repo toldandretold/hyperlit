@@ -4,6 +4,7 @@ namespace App\Http\Middleware;
 
 use Closure;
 use Illuminate\Support\Facades\Auth;
+use Illuminate\Support\Facades\Cache;
 use App\Services\Security\SecurityEvent;
 use App\Services\Security\VerifiedCrawler;
 use Illuminate\Support\Facades\Log;
@@ -28,7 +29,7 @@ class RequireAuthor
         $anonymousToken = $request->cookie('anon_token');
 
         if ($anonymousToken) {
-            $validationResult = $this->validateTokenWithIp($anonymousToken, $request->ip());
+            $validationResult = $this->validateTokenWithIp($anonymousToken, $request->ip(), $request);
 
             if ($validationResult['valid']) {
                 return $next($request);
@@ -65,7 +66,7 @@ class RequireAuthor
      * - Allows legitimate IP changes (mobile users, VPN) up to a threshold
      * - Invalidates token if too many IP changes occur
      */
-    private function validateTokenWithIp($token, $currentIp)
+    private function validateTokenWithIp($token, $currentIp, $request)
     {
         $session = AnonymousSession::where('token', $token)
             ->where('created_at', '>', now()->subDays(90))
@@ -99,17 +100,26 @@ class RequireAuthor
                     'previous_ip' => $storedIp,
                     'current_ip' => $currentIp
                 ]);
-                // Bingbot replays one cookie across its crawler fleet, so a verified search
-                // crawler trips this rule daily. Still recorded (visible in the digest),
-                // just not mailed. Rare path, so the DNS check costs normal traffic nothing.
-                $crawler = VerifiedCrawler::is($currentIp);
-                SecurityEvent::record(SecurityEvent::ANON_TOKEN_THEFT, [
-                    'token_prefix' => substr($token, 0, 8) . '...',
-                    'ip_change_count' => $ipChangeCount,
-                    'previous_ip' => $storedIp,
-                    'current_ip' => $currentIp,
-                    'verified_crawler' => $crawler,
-                ], null, alert: ! $crawler);
+                // Crawlers that run JS (Googlebot, Bingbot, Meta's link-preview fetcher) pick up
+                // one cookie and replay it across their fleet, so a verified crawler trips this
+                // rule routinely: still recorded (visible in the digest, named), never mailed.
+                // A tripped token is NOT updated, so every later hop trips again; record the
+                // first trip per token per day only. Rare path, so the DNS check costs normal
+                // traffic nothing.
+                if (Cache::add('anon_theft_recorded:' . sha1((string) $token), 1, 86400)) {
+                    $crawler = VerifiedCrawler::identify($currentIp);
+                    SecurityEvent::record(SecurityEvent::ANON_TOKEN_THEFT, [
+                        'token_prefix' => substr($token, 0, 8) . '...',
+                        'ip_change_count' => $ipChangeCount,
+                        'previous_ip' => $storedIp,
+                        'current_ip' => $currentIp,
+                        'verified_crawler' => $crawler !== null,
+                        'crawler' => $crawler,
+                        'method' => $request->method(),
+                        'uri' => $request->path(),
+                        'user_agent' => (string) $request->userAgent(),
+                    ], null, alert: $crawler === null);
+                }
                 return ['valid' => false, 'reason' => 'ip_abuse'];
             }
 

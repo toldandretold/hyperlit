@@ -21,7 +21,10 @@ class SecurityDigestMail extends Mailable
             : "[Hyperlit security] digest — {$total} events";
 
         return $this->to(SecurityEvent::ALERT_RECIPIENT)
+            ->from(SecurityEvent::ALERT_SENDER, 'Hyperlit Security')
             ->subject($subject)
-            ->view('emails.security-digest', $this->report);
+            ->view('emails.security-digest')
+            ->text('emails.security-digest-text')
+            ->with($this->report);
     }
 }

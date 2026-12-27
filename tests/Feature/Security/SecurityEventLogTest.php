@@ -312,8 +312,63 @@ test('a verified crawler tripping the IP-hop rule is recorded but NOT mailed (Bi
         ->getJson('/api/my-imports')->assertStatus(401);
 
     $row = securityRows(SecurityEvent::ANON_TOKEN_THEFT)->sole();
-    expect(json_decode($row->context, true)['verified_crawler'])->toBeTrue();
+    $context = json_decode($row->context, true);
+    expect($context['verified_crawler'])->toBeTrue()
+        ->and($context['crawler'])->toBe('search.msn.com')
+        ->and($context['uri'])->toBe('api/my-imports')
+        ->and($context['method'])->toBe('GET');
     Mail::assertNothingSent();
+});
+
+test("Meta's crawler is verified by its own network (AS32934), not PTR, and not mailed (2026-12-26)", function () {
+    // No DNS involved: a PTR lookup here would be a bug (Meta publishes no crawler PTR names).
+    VerifiedCrawler::resolveUsing(fn () => throw new RuntimeException('no DNS for a network match'), fn () => []);
+
+    $this->withCredentials()->withUnencryptedCookie('anon_token', seedHoppingAnonSession())
+        ->withServerVariables(['REMOTE_ADDR' => '2a03:2880:f812:3a::'])
+        ->withHeader('User-Agent', 'meta-externalagent/1.1')
+        ->getJson('/api/my-imports')->assertStatus(401);
+
+    $context = json_decode(securityRows(SecurityEvent::ANON_TOKEN_THEFT)->sole()->context, true);
+    expect($context['crawler'])->toBe('meta')
+        ->and($context['user_agent'])->toBe('meta-externalagent/1.1');
+    Mail::assertNothingSent();
+
+    VerifiedCrawler::resolveUsing(fn () => false, fn () => []);
+    expect(VerifiedCrawler::identify('2a03:2881::1'))->toBeNull()
+        ->and(VerifiedCrawler::identify('157.240.1.1'))->toBe('meta');
+});
+
+test('a tripped token is recorded once, not once per further hop', function () {
+    $token = seedHoppingAnonSession();
+    foreach (['198.51.100.7', '198.51.100.8', '198.51.100.9'] as $ip) {
+        $this->withCredentials()->withUnencryptedCookie('anon_token', $token)
+            ->withServerVariables(['REMOTE_ADDR' => $ip])
+            ->getJson('/api/my-imports')->assertStatus(401);
+    }
+
+    expect(securityRows(SecurityEvent::ANON_TOKEN_THEFT))->toHaveCount(1);
+});
+
+test('security mails come from their own sender and carry a plain-text part', function () {
+    $alert = new SecurityAlertMail([
+        'type' => SecurityEvent::ANON_TOKEN_THEFT, 'ip' => '198.51.100.1', 'userName' => null, 'userId' => null,
+        'book' => null, 'context' => ['uri' => 'api/x'], 'eventId' => 1, 'at' => now()->toIso8601String(), 'windowMinutes' => 10,
+    ]);
+    $alert->assertFrom(SecurityEvent::ALERT_SENDER);
+    $alert->assertSeeInText('Security alert: anon.token_theft');
+    $alert->assertSeeInText('api/x');
+
+    $digest = new \App\Mail\SecurityDigestMail([
+        'since' => 'a', 'until' => 'b', 'total' => 1, 'alertTypes' => SecurityEvent::ALERT_TYPES,
+        'byType' => [['type' => SecurityEvent::ANON_TOKEN_THEFT, 'events' => 1, 'rows' => 1]],
+        'topIps' => [['ip' => '198.51.100.1', 'events' => 1, 'types' => 'anon.token_theft']],
+        'notable' => [['type' => SecurityEvent::ANON_TOKEN_THEFT, 'created_at' => 'now', 'ip_address' => '198.51.100.1',
+            'user_name' => null, 'book' => null, 'count' => 1, 'context' => '{"crawler":"meta"}']],
+    ]);
+    $digest->assertFrom(SecurityEvent::ALERT_SENDER);
+    $digest->assertSeeInText('[alert type]');
+    $digest->assertSeeInText('{"crawler":"meta"}');
 });
 
 test('a PTR claiming a crawler domain that does not resolve back still alerts', function () {

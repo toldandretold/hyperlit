@@ -102,6 +102,13 @@ final class SecurityEvent
     public const ALERT_WINDOW_SECONDS = 600;
     public const ALERT_RECIPIENT = 'fml@hyperlit.io';
 
+    /**
+     * Its own sender, not the recipient: mail "from yourself" relayed by a third party
+     * (Resend) is a classic junk signal, and a distinct address lets one Contacts entry /
+     * mail rule whitelist exactly these. Same verified domain, so DKIM still aligns.
+     */
+    public const ALERT_SENDER = 'security@hyperlit.io';
+
     private const MAX_STRING = 500;
     private const SECRET_KEY = '/pass(word)?|secret|token(?!_prefix|_name)|authorization|cookie/i';
 
