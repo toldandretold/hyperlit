@@ -295,6 +295,11 @@ Route::middleware('auth:sanctum')->group(function () {
         Route::post('/notifications/mute', [NotificationController::class, 'mute']);
         Route::delete('/notifications/mute', [NotificationController::class, 'unmute']);
     });
+
+    // Save the search dropdown's results as a private book on the caller's
+    // "Search results" shelf (SearchResultsBook). NAMED limiter.
+    Route::post('/search-results/book', [\App\Http\Controllers\SearchResultsBookController::class, 'store'])
+        ->middleware('throttle:search-results-book');
 });
 
 // Public like count (+ requester's own liked state when authed) — no auth, throttled

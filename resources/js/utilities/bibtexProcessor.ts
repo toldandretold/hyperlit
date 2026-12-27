@@ -133,7 +133,15 @@ export function formatMetadataToCitation(meta: any): string {
   const author = formatAuthorsForReference(String(meta?.author || 'Unknown Author'));
   const title = meta?.title || 'Untitled';
   const journal = meta?.journal || null;
-  const publisher = meta?.publisher || null;
+  // A linked publisher (`publisher_url`): a saved search book's scope
+  // ("Archive: …" → /a/…). Same link rules as the title's url below.
+  const publisherUrl = meta?.publisher_url || null;
+  const safePublisherUrl = publisherUrl && (/^\/(?!\/)/.test(publisherUrl) || /^https?:\/\//i.test(publisherUrl)) ? publisherUrl : null;
+  const publisher = meta?.publisher
+    ? (safePublisherUrl
+      ? `<a href="${safePublisherUrl.replace(/"/g, '&quot;')}"${/^\//.test(safePublisherUrl) ? '' : ' target="_blank"'}>${meta.publisher}</a>`
+      : meta.publisher)
+    : null;
   const year = meta?.year ?? null;
   const pages = meta?.pages || null;
   // An explicit `url` wins (a caller that picked one — e.g. the hypercite card preferring the
@@ -234,6 +242,7 @@ export async function formatBibtexToCitation(bibtex: any, preResolvedUserId = nu
     title: fields.title || "Untitled",
     journal: fields.journal || null,
     publisher: fields.publisher || null,
+    publisher_url: fields.publisher_url || null,
     year: fields.year || "Unknown Year",
     pages: fields.pages || null,
     url: fields.url || null,

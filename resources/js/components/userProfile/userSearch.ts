@@ -135,6 +135,12 @@ const userSearchBox = createSearchBox({
         return `/api/public/library/${encodeURIComponent(username)}/search?q=${encodeURIComponent(query)}${modeParam}${shelfParam}`;
     },
     context: { datasetKey: 'username', missingPlaceholder: 'No library yet' },
+    // The open shelf tab, else this user's library (contextId = username).
+    saveScope: (username) => {
+        const shelf = readActiveShelf();
+        if (shelf) return { kind: 'shelf', id: shelf.id };
+        return username ? { kind: 'user', name: username } : null;
+    },
     // On YOUR OWN page with private-book embeddings turned off (the Data
     // panel toggle), semantic results silently cover only your PUBLIC books.
     // Semantic search stays fully usable — public books are indexed

@@ -2,11 +2,11 @@
   "meta": {
     "dbName": "MarkdownDB",
     "dbVersion": 28,
-    "fnCount": 2119,
-    "moduleCount": 439,
+    "fnCount": 2121,
+    "moduleCount": 440,
     "storeCount": 10,
     "tableCount": 10,
-    "edgeCount": 4410,
+    "edgeCount": 4416,
     "sources": [
       "exported functions (TS AST)",
       "indexedDB layer + hyperlights/hypercites/divEditor (DOM↔IDB modules)",
@@ -17046,6 +17046,14 @@
       "leaf": false
     },
     {
+      "id": "search/pendingHighlight:stashPendingHighlight",
+      "label": "stashPendingHighlight",
+      "kind": "fn",
+      "stage": "infra",
+      "module": "search/pendingHighlight",
+      "leaf": false
+    },
+    {
       "id": "search/postgreSQLsearch/homepageSearch:destroyHomepageSearch",
       "label": "destroyHomepageSearch",
       "kind": "fn",
@@ -17059,6 +17067,14 @@
       "kind": "fn",
       "stage": "infra",
       "module": "search/postgreSQLsearch/homepageSearch",
+      "leaf": true
+    },
+    {
+      "id": "search/searchBox:buildSaveRefs",
+      "label": "buildSaveRefs",
+      "kind": "fn",
+      "stage": "infra",
+      "module": "search/searchBox",
       "leaf": true
     },
     {
@@ -24084,6 +24100,15 @@
       ]
     },
     {
+      "id": "search/pendingHighlight",
+      "label": "search/pendingHighlight",
+      "stage": "infra",
+      "band": "capture",
+      "fnIds": [
+        "search/pendingHighlight:stashPendingHighlight"
+      ]
+    },
+    {
       "id": "search/postgreSQLsearch/homepageSearch",
       "label": "search/postgreSQLsearch/homepageSearch",
       "stage": "infra",
@@ -24097,8 +24122,9 @@
       "id": "search/searchBox",
       "label": "search/searchBox",
       "stage": "infra",
-      "band": "capture",
+      "band": "sync",
       "fnIds": [
+        "search/searchBox:buildSaveRefs",
         "search/searchBox:createSearchBox"
       ]
     },
@@ -36441,6 +36467,12 @@
       "rel": "domread"
     },
     {
+      "id": "dom__domread__search/inTextSearch/searchToolbar:checkHighlightParam",
+      "source": "dom",
+      "target": "search/inTextSearch/searchToolbar:checkHighlightParam",
+      "rel": "domread"
+    },
+    {
       "id": "dom__domread__search/inTextSearch/searchToolbar:SearchToolbarManager.applyMarksForChunk",
       "source": "dom",
       "target": "search/inTextSearch/searchToolbar:SearchToolbarManager.applyMarksForChunk",
@@ -36486,6 +36518,12 @@
       "id": "dom__domread__search/inTextSearch/searchToolbar:SearchToolbarManager.showPerimeterButtons",
       "source": "dom",
       "target": "search/inTextSearch/searchToolbar:SearchToolbarManager.showPerimeterButtons",
+      "rel": "domread"
+    },
+    {
+      "id": "dom__domread__search/pendingHighlight:stashPendingHighlight",
+      "source": "dom",
+      "target": "search/pendingHighlight:stashPendingHighlight",
       "rel": "domread"
     },
     {
@@ -49086,6 +49124,25 @@
       "rel": "call"
     },
     {
+      "id": "search/pendingHighlight:stashPendingHighlight__write__store:sessionStorage",
+      "source": "search/pendingHighlight:stashPendingHighlight",
+      "target": "store:sessionStorage",
+      "rel": "write"
+    },
+    {
+      "id": "search/searchBox:createSearchBox__call__search/pendingHighlight:stashPendingHighlight",
+      "source": "search/searchBox:createSearchBox",
+      "target": "search/pendingHighlight:stashPendingHighlight",
+      "rel": "call",
+      "dataPath": true
+    },
+    {
+      "id": "search/searchBox:createSearchBox__call__search/searchBox:buildSaveRefs",
+      "source": "search/searchBox:createSearchBox",
+      "target": "search/searchBox:buildSaveRefs",
+      "rel": "call"
+    },
+    {
       "id": "search/searchBox:createSearchBox__call__search/searchResultCache:searchCacheGet",
       "source": "search/searchBox:createSearchBox",
       "target": "search/searchResultCache:searchCacheGet",
@@ -49098,6 +49155,12 @@
       "rel": "call"
     },
     {
+      "id": "search/searchBox:createSearchBox__call__SPA/navigation/navigationRegistry:navigateByStructure",
+      "source": "search/searchBox:createSearchBox",
+      "target": "SPA/navigation/navigationRegistry:navigateByStructure",
+      "rel": "call"
+    },
+    {
       "id": "search/searchBox:createSearchBox__domwrite__dom",
       "source": "search/searchBox:createSearchBox",
       "target": "dom",
@@ -49107,12 +49170,6 @@
       "id": "search/searchBox:createSearchBox__write__store:localStorage",
       "source": "search/searchBox:createSearchBox",
       "target": "store:localStorage",
-      "rel": "write"
-    },
-    {
-      "id": "search/searchBox:createSearchBox__write__store:sessionStorage",
-      "source": "search/searchBox:createSearchBox",
-      "target": "store:sessionStorage",
       "rel": "write"
     },
     {
@@ -49469,6 +49526,13 @@
       "source": "SPA/navigation/LinkNavigationHandler:LinkNavigationHandler.handleBookToBookNavigation",
       "target": "SPA/navigation/utils/structureDetection:getPageStructure",
       "rel": "call"
+    },
+    {
+      "id": "SPA/navigation/LinkNavigationHandler:LinkNavigationHandler.handleLinkClick__call__search/pendingHighlight:stashPendingHighlight",
+      "source": "SPA/navigation/LinkNavigationHandler:LinkNavigationHandler.handleLinkClick",
+      "target": "search/pendingHighlight:stashPendingHighlight",
+      "rel": "call",
+      "dataPath": true
     },
     {
       "id": "SPA/navigation/LinkNavigationHandler:LinkNavigationHandler.handlePageFocus__call__scrolling/navOverlay:hideNavigationLoading",
@@ -52035,6 +52099,11 @@
     },
     {
       "source": "SPA/navigation/LinkNavigationHandler",
+      "target": "search/pendingHighlight",
+      "kind": "static"
+    },
+    {
+      "source": "SPA/navigation/LinkNavigationHandler",
       "target": "hypercites/navigation",
       "kind": "lazy"
     },
@@ -53611,6 +53680,11 @@
     {
       "source": "components/shelves/shelfHeader",
       "target": "components/shelves/shelfSourcesButton",
+      "kind": "static"
+    },
+    {
+      "source": "components/shelves/shelfHeader",
+      "target": "search/pendingHighlight",
       "kind": "static"
     },
     {
@@ -58716,6 +58790,16 @@
     {
       "source": "search/postgreSQLsearch/homepageSearch",
       "target": "search/searchBox",
+      "kind": "static"
+    },
+    {
+      "source": "search/searchBox",
+      "target": "SPA/navigation/navigationRegistry",
+      "kind": "static"
+    },
+    {
+      "source": "search/searchBox",
+      "target": "search/pendingHighlight",
       "kind": "static"
     },
     {

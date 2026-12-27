@@ -84,7 +84,11 @@ describe('searchBox semanticNotice', () => {
         expect(notice()).not.toBeNull();
         expect(notice().textContent).toContain('Private books not included.');
         // The notice sits ABOVE the result list, and the results still rendered.
-        expect(results().firstElementChild.className).toContain('search-semantic-notice');
+        // Above the results list (the zero-height save-button overlay row may precede it).
+        const list = results().querySelector('.search-results-list');
+        expect(notice().compareDocumentPosition(list) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+        expect([...results().children].filter((el) => !el.classList.contains('search-results-save-row'))[0])
+            .toBe(notice());
         expect(results().querySelector('.search-results-list')).not.toBeNull();
 
         notice().querySelector('.search-semantic-notice-action').click();

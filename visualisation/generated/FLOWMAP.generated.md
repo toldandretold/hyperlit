@@ -2,7 +2,7 @@
 
 # Full-stack data map — Hyperlit
 
-**MarkdownDB** schema v28 · 2119 functions in 439 modules · 10 object stores · 10 PG tables · 4410 edges
+**MarkdownDB** schema v28 · 2121 functions in 440 modules · 10 object stores · 10 PG tables · 4416 edges
 
 Data moves DOM (bottom) → functions → IndexedDB object stores → PostgreSQL tables (top), via JS here and PHP at the API seam. Interactive (collapse/expand by module): `visualisation/generated/full-stack-data-map.html`.
 
@@ -1853,7 +1853,7 @@ Data moves DOM (bottom) → functions → IndexedDB object stores → PostgreSQL
 | `clearSearchHighlights` | `search/inTextSearch/searchHighlight` | — | — | read/write | — |
 | `clearSemanticHighlights` | `search/inTextSearch/searchHighlight` | — | — | read/write | — |
 | `setSearchMode` | `search/inTextSearch/searchHighlight` | — | — | write | — |
-| `checkHighlightParam` | `search/inTextSearch/searchToolbar` | `sessionStorage` | `sessionStorage` | — | — |
+| `checkHighlightParam` | `search/inTextSearch/searchToolbar` | `sessionStorage` | `sessionStorage` | read | — |
 | `closeSearchToolbar` | `search/inTextSearch/searchToolbar` | — | — | — | — |
 | `destroySearchToolbar` | `search/inTextSearch/searchToolbar` | — | — | — | — |
 | `getSearchToolbar` | `search/inTextSearch/searchToolbar` | — | — | — | — |
@@ -1903,9 +1903,11 @@ Data moves DOM (bottom) → functions → IndexedDB object stores → PostgreSQL
 | `SearchToolbarManager.updatePlaceholder` | `search/inTextSearch/searchToolbar` | — | — | — | — |
 | `abortSemanticSearch` | `search/inTextSearch/semanticSearch` | — | — | — | — |
 | `searchBookSemantically` | `search/inTextSearch/semanticSearch` | — | — | — | — |
+| `stashPendingHighlight` | `search/pendingHighlight` | — | `sessionStorage` | read | — |
 | `destroyHomepageSearch` | `search/postgreSQLsearch/homepageSearch` | — | — | — | — |
 | `initializeHomepageSearch` | `search/postgreSQLsearch/homepageSearch` | — | — | — | — |
-| `createSearchBox` | `search/searchBox` | `localStorage` | `localStorage` `sessionStorage` | read/write | — |
+| `buildSaveRefs` | `search/searchBox` | — | — | — | — |
+| `createSearchBox` | `search/searchBox` | `localStorage` | `localStorage` | read/write | — |
 | `searchCacheClear` | `search/searchResultCache` | — | — | — | — |
 | `searchCacheGet` | `search/searchResultCache` | — | — | — | — |
 | `searchCacheSet` | `search/searchResultCache` | — | — | — | — |

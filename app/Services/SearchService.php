@@ -175,6 +175,7 @@ class SearchService
         // filters below consume cap slots) as buildNodeSearchQuery.
         $candidateCap = max($limit * 20, 300);
 
+        $searchable = SearchableBooks::sql('library');
         $sql = "
             WITH hits AS MATERIALIZED (
                 SELECT
@@ -215,6 +216,7 @@ class SearchService
                 JOIN library ON hits.book = library.book
                 {$shelfJoin}
                 WHERE library.type != 'sub_book'
+                    AND {$searchable}
                     AND {$visibilityClause}
                     {$excludeClause}
                 {$orderClause}
@@ -275,7 +277,8 @@ class SearchService
                 ts_rank('{0.05, 0.1, 0.3, 1.0}', library.search_vector, to_tsquery('simple', ?)) as relevance
             ", [$tsQuery])
             ->whereRaw("library.search_vector @@ to_tsquery('simple', ?)", [$tsQuery])
-            ->where('library.type', '!=', 'sub_book');
+            ->where('library.type', '!=', 'sub_book')
+            ->whereRaw(SearchableBooks::sql('library'));
 
         // Scope filtering — private books are NEVER returned, regardless of scope
         if ($sourceScope === 'books' && $books !== null) {
@@ -619,6 +622,7 @@ class SearchService
         //    materialized it's ≤ $pool index lookups.
         $candidateCap = max($pool * 5, 300);
 
+        $searchable = SearchableBooks::sql('library');
         $sql = "
             WITH hits AS MATERIALIZED (
                 SELECT
@@ -662,6 +666,7 @@ class SearchService
                 FROM hits
                 JOIN library ON hits.book = library.book
                 WHERE {$visibilityClause}
+                    AND {$searchable}
                 LIMIT ?
             ) sub
             LEFT JOIN library AS parent_lib
@@ -712,6 +717,7 @@ class SearchService
         $pool = self::poolSize($limit);
         $candidateCap = max($pool * 5, 300);
 
+        $searchable = SearchableBooks::sql('library');
         $sql = "
             WITH hits AS MATERIALIZED (
                 SELECT
@@ -746,6 +752,7 @@ class SearchService
                     ts_rank_cd(hits.vec, to_tsquery('{$config}', ?)) AS rank
                 FROM hits
                 JOIN library ON hits.book = library.book
+                WHERE {$searchable}
                 ORDER BY rank DESC
                 LIMIT ?
             ) ranked
@@ -821,7 +828,7 @@ class SearchService
         [$visibilityClause, $visibilityParams] = $this->nodeVisibilityClause($creatorName, $anonToken);
 
         $rows = DB::connection(config('database.search_read_connection'))->select(
-            "SELECT library.book FROM library WHERE library.type != 'sub_book' AND {$visibilityClause}",
+            "SELECT library.book FROM library WHERE library.type != 'sub_book' AND " . SearchableBooks::sql('library') . " AND {$visibilityClause}",
             $visibilityParams,
         );
 
@@ -908,6 +915,7 @@ class SearchService
                 library.author
             FROM hits
             JOIN library ON hits.book = library.book
+            WHERE " . SearchableBooks::sql('library') . "
             ORDER BY hits.distance
             LIMIT ?
         ";
@@ -1177,7 +1185,7 @@ class SearchService
     public function bookSemanticallySearchable(string $book, ?string $creatorName, ?string $anonToken): bool
     {
         $row = $this->searchConnection()->selectOne(
-            'SELECT book, type, encrypted, visibility, creator, creator_token, raw_json
+            'SELECT book, type, encrypted, visibility, creator, creator_token, raw_json, generated_kind
              FROM library WHERE book = ? LIMIT 1',
             [$book],
         );

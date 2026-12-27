@@ -314,7 +314,9 @@ class SearchController extends Controller
             // books" arm of the visibility filter), and got a link to the raw
             // card-list book instead of the shelf's page. Shelves are found
             // via PublicShelfSearch, which links the public page.
-            ->whereRaw("COALESCE(raw_json::jsonb->>'type', '') NOT IN ('shelf', 'user_home', 'user_home_sorted', 'user_account', 'user_about')");
+            ->whereRaw("COALESCE(raw_json::jsonb->>'type', '') NOT IN ('shelf', 'user_home', 'user_home_sorted', 'user_account', 'user_about')")
+            // Server-generated copies (a saved "Search: …" book) — SearchableBooks.
+            ->whereRaw(\App\Services\SearchableBooks::sql('library'));
 
         $this->applyVisibilityFilter($dbQuery, $request, null, $sourceScope, $shelfId);
 

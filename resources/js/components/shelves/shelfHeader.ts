@@ -11,6 +11,7 @@ import { HEART_SVG, wireShelfLikeButton } from './shelfLike';
 import { createShelfArchiveButton, type ShelfArchiveButton } from './shelfArchiveButton';
 import { createShelfSourcesButton, type ShelfSourcesButton } from './shelfSourcesButton';
 import DOMPurify from 'dompurify';
+import { stashPendingHighlight } from '../../search/pendingHighlight';
 
 let currentHeader: any = null;
 let titleDebounceTimer: ReturnType<typeof setTimeout> | null = null;
@@ -721,16 +722,7 @@ function renderInlineResults(results: any, query: any) {
 
     // Store highlight query in sessionStorage on snippet click
     container.querySelectorAll('[data-highlight-query]').forEach(link => {
-        link.addEventListener('click', () => {
-            const q = (link as HTMLElement).dataset.highlightQuery;
-            if (q) {
-                sessionStorage.setItem('pendingHighlightQuery', q);
-                const startLine = (link as HTMLElement).dataset.startLine;
-                if (startLine) {
-                    sessionStorage.setItem('pendingHighlightStartLine', startLine);
-                }
-            }
-        });
+        link.addEventListener('click', () => stashPendingHighlight(link));
     });
 }
 

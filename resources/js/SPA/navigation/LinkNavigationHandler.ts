@@ -22,6 +22,7 @@ import { closeHyperlitContainer } from '../../hyperlitContainer/index';
 import { registerLinkClickHandler } from '../../utilities/linkClickRegistry';
 import { beginPopstateTraversal, endPopstateTraversal } from './historyTraversal';
 import { anchorUrlOf } from '../../utilities/anchorHref';
+import { stashPendingHighlight } from '../../search/pendingHighlight';
 
 export class LinkNavigationHandler {
   static globalLinkClickHandler: any = null;
@@ -144,6 +145,9 @@ export class LinkNavigationHandler {
     // If it's not external and not a special link handled elsewhere, it's for us.
     if (!isExternal && !shouldSkip) {
       event.preventDefault();
+      // A full-text match link (search dropdown, shelf header, or a saved
+      // "Search results" book) opens the target highlighted at the match.
+      if (link.hasAttribute('data-highlight-query')) stashPendingHighlight(link);
       verbose.nav('Intercepted link for SPA routing', '/navigation/LinkNavigationHandler.js', linkUrl.href);
 
       // --- ASYNCHRONOUS PROCESSING ---

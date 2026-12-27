@@ -32,6 +32,8 @@
 import DOMPurify from 'dompurify';
 import { log, verbose } from '../utilities/logger';
 import { searchCacheGet, searchCacheSet } from './searchResultCache';
+import { stashPendingHighlight } from './pendingHighlight';
+import { navigateByStructure } from '../SPA/navigation/navigationRegistry';
 
 export type SearchMode = 'library' | 'fulltext' | 'semantic' | 'archivist';
 
@@ -107,8 +109,60 @@ export interface SearchBoxConfig {
      * updates the next search without a reload.
      */
     semanticNotice?: () => { text: string; actionLabel: string; onAction: () => void } | null;
+    /**
+     * WHAT this box searches, for a SAVED results book ("Save as a book"),
+     * by identity: the server resolves the name + link ("Archive: …", "Shelf:
+     * …", "Library: …") itself. Read at save time. Omitted (home) = all of
+     * Hyperlit.
+     */
+    saveScope?: (contextId: string) => SaveScope | null;
+    /** false = no "Save as a book" button (the Open flyout's quick picker) */
+    saveable?: boolean;
     /** source tag for logger lines */
     logSource: string;
+}
+
+/** What a saved search covered, by identity (SearchResultsBook::resolveScope). */
+export type SaveScope = { kind: 'all' } | { kind: 'shelf'; id: string } | { kind: 'user'; name: string };
+
+/** A hit, by identity, for POST /api/search-results/book (the server re-reads the text). */
+interface SaveRef { book: string; node_id?: string; startLine?: string; match?: number }
+
+// Floppy-disk "save" glyph for the bottom-right save button.
+// Floppy: body + label are separate shapes so hover can fill the body solid
+// and leave the label blank (search.css) — same ink-fill idiom as the edit pen.
+const SAVE_GLYPH = '<svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">'
+    + '<path class="save-glyph-body" d="M19 21H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h11l5 5v11a2 2 0 0 1-2 2z"/>'
+    + '<rect class="save-glyph-label" x="7" y="13" width="10" height="8"/>'
+    + '<polyline class="save-glyph-shutter" points="7 3 7 8 15 8"/></svg>';
+
+const SAVE_REF_CAP = 100; // server's refs max
+
+/** The rendered results → identity refs. Shelf rows (library mode) are not books — skipped. */
+export function buildSaveRefs(results: any[], mode: string): SaveRef[] {
+    const refs: SaveRef[] = [];
+    const str = (v: unknown) => (v === null || v === undefined || v === '' ? undefined : String(v));
+    for (const r of results || []) {
+        if (!r || typeof r.book !== 'string' || !r.book) continue;
+        if (mode === 'library') {
+            if (r.type === 'shelf') continue;
+            refs.push({ book: r.book });
+        } else if (mode === 'semantic') {
+            refs.push({
+                book: r.book,
+                node_id: str(r.node_id),
+                startLine: str(r.startLine),
+                match: typeof r.match === 'number' ? r.match : undefined,
+            });
+        } else {
+            // Full text: EVERY match (the dropdown shows 3 per book; the saved copy keeps all).
+            for (const m of r.matches || []) {
+                refs.push({ book: r.book, node_id: str(m?.node_id), startLine: str(m?.startLine) });
+            }
+        }
+        if (refs.length >= SAVE_REF_CAP) break;
+    }
+    return refs.slice(0, SAVE_REF_CAP);
 }
 
 // Longer debounce + higher minimum for semantic: every uncached keystroke is
@@ -183,6 +237,9 @@ export function createSearchBox(config: SearchBoxConfig) {
     let subScopeObserver: MutationObserver | null = null;
     /** last sub-scope id the UI was synced to ('' = none); dedupes observer bursts */
     let lastSubScopeId = '';
+    /** what the dropdown currently shows — the save button saves exactly this */
+    let lastRendered: { results: any[]; mode: string; query: string } | null = null;
+    let saving = false;
 
     const hasArchivist = () => !!(config.archivist && config.ids.brainButton);
     const minLen = () => (searchMode === 'semantic' ? MIN_QUERY_LENGTH_SEMANTIC : MIN_QUERY_LENGTH);
@@ -401,12 +458,15 @@ export function createSearchBox(config: SearchBoxConfig) {
         // a debounce is pending. The URL carries it, so the result cache keys
         // on it too and a scope switch can't serve the other shelf's hits.
         const url = config.endpointFor(searchMode, query, contextId, readSubScope());
+        // The mode THIS request asked for — the fallback when a response
+        // doesn't name one (it changes under us if the toggle flips mid-await).
+        const requestedMode = searchMode;
 
         // Client-side cache (URL key encodes endpoint/mode/scope/query) —
         // backspacing or retyping an identical query renders instantly.
         const cached = searchCacheGet<{ results: any; mode: any }>(url);
         if (cached) {
-            renderResults(cached.results, cached.mode);
+            renderResults(cached.results, cached.mode || requestedMode);
             return;
         }
 
@@ -435,7 +495,7 @@ export function createSearchBox(config: SearchBoxConfig) {
             const data = await response.json();
             if (data.success) {
                 searchCacheSet(url, data);
-                renderResults(data.results, data.mode);
+                renderResults(data.results, data.mode || requestedMode);
             } else {
                 showError('Search failed. Please try again.');
             }
@@ -566,26 +626,102 @@ export function createSearchBox(config: SearchBoxConfig) {
 
         html += '</ul>';
 
-        resultsContainer.innerHTML = semanticNoticeHtml(mode) + html;
+        lastRendered = { results, mode, query: currentSearchQuery };
+        const saveRow = config.saveable === false ? '' : `<div class="search-results-save-row">`
+            + `<span class="search-results-save-status" role="status" aria-live="polite"></span>`
+            + `<button type="button" class="search-results-save" aria-label="Save these results as a book" title="Save as a book">${SAVE_GLYPH}</button>`
+            + `</div>`;
+
+        // Save row FIRST: it sticks to the dropdown's top-right, which stays
+        // on screen even when the list runs past the bottom of the viewport.
+        resultsContainer.innerHTML = saveRow + semanticNoticeHtml(mode) + html;
         resultsContainer.classList.remove('hidden');
         resultsContainer.classList.add('visible');
         bindSemanticNoticeAction();
+        bindSaveButton();
 
         // Clicking a match stashes the query + startLine so the reader opens
         // highlighted at the match (sessionStorage-driven, not URL-driven).
         resultsContainer.querySelectorAll<HTMLElement>('[data-highlight-query]').forEach((link) => {
-            link.addEventListener('click', () => {
-                const query = link.dataset.highlightQuery;
-                if (!query) return;
-                const href = link.getAttribute('href') || '';
-                const startLine = href.match(/#(\d+)/)?.[1];
-                sessionStorage.setItem('pendingHighlightQuery', query);
-                if (startLine) {
-                    sessionStorage.setItem('pendingHighlightStartLine', startLine);
-                }
-                verbose.content(`Stored highlight query: ${query}, startLine: ${startLine}`, config.logSource);
-            });
+            link.addEventListener('click', () => stashPendingHighlight(link));
         });
+    }
+
+    function bindSaveButton(): void {
+        const btn = resultsContainer?.querySelector<HTMLButtonElement>('.search-results-save');
+        if (!btn) return;
+        btn.addEventListener('click', (e) => {
+            e.preventDefault();
+            e.stopPropagation();
+            void saveResultsAsBook(btn);
+        });
+    }
+
+    function setSaveStatus(btn: HTMLButtonElement, text: string): void {
+        const status = btn.parentElement?.querySelector('.search-results-save-status');
+        if (status) status.textContent = text;
+    }
+
+    /**
+     * Save what the dropdown shows as a private book on the user's "Search
+     * results" shelf, then open it in the reader. Anonymous → login prompt
+     * (a saved copy needs an account to live on).
+     */
+    async function saveResultsAsBook(btn: HTMLButtonElement): Promise<void> {
+        if (saving || !lastRendered) return;
+        const snapshot = lastRendered;
+        const refs = buildSaveRefs(snapshot.results, snapshot.mode);
+        if (refs.length === 0) return;
+
+        const { isLoggedIn } = await import('../utilities/auth/index');
+        if (!(await isLoggedIn())) {
+            const { promptLogin } = await import('../utilities/auth/promptLogin');
+            await promptLogin();
+            return;
+        }
+
+        saving = true;
+        btn.disabled = true;
+        btn.classList.add('saving');
+        setSaveStatus(btn, 'Saving…');
+        try {
+            const response = await fetch('/api/search-results/book', {
+                method: 'POST',
+                headers: {
+                    'Accept': 'application/json',
+                    'Content-Type': 'application/json',
+                    'X-CSRF-TOKEN': (document.querySelector('meta[name="csrf-token"]') as any)?.content,
+                },
+                credentials: 'include',
+                body: JSON.stringify({
+                    query: snapshot.query,
+                    mode: snapshot.mode,
+                    scope: config.saveScope?.(contextId) || { kind: 'all' },
+                    refs,
+                }),
+            });
+            const data = await response.json().catch(() => null);
+            if (!response.ok || !data?.success || typeof data.book !== 'string') {
+                throw new Error(data?.message || `Save failed: ${response.status}`);
+            }
+            verbose.content(`Saved search results as ${data.book}`, config.logSource);
+            hideResults();
+            try {
+                await navigateByStructure({ toBook: data.book, targetUrl: `/${data.book}`, targetStructure: 'reader', hash: '' });
+            } catch (navError) {
+                log.error('Saved results: SPA nav failed — falling back to reload', config.logSource, navError);
+                window.location.href = `/${encodeURIComponent(data.book)}`;
+            }
+        } catch (error) {
+            log.error('Save search results failed', config.logSource, error);
+            if (btn.isConnected) setSaveStatus(btn, 'Couldn’t save — try again');
+        } finally {
+            saving = false;
+            if (btn.isConnected) {
+                btn.disabled = false;
+                btn.classList.remove('saving');
+            }
+        }
     }
 
     function showLoading() {
@@ -620,6 +756,7 @@ export function createSearchBox(config: SearchBoxConfig) {
     }
 
     function hideResults() {
+        lastRendered = null;
         if (!resultsContainer) return;
         resultsContainer.classList.remove('visible');
         resultsContainer.classList.add('hidden');
@@ -764,6 +901,8 @@ export function createSearchBox(config: SearchBoxConfig) {
         currentSearchQuery = '';
         contextId = '';
         lastSubScopeId = '';
+        lastRendered = null;
+        saving = false;
 
         verbose.init('Search box destroyed', config.logSource);
     }

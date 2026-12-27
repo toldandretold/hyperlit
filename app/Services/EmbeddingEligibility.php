@@ -20,6 +20,9 @@ namespace App\Services;
  *   - a generated card-list book (user home/account/sorted, shelf render
  *     books, harvest yield reports) — real plainText, but list UI, not
  *     content anyone should retrieve,
+ *   - a server-generated COPY (library.generated_kind, e.g. a saved
+ *     "Search: …" results book) — its passages already exist, embedded, in
+ *     their source books; a second vector would echo them (SearchableBooks),
  *   - missing its library row entirely (orphan nodes).
  * Private books are eligible BY THE OWNER'S CHOICE: embedding means sending
  * the node text to the external embedding API, so the Data panel's
@@ -92,6 +95,7 @@ class EmbeddingEligibility
             . " AND NOT COALESCE({$l}.encrypted, false)"
             . " AND COALESCE({$l}.visibility, '') != 'deleted'"
             . " AND COALESCE({$l}.raw_json->>'type', '') NOT IN ({$raw})"
+            . " AND {$l}.generated_kind IS NULL"
             // Owner opt-out for NON-PUBLIC books (the Data panel toggle).
             // Correlated subquery against users — every consumer of this SQL
             // runs on pgsql_admin (RLS would blind a default-connection read
@@ -247,6 +251,9 @@ class EmbeddingEligibility
             $rawType = is_array($decoded) ? (string) ($decoded['type'] ?? '') : '';
         }
         if (in_array($rawType, self::SYNTHETIC_RAW_TYPES, true)) {
+            return false;
+        }
+        if (!empty($library->generated_kind)) {
             return false;
         }
         if (($library->visibility ?? '') !== 'public' && $ownerEmbedsPrivate === false) {

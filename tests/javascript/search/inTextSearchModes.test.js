@@ -510,3 +510,21 @@ describe('full-text handoff', () => {
         expect(fetchMock).not.toHaveBeenCalled();
     });
 });
+
+describe('teardown on navigation', () => {
+    // Back/forward into a book fresh in IndexedDB REUSES the reader shell (no
+    // #page-wrapper swap), so the same #search-toolbar element lives on into
+    // the next book. Destroy must leave it closed, not just unbound.
+    it('destroying an open toolbar closes it: hidden, search-mode off', async () => {
+        const toolbar = initializeSearchToolbar();
+        await toolbar.open();
+        expect(document.getElementById('search-toolbar').classList.contains('visible')).toBe(true);
+        expect(document.body.classList.contains('search-mode')).toBe(true);
+
+        destroySearchToolbar();
+
+        expect(document.getElementById('search-toolbar').classList.contains('visible')).toBe(false);
+        expect(document.body.classList.contains('search-mode')).toBe(false);
+        expect(getSearchToolbar()).toBeNull();
+    });
+});

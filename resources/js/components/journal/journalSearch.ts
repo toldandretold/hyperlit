@@ -50,6 +50,9 @@ const journalSearchBox = createSearchBox({
         return `/api/public/shelves/${encodeURIComponent(shelfId)}/search?q=${encodeURIComponent(query)}${modeParam}`;
     },
     context: { datasetKey: 'shelfId', missingPlaceholder: 'No articles yet' },
+    // contextId IS the page's shelf id; the server names it ("Journal: …" /
+    // "Archive: …") and links it.
+    saveScope: (shelfId) => (shelfId ? { kind: 'shelf', id: shelfId } : null),
     logSource: '/components/journal/journalSearch.ts',
 });
 

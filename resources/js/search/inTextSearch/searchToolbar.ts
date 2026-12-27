@@ -925,6 +925,15 @@ class SearchToolbarManager {
    * Clean up event listeners
    */
   destroy() {
+    // An OPEN toolbar is closed first. A back/forward into a book that's fresh
+    // in IndexedDB reuses the reader shell instead of swapping #page-wrapper
+    // (BookToBookTransition.reuseShellForClientOnly), so #search-toolbar — and
+    // body.search-mode + the hidden perimeter buttons — would otherwise survive
+    // into the next book still showing the last book's "260 of 354".
+    if (this.isOpen) {
+      try { this.close(); } catch (e) { log.error('SearchToolbar: close on destroy failed', '/search/inTextSearch/searchToolbar', e); }
+    }
+
     // Cancel any pending debounced search + in-flight semantic request
     this.debouncedSearch.cancel();
     abortSemanticSearch();
@@ -1097,8 +1106,12 @@ export function checkHighlightParam() {
     sessionStorage.removeItem('pendingHighlightQuery');
     sessionStorage.removeItem('pendingHighlightStartLine');
 
-    // Delay to ensure page and search index are ready
+    // Delay to ensure page and search index are ready. Pinned to THIS book:
+    // navigating away inside the delay must not open the toolbar on the next one.
+    const forBook = document.querySelector('.main-content')?.id || null;
     setTimeout(() => {
+      const nowBook = document.querySelector('.main-content')?.id || null;
+      if (forBook !== nowBook) return;
       openSearchToolbarWithQuery(highlightQuery, highlightStartLine);
     }, 1000);
   }

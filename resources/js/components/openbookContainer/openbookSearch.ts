@@ -29,6 +29,7 @@ const openbookSearchBox = createSearchBox({
   endpointFor: (_mode, query) =>
     // shelves=1: public shelves match by name too (glyph + page link).
     `/api/search/library?q=${encodeURIComponent(query)}&limit=${RESULTS_LIMIT}&shelves=1`,
+  saveable: false, // a 10-hit jump-to-book picker, not a results page
   logSource: '/components/openbookContainer/openbookSearch.ts',
 });
 

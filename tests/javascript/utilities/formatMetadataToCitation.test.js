@@ -4,9 +4,16 @@
  * (book / article / chapter) and that external-type strings (journal-article/book-chapter) map right.
  */
 import { describe, it, expect } from 'vitest';
-import { formatMetadataToCitation, doiToUrl } from '../../../resources/js/utilities/bibtexProcessor';
+import { formatMetadataToCitation, formatBibtexToCitation, doiToUrl } from '../../../resources/js/utilities/bibtexProcessor';
 
 describe('formatMetadataToCitation', () => {
+  it('a publisher_url links the publisher (a saved search book: its scope); unsafe schemes stay plain', async () => {
+    const bib = '@book{book_1,\n  author = {ana},\n  title = {Search: rather},\n  year = {2026},\n  publisher = {Archive: Non-Aligned Archive},\n  publisher_url = {/a/non-aligned}\n}';
+    expect(await formatBibtexToCitation(bib, 'someone')).toBe('ana, <i>Search: rather</i> (<a href="/a/non-aligned">Archive: Non-Aligned Archive</a>, 2026).');
+    const c = formatMetadataToCitation({ title: 'T', author: 'A', year: 2026, publisher: 'P', publisher_url: 'javascript:alert(1)', type: 'book' });
+    expect(c).toBe('A, <i>T</i> (P, 2026).');
+  });
+
   it('book: italic title + (publisher, year)', () => {
     const c = formatMetadataToCitation({ title: 'Darker Nations', author: 'Prashad, Vijay', year: 2007, publisher: 'The New Press', type: 'book' });
     expect(c).toBe('Prashad, Vijay, <i>Darker Nations</i> (The New Press, 2007).');

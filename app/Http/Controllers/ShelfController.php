@@ -1352,6 +1352,7 @@ class ShelfController extends Controller
                 'success' => true,
                 'results' => [],
                 'query' => $query,
+                'mode' => 'fulltext',
             ]);
         }
 
@@ -1363,6 +1364,7 @@ class ShelfController extends Controller
                 'success' => true,
                 'results' => [],
                 'query' => $query,
+                'mode' => 'fulltext',
             ]);
         }
 
@@ -1394,6 +1396,7 @@ class ShelfController extends Controller
             'success' => true,
             'results' => $groupedResults,
             'query' => $query,
+            'mode' => 'fulltext',
             'search_type' => $searchType,
             'count' => $results->count(),
         ]);
@@ -1693,6 +1696,7 @@ class ShelfController extends Controller
                         ts_rank('{0.05, 0.1, 0.3, 1.0}', library.search_vector, to_tsquery('simple', ?)) as relevance
                     ", [$tsq])
                     ->whereRaw("library.search_vector @@ to_tsquery('simple', ?)", [$tsq])
+                    ->whereRaw(\App\Services\SearchableBooks::sql('library'))
                     ->whereIn('library.book', $books)
                     ->orderByDesc('relevance')
                     ->limit(min($limit, 20))

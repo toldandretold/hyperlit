@@ -426,3 +426,122 @@
   white-space: nowrap;
   vertical-align: middle;
 }
+
+/* "Save as a book" — the floppy pinned to the dropdown's TOP-right
+   (searchBox.ts saveResultsAsBook). Top, not bottom: a dropdown that runs past
+   the bottom of the viewport would hide a bottom button. The row is sticky and
+   ZERO-height so it overlays the first result instead of pushing the list
+   down; it lets clicks through, only the button takes them. */
+.search-results-save-row {
+  position: sticky;
+  top: 0;
+  height: 0;
+  z-index: 2;
+  display: flex;
+  justify-content: flex-end;
+  align-items: flex-start;
+  gap: 8px;
+  overflow: visible;
+  pointer-events: none;
+}
+
+.search-results-save-status {
+  margin-top: 13px;
+  padding: 2px 6px;
+  border-radius: 4px;
+  background: var(--color-background);
+  font-size: 12px;
+  color: color-mix(in srgb, var(--color-text) 70%, transparent);
+}
+
+.search-results-save-status:empty {
+  display: none;
+}
+
+.search-results-save {
+  pointer-events: auto;
+  margin: 6px 8px 0 0;
+  flex-shrink: 0;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 30px;
+  height: 30px;
+  padding: 0;
+  border: none;
+  background: none;
+  color: var(--color-text);
+  cursor: pointer;
+}
+
+.search-results-save svg path,
+.search-results-save svg rect,
+.search-results-save svg polyline {
+  transition: fill 0.12s ease, stroke 0.12s ease;
+}
+
+/* Hover = the floppy inks in solid, label left blank (the edit pen's idiom).
+   Hover gated to fine pointers so a tap doesn't leave it stuck filled. */
+@media (hover: hover) and (pointer: fine) {
+  .search-results-save:hover .save-glyph-body { fill: currentColor; }
+  .search-results-save:hover .save-glyph-label { fill: var(--color-background); }
+  .search-results-save:hover .save-glyph-shutter { stroke: var(--color-background); }
+}
+
+.search-results-save:focus-visible .save-glyph-body,
+.search-results-save.saving .save-glyph-body {
+  fill: currentColor;
+}
+
+.search-results-save:focus-visible .save-glyph-label,
+.search-results-save.saving .save-glyph-label {
+  fill: var(--color-background);
+}
+
+.search-results-save:focus-visible .save-glyph-shutter,
+.search-results-save.saving .save-glyph-shutter {
+  stroke: var(--color-background);
+}
+
+.search-results-save:focus-visible {
+  outline: 2px solid var(--color-accent, #4EACAE);
+  outline-offset: 2px;
+  border-radius: 4px;
+}
+
+.search-results-save.saving {
+  opacity: 0.6;
+  cursor: progress;
+}
+
+/* Keep the first row's text (or the semantic notice) clear of the floating button. */
+.search-results:has(.search-results-save-row) .search-results-list > li:first-child,
+.search-results:has(.search-results-save-row) .search-semantic-notice {
+  padding-right: 46px;
+}
+
+/* ---- Saved search books (App\Services\Books\SearchResultsBook) ----
+   A saved result reads like the dropdown it came from: the snippet's left
+   rule and smaller type, not a full-width reading quote. */
+.main-content blockquote.search-saved-passage {
+  margin: 0.5em 0 0.9em;
+  padding: 4px 0 4px 12px;
+  border-left: 2px solid color-mix(in srgb, var(--color-text) 20%, transparent);
+  font-size: 0.92em;
+  line-height: 1.45;
+  font-style: normal;
+}
+
+.main-content blockquote.search-saved-passage b {
+  font-weight: 700;
+}
+
+.main-content blockquote.search-saved-passage .search-saved-open {
+  white-space: nowrap;
+  font-size: 0.85em;
+  color: color-mix(in srgb, var(--color-text) 60%, transparent);
+}
+
+.main-content blockquote.search-saved-passage .search-saved-open:hover {
+  color: var(--color-accent, #4EACAE);
+}

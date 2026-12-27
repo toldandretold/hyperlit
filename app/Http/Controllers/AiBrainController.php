@@ -2219,66 +2219,24 @@ PROMPT;
         return $msg;
     }
 
-    /**
-     * Standalone answer-book id, following the client convention for new books
-     * (`book_<ms>`, see resources/js/SPA/createNewBook.ts). The bump loop
-     * handles a same-millisecond collision.
-     */
+    /** Standalone answer-book id — see ServerBookId. */
     private function generateAnswerBookId(): string
     {
-        $ms = (int) round(microtime(true) * 1000);
-        do {
-            $id = 'book_' . $ms;
-            $exists = DB::connection('pgsql_admin')->table('library')->where('book', $id)->exists();
-            $ms++;
-        } while ($exists);
-        return $id;
+        return \App\Services\Books\ServerBookId::mint();
     }
 
     /**
      * Find-or-create the asker's "AI Archivist" shelf and append the answer
-     * book. All writes on pgsql_admin, mirroring ShelfController's write paths;
-     * the unique (creator, name) index guarantees at most one shelf to find.
-     * Returns ['id' => uuid, 'name' => 'AI Archivist'] for the result event.
+     * book (OwnShelf). Returns ['id' => uuid, 'name' => 'AI Archivist'].
      */
     private function ensureArchivistShelf($user, string $answerBookId): array
     {
-        $admin = DB::connection('pgsql_admin');
-        $name = 'AI Archivist';
-
-        $shelf = $admin->table('shelves')
-            ->where('creator', $user->name)
-            ->where('name', $name)
-            ->first(['id']);
-
-        if ($shelf) {
-            $shelfId = $shelf->id;
-        } else {
-            $slug = 'ai-archivist';
-            while ($admin->table('shelves')->where('creator', $user->name)->where('slug', $slug)->exists()) {
-                $slug = 'ai-archivist-' . strtolower(Str::random(4));
-            }
-            $shelfId = $admin->table('shelves')->insertGetId([
-                'creator'       => $user->name,
-                'creator_token' => null,
-                'name'          => $name,
-                'slug'          => $slug,
-                'description'   => 'Answers written by the AI Archivist.',
-                'visibility'    => 'private',
-                'default_sort'  => 'recent',
-                'created_at'    => now(),
-                'updated_at'    => now(),
-            ], 'id');
-            Log::info('AiBrain: created AI Archivist shelf', ['user' => $user->name, 'shelf_id' => $shelfId]);
-        }
-
-        $admin->table('shelf_items')->updateOrInsert(
-            ['shelf_id' => $shelfId, 'book' => $answerBookId],
-            ['added_at' => now()]
+        return \App\Services\Shelves\OwnShelf::ensureAndAppend(
+            $user,
+            'AI Archivist',
+            'ai-archivist',
+            'Answers written by the AI Archivist.',
+            $answerBookId
         );
-        $admin->table('shelves')->where('id', $shelfId)->update(['updated_at' => now()]);
-        (new \App\Services\ShelfCacheInvalidator())->flush($shelfId);
-
-        return ['id' => $shelfId, 'name' => $name];
     }
 }

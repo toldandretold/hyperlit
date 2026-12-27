@@ -310,6 +310,13 @@ class AppServiceProvider extends ServiceProvider
                 ->by('book-create|'.($request->user()?->id ?: $request->ip()));
         });
 
+        // "Save search results as a book" (POST /api/search-results/book) — each call writes a
+        // whole book + up to ~100 node reads; a human presses it a few times a minute at most.
+        \Illuminate\Support\Facades\RateLimiter::for('search-results-book', function ($request) {
+            return \Illuminate\Cache\RateLimiting\Limit::perMinute(20)
+                ->by('search-results-book|'.($request->user()?->id ?: $request->ip()));
+        });
+
         // Content writes (node/annotation/footnote/sub-book upserts, the full-book push, the
         // unload beacon) — their OWN bucket, so page READS can't starve a save. Same 120/min
         // ceiling they had in the shared group bucket.
